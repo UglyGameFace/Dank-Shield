@@ -139,8 +139,8 @@ def test_guides_keep_component_counts_and_custom_ids_safe():
 
 def test_search_matches_everyday_questions_not_only_exact_command_labels():
     for question, key in [
-        ("How do I set up verification reminders?", "verification_reminders"),
-        ("How do I send a reminder now?", "verification_reminders"),
+        ("How do I set up verification reminders?", "action_reminder_center"),
+        ("How do I send a reminder now?", "action_reminder_center"),
         ("help me with invite shield", "protection"),
         ("ticket", "tickets"),
         ("how do i use live captions?", "live_captions"),

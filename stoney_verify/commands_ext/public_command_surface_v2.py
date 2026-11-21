@@ -135,7 +135,7 @@ _HELP_TOPICS: tuple[tuple[str, str, str, tuple[str, ...]], ...] = (
         "messages",
         "Messages & reminders",
         "Set reminders, notifications, and shared media.",
-        ("verification_reminders", "action_reminder_center", "share_router"),
+        ("action_reminder_center", "share_router"),
     ),
     (
         "community",
@@ -343,12 +343,7 @@ _FEATURE_ROUTE_KEYS = frozenset(
         "dank_shield_pro",
         "server_backups",
         "verification",
-        "verification_reminders",
         "action_reminder_center",
-        "action_notification_systems",
-        "action_builder",
-        "action_safety_schedule",
-        "action_my_preferences",
         "welcome",
         "member_setup_manager",
         "protection",
@@ -361,13 +356,11 @@ _FEATURE_ROUTE_KEYS = frozenset(
         "dead_server_clapbacks",
         "embed_studio",
         "share_router",
-        "share_downloads",
         "toke_settings",
         "somewhere_420",
         "community_hub",
         "tickets",
         "server_design",
-        "card_assets",
         "soundboard_studio",
         "live_captions",
         "voice_safety",
@@ -521,26 +514,6 @@ async def _route_feature(interaction: discord.Interaction, feature_key: str) -> 
         from .public_action_center import open_action_center
         return await open_action_center(interaction)
 
-    if key == "action_notification_systems":
-        from .public_action_notification_directory import open_notification_owner_directory
-        return await open_notification_owner_directory(interaction)
-
-    if key == "action_builder":
-        from .public_action_builder import open_action_builder
-        return await open_action_builder(interaction)
-
-    if key == "action_safety_schedule":
-        from .public_action_schedule import open_schedule_panel
-        return await open_schedule_panel(interaction)
-
-    if key == "action_my_preferences":
-        from .public_action_preferences import open_member_action_preferences
-        return await open_member_action_preferences(interaction)
-
-    if key == "verification_reminders":
-        from .public_verify_reminder_ui import open_reminder_settings
-        return await open_reminder_settings(interaction, int(interaction.user.id))
-
     if key == "welcome":
         from stoney_verify.member_lifecycle_setup_center import open_member_lifecycle_setup
         return await open_member_lifecycle_setup(interaction)
@@ -600,10 +573,6 @@ async def _route_feature(interaction: discord.Interaction, feature_key: str) -> 
         from .public_share_router import open_share_router
         return await open_share_router(interaction, replace_message=True)
 
-    if key == "share_downloads":
-        from .public_share_router import open_share_router_download_settings
-        return await open_share_router_download_settings(interaction)
-
     if key == "toke_settings":
         from stoney_verify.toke_live_ui import open_toke_settings
         return await open_toke_settings(interaction, replace=True)
@@ -623,13 +592,6 @@ async def _route_feature(interaction: discord.Interaction, feature_key: str) -> 
     if key == "server_design":
         from . import public_design_bridge
         return await public_design_bridge.open_design_studio_from_setup(interaction)
-
-    if key == "card_assets":
-        return await _replace_panel(
-            interaction,
-            embed=_asset_embed(),
-            view=CardAssetView(int(interaction.user.id)),
-        )
 
     if key == "soundboard_studio":
         from .public_soundboard_studio import open_soundboard_studio
