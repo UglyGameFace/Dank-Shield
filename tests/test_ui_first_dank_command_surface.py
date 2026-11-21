@@ -32,7 +32,7 @@ def test_ui_first_surface_has_curated_shortcuts_and_setup() -> None:
         'dank_group.add_command(setup_command)',
         'name="upload",',
         'expected_roots = {"captions", "dank", "mod", "role", "ticket", "tickets", "toke", "verify"}',
-        'expected_children = sorted(["home", "setup", "upload", "cheers", "birthdays"] + [name for name, _, _ in DANK_SHORTCUTS])',
+        'expected_children = sorted(["home", "setup", "upload", "cheers", "birthdays"] + [name for name, _, _, _ in DANK_SHORTCUTS])',
         "dank_group.add_command(birthday_group)",
         "DANK_PAYLOAD_SAFETY_LIMIT",
         "dank_payload_size(tree)",
@@ -63,10 +63,8 @@ def test_home_navigation_uses_registry_instead_of_flat_feature_buttons() -> None
         "Members & Moderation",
         "Server Appearance",
         "Roles & Profiles",
-        "Logs & Activity",
         "My Profile",
-        "Status",
-        "Diagnostics",
+        "Status, Logs & Stats",
         "Help",
     ):
         assert f'"{label}"' in registry

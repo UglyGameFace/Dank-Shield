@@ -191,9 +191,10 @@ def _center_embed() -> discord.Embed:
     return discord.Embed(
         title="👥 Member Command Center",
         description=(
-            "**Choose what you're working on:** members, activity, "
-            "intelligence, or staff safety. Each opens its own tools.\n\n"
-            "Moderation actions still require permission checks and confirmation."
+            "**Choose what you're working on:** members, activity & "
+            "inactive-member cleanup, intelligence, or staff safety.\n\n"
+            "Channel/message cleanup: **Moderation Center → Cleanup Tools**.\n\n"
+            "Actions require permission checks and confirmation."
         ),
         color=discord.Color.blurple(),
     )

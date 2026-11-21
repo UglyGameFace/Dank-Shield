@@ -609,10 +609,88 @@ def test_category_action_dispatch(monkeypatch) -> None:
     run(tcc._dispatch_category_action(interaction, view, "create"))
     assert isinstance(interaction.response.modals[0], tcc.CategoryCreateModal)
 
+    # Menu Phase 3: an existing category is picked from a list, never
+    # typed by slug. Delete needs no further input once picked, so the
+    # pick invokes the existing owner directly with the picked slug.
+    async def fake_choices(guild: Any) -> list:
+        from stoney_verify.ui.picker import make_choice
+
+        return [make_choice("Billing Help", "billing-help")]
+
+    calls: list[tuple] = []
+
+    async def capturing_invoke(command: Any, interaction: Any, **kwargs: Any) -> None:
+        calls.append((command, kwargs))
+
+    replaced: list[dict] = []
+
+    async def fake_replace(interaction: Any, **kwargs: Any) -> None:
+        replaced.append(kwargs)
+
+    monkeypatch.setattr(tcc, "_invoke", capturing_invoke)
+    monkeypatch.setattr(tcc, "_custom_category_choices", fake_choices)
+    monkeypatch.setattr(tcc, "_replace", fake_replace)
     interaction = FakeInteraction(guild=FakeGuild())
     run(tcc._dispatch_category_action(interaction, view, "delete"))
-    modal = interaction.response.modals[0]
-    assert isinstance(modal, tcc.CategorySlugModal) and modal.action == "delete"
+    picker = replaced[0]["view"]
+    run(picker.handle_pick(FakeInteraction(guild=FakeGuild()), "billing-help"))
+    assert calls == [(categories.category_delete, {"slug": "billing-help"})]
+
+    # Edit keeps its modal for the genuinely new values, but the slug
+    # arrives from the picker instead of a typed field.
+    replaced.clear()
+    interaction = FakeInteraction(guild=FakeGuild())
+    run(tcc._dispatch_category_action(interaction, view, "edit"))
+    picker = replaced[0]["view"]
+    pick_interaction = FakeInteraction(guild=FakeGuild())
+    run(picker.handle_pick(pick_interaction, "billing-help"))
+    modal = pick_interaction.response.modals[0]
+    assert isinstance(modal, tcc.CategoryEditModal)
+    assert modal.category_slug == "billing-help"
+    assert all(
+        getattr(item, "label", "") != "Existing custom slug" for item in modal.children
+    )
+
+
+# ---------------------------------------------------------------------------
+# Menu Phase 3 — member side of the one Tickets centre
+# ---------------------------------------------------------------------------
+
+
+def test_member_ticket_view_opens_the_posted_panel_flow(monkeypatch) -> None:
+    view = tcc.MemberTicketView(OWNER_ID)
+    opener = child_by_custom_id(view, "dank:tickets:member:open:v1")
+    assert getattr(opener, "label", "") == "Open a Ticket"
+    home = child_by_custom_id(view, "dank:tickets:member:home:v1")
+    assert getattr(home, "label", "") == "Dank Shield Home"
+    # Members never see operations/queues/config controls here.
+    labels = {str(getattr(item, "label", "") or "") for item in view.children}
+    assert labels == {"Open a Ticket", "Dank Shield Home"}
+
+    pressed: list[Any] = []
+
+    async def fake_panel_click(interaction: Any) -> None:
+        pressed.append(interaction)
+
+    monkeypatch.setattr(panel_clean, "handle_public_ticket_panel_click", fake_panel_click)
+    interaction = FakeInteraction(guild=FakeGuild())
+    run(opener.callback(interaction))
+    assert pressed == [interaction]
+
+
+def test_tickets_route_branches_by_staff_authority() -> None:
+    source = Path(tcc.__file__).read_text(encoding="utf-8")
+    assert "open_member_ticket_center" in source
+    surface_source = (
+        ROOT / "stoney_verify/commands_ext/public_command_surface_v2.py"
+    ).read_text(encoding="utf-8")
+    tickets_branch = surface_source[
+        surface_source.index('if key == "tickets":'):
+        surface_source.index('if key == "server_design":')
+    ]
+    assert "_staff_check(interaction)" in tickets_branch
+    assert "open_ticket_operations_center" in tickets_branch
+    assert "open_member_ticket_center" in tickets_branch
 
 
 # ---------------------------------------------------------------------------

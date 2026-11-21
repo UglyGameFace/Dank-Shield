@@ -419,12 +419,19 @@ def test_staff_management_entrypoints_check_staff_before_native_permission_copy(
         assert 'content="❌ Staff only."' in source
         assert source.index('content="❌ Staff only."') < source.index(native_text)
 
-    surface_logs = surface[
-        surface.index('if key == "logs_activity":'):
-        surface.index('if key == "server_stats":', surface.index('if key == "logs_activity":'))
+    # Menu Phase 3: the logs route folded into the Ops centre. The setup
+    # permission check still runs before the logs opener, in the centre's
+    # section dispatch.
+    ops_center = (root / "stoney_verify" / "commands_ext" / "public_ops_center.py").read_text(encoding="utf-8")
+    logs_section = ops_center[
+        ops_center.index('if section == "logs":'):
+        ops_center.index('if section == "stats":', ops_center.index('if section == "logs":'))
     ]
-    assert "_require_setup_permission(interaction)" in surface_logs
-    assert "Log settings require **Manage Server**" not in surface_logs
+    assert "_require_setup_permission(interaction)" in logs_section
+    assert logs_section.index("_require_setup_permission(interaction)") < logs_section.index(
+        "_open_advanced_logs_activity(interaction)"
+    )
+    assert "Log settings require **Manage Server**" not in logs_section
 
     # The retired home no longer owns a second logs or design handler.
     assert "async def logs(" not in hub

@@ -1546,7 +1546,7 @@ async def _dispatch_intake_action(
     if action == "match":
         return await interaction.response.send_modal(IntakeMatchModal(parent.owner_id))
     if action == "preview":
-        return await interaction.response.send_modal(IntakePreviewModal(parent.owner_id))
+        return await _open_intake_preview_pick(interaction, parent)
     if action == "post-actions":
         view = TicketIntakePostActionsView(parent.owner_id)
         return await _replace(interaction, embed=view.embed(), view=view)
@@ -1622,18 +1622,61 @@ class IntakeMatchModal(discord.ui.Modal, title="Test Ticket Routing"):
         await _invoke(intake_match, interaction, reason=str(self.reason.value))
 
 
-class IntakePreviewModal(discord.ui.Modal, title="Preview Ticket Category"):
-    slug = discord.ui.TextInput(label="Category slug", placeholder="support", max_length=80)
+async def _open_intake_preview_pick(
+    interaction: discord.Interaction,
+    parent: "TicketIntakeToolsView",
+) -> None:
+    """Preview a category picked from the list, never a typed slug.
 
-    def __init__(self, owner_id: int) -> None:
-        super().__init__(timeout=600)
-        self.owner_id = int(owner_id)
+    Menu Phase 3: Preview used to demand the category slug in a modal.
+    The category already exists, so it is selected with the house picker
+    and the same intake_preview owner runs on the picked slug.
+    """
+    from .public_ticket_intake_group import intake_preview
+    from .public_ticket_panel_clean import _load_rows, _row_name, _row_slug
 
-    async def on_submit(self, interaction: discord.Interaction) -> None:
-        if int(interaction.user.id) != self.owner_id:
-            return await _private(interaction, "❌ Only the staff member who opened this form can submit it.")
-        from .public_ticket_intake_group import intake_preview
-        await _invoke(intake_preview, interaction, slug=str(self.slug.value))
+    async def on_pick(pick_interaction: discord.Interaction, value: str) -> None:
+        await _invoke(intake_preview, pick_interaction, slug=value)
+
+    async def on_home(home_interaction: discord.Interaction) -> None:
+        await _replace(home_interaction, embed=parent.embed(), view=parent)
+
+    choices = []
+    if interaction.guild is not None:
+        try:
+            rows, _warning = await _load_rows(interaction.guild)
+        except Exception:
+            rows = []
+        seen: set[str] = set()
+        for row in rows:
+            slug = _row_slug(row)
+            if not slug or slug in seen:
+                continue
+            seen.add(slug)
+            choices.append(make_choice(_row_name(row), slug, description=slug[:100]))
+    if not choices:
+        return await _private(
+            interaction,
+            "ℹ️ No ticket categories are set up yet, so there is nothing to preview.",
+        )
+    picker = _TicketPickerView(
+        parent.owner_id,
+        choices=choices,
+        on_pick=on_pick,
+        custom_id="dank:tickets:intake:preview:v1",
+        placeholder="Choose a category to preview\u2026",
+        title="Preview Ticket Category",
+        on_home=on_home,
+    )
+    await _replace(
+        interaction,
+        embed=discord.Embed(
+            title="\U0001f50e Preview Ticket Category",
+            description="Choose the existing category to preview. Nothing is typed by slug anymore.",
+            color=discord.Color.blurple(),
+        ),
+        view=picker,
+    )
 
 
 class IntakeActionsChannelOpenButton(_PickerOpenButton):
@@ -1701,6 +1744,104 @@ class TicketIntakePostActionsView(_OwnedView):
         await _replace(interaction, embed=view.embed(), view=view)
 
 
+_CATEGORY_PICK_TITLES = {
+    "edit": "Edit Custom Category",
+    "delete": "Delete Custom Category",
+    "set-default": "Set Custom Default",
+    "reorder": "Reorder Custom Category",
+    "keywords": "Replace Custom Keywords",
+}
+
+
+async def _custom_category_choices(guild: Optional[discord.Guild]) -> list:
+    """This server's custom (not Dank Shield managed) categories as choices."""
+    if guild is None:
+        return []
+    from . import ticket_category_admin as legacy
+    from .public_ticket_category_group import _is_managed_category
+    try:
+        rows = await legacy._fetch_categories(int(guild.id))
+    except Exception:
+        rows = []
+    choices = []
+    seen: set[str] = set()
+    for row in rows:
+        if _is_managed_category(row):
+            continue
+        slug = legacy._slugify(legacy._safe_str(row.get("slug")))
+        if not slug or slug in seen:
+            continue
+        seen.add(slug)
+        name = legacy._safe_str(row.get("name"), slug)
+        choices.append(make_choice(name[:100], slug, description=slug[:100]))
+    return choices
+
+
+async def _open_category_pick(
+    interaction: discord.Interaction,
+    parent: "TicketCategoryToolsView",
+    action: str,
+) -> None:
+    """Pick the existing custom category first; type only new values.
+
+    Menu Phase 3 removed the typed-slug step from the custom-category
+    actions: the category is chosen from a house picker, and the modals
+    that remain only collect genuinely new values (name, order, keywords).
+    Delete and Set Default need no further input once the category is
+    picked, so they invoke their existing owners directly.
+    """
+    from . import public_ticket_category_group as categories
+
+    async def on_pick(pick_interaction: discord.Interaction, value: str) -> None:
+        if action == "delete":
+            return await _invoke(categories.category_delete, pick_interaction, slug=value)
+        if action == "set-default":
+            return await _invoke(categories.category_set_default, pick_interaction, slug=value)
+        if action == "edit":
+            return await pick_interaction.response.send_modal(
+                CategoryEditModal(parent.owner_id, slug=value)
+            )
+        if action == "reorder":
+            return await pick_interaction.response.send_modal(
+                CategoryReorderModal(parent.owner_id, slug=value)
+            )
+        if action == "keywords":
+            return await pick_interaction.response.send_modal(
+                CategoryKeywordsModal(parent.owner_id, slug=value)
+            )
+        return await _private(pick_interaction, "\u274c That category action is unavailable.")
+
+    async def on_home(home_interaction: discord.Interaction) -> None:
+        await _replace(home_interaction, embed=parent.embed(), view=parent)
+
+    choices = await _custom_category_choices(interaction.guild)
+    if not choices:
+        return await _private(
+            interaction,
+            "ℹ️ This server has no custom ticket categories yet. "
+            "Use **Create Custom Category** first; built-in categories are "
+            "managed by Dank Shield and are edited globally, not per server.",
+        )
+    picker = _TicketPickerView(
+        parent.owner_id,
+        choices=choices,
+        on_pick=on_pick,
+        custom_id="dank:tickets:categories:select:v1",
+        placeholder="Choose the custom category\u2026",
+        title=_CATEGORY_PICK_TITLES.get(action, "Ticket Category Manager"),
+        on_home=on_home,
+    )
+    await _replace(
+        interaction,
+        embed=discord.Embed(
+            title=f"\U0001f5c2\ufe0f {_CATEGORY_PICK_TITLES.get(action, 'Ticket Category Manager')}",
+            description="Choose the existing custom category. Nothing is typed by slug anymore.",
+            color=discord.Color.blurple(),
+        ),
+        view=picker,
+    )
+
+
 async def _dispatch_category_action(
     interaction: discord.Interaction,
     parent: "TicketCategoryToolsView",
@@ -1710,20 +1851,12 @@ async def _dispatch_category_action(
     from . import public_ticket_category_group as categories
     if action == "sync":
         return await _invoke(categories.category_sync, interaction)
-    modal_map = {
-        "create": CategoryCreateModal,
-        "edit": CategoryEditModal,
-        "delete": CategorySlugModal,
-        "set-default": CategorySlugModal,
-        "reorder": CategoryReorderModal,
-        "keywords": CategoryKeywordsModal,
-    }
-    cls = modal_map.get(action)
-    if cls is None:
-        return await _private(interaction, "\u274c That category action is unavailable.")
-    if cls is CategorySlugModal:
-        return await interaction.response.send_modal(cls(parent.owner_id, action=action))
-    return await interaction.response.send_modal(cls(parent.owner_id))
+    if action == "create":
+        # Creating genuinely names something new: the modal stays.
+        return await interaction.response.send_modal(CategoryCreateModal(parent.owner_id))
+    if action in _CATEGORY_PICK_TITLES:
+        return await _open_category_pick(interaction, parent, action)
+    return await _private(interaction, "\u274c That category action is unavailable.")
 
 
 class TicketCategoryActionOpenButton(_PickerOpenButton):
@@ -1833,15 +1966,16 @@ class CategoryCreateModal(discord.ui.Modal, title="Create Custom Ticket Category
 
 
 class CategoryEditModal(discord.ui.Modal, title="Edit Custom Ticket Category"):
-    slug = discord.ui.TextInput(label="Existing custom slug", max_length=80)
     name_input = discord.ui.TextInput(label="New name (blank = unchanged)", required=False, max_length=100)
     intake_type = discord.ui.TextInput(label="New intake type (blank = unchanged)", required=False, max_length=40)
     description_input = discord.ui.TextInput(label="New description (blank = unchanged)", required=False, max_length=500, style=discord.TextStyle.paragraph)
     keywords = discord.ui.TextInput(label="New keywords (blank = unchanged)", required=False, max_length=500)
 
-    def __init__(self, owner_id: int) -> None:
+    def __init__(self, owner_id: int, *, slug: str = "") -> None:
         super().__init__(timeout=900)
         self.owner_id = int(owner_id)
+        # The category is picked from the category picker, never typed.
+        self.category_slug = str(slug or "")
 
     @staticmethod
     def _optional(value: Any) -> Optional[str]:
@@ -1855,7 +1989,7 @@ class CategoryEditModal(discord.ui.Modal, title="Edit Custom Ticket Category"):
         await _invoke(
             category_edit,
             interaction,
-            slug=str(self.slug.value),
+            slug=self.category_slug,
             name=self._optional(self.name_input.value),
             intake_type=self._optional(self.intake_type.value),
             description=self._optional(self.description_input.value),
@@ -1865,30 +1999,14 @@ class CategoryEditModal(discord.ui.Modal, title="Edit Custom Ticket Category"):
         )
 
 
-class CategorySlugModal(discord.ui.Modal):
-    def __init__(self, owner_id: int, *, action: str) -> None:
-        title = "Delete Custom Category" if action == "delete" else "Set Custom Default"
-        super().__init__(title=title, timeout=600)
-        self.owner_id = int(owner_id)
-        self.action = action
-        self.slug = discord.ui.TextInput(label="Custom category slug", max_length=80)
-        self.add_item(self.slug)
-
-    async def on_submit(self, interaction: discord.Interaction) -> None:
-        if int(interaction.user.id) != self.owner_id:
-            return await _private(interaction, "❌ Only the manager who opened this form can submit it.")
-        from . import public_ticket_category_group as categories
-        command = categories.category_delete if self.action == "delete" else categories.category_set_default
-        await _invoke(command, interaction, slug=str(self.slug.value))
-
-
 class CategoryReorderModal(discord.ui.Modal, title="Reorder Custom Ticket Category"):
-    slug = discord.ui.TextInput(label="Custom category slug", max_length=80)
     sort_order = discord.ui.TextInput(label="Sort order", placeholder="100", max_length=8)
 
-    def __init__(self, owner_id: int) -> None:
+    def __init__(self, owner_id: int, *, slug: str = "") -> None:
         super().__init__(timeout=600)
         self.owner_id = int(owner_id)
+        # The category is picked from the category picker, never typed.
+        self.category_slug = str(slug or "")
 
     async def on_submit(self, interaction: discord.Interaction) -> None:
         if int(interaction.user.id) != self.owner_id:
@@ -1898,22 +2016,65 @@ class CategoryReorderModal(discord.ui.Modal, title="Reorder Custom Ticket Catego
         except Exception:
             return await _private(interaction, "❌ Sort order must be a whole number.")
         from .public_ticket_category_group import category_reorder
-        await _invoke(category_reorder, interaction, slug=str(self.slug.value), sort_order=order)
+        await _invoke(category_reorder, interaction, slug=self.category_slug, sort_order=order)
 
 
 class CategoryKeywordsModal(discord.ui.Modal, title="Replace Custom Category Keywords"):
-    slug = discord.ui.TextInput(label="Custom category slug", max_length=80)
     keywords = discord.ui.TextInput(label="Keywords, comma separated", max_length=1000, style=discord.TextStyle.paragraph)
 
-    def __init__(self, owner_id: int) -> None:
+    def __init__(self, owner_id: int, *, slug: str = "") -> None:
         super().__init__(timeout=600)
         self.owner_id = int(owner_id)
+        # The category is picked from the category picker, never typed.
+        self.category_slug = str(slug or "")
 
     async def on_submit(self, interaction: discord.Interaction) -> None:
         if int(interaction.user.id) != self.owner_id:
             return await _private(interaction, "❌ Only the manager who opened this form can submit it.")
         from .public_ticket_category_group import category_keywords
-        await _invoke(category_keywords, interaction, slug=str(self.slug.value), keywords=str(self.keywords.value))
+        await _invoke(category_keywords, interaction, slug=self.category_slug, keywords=str(self.keywords.value))
+
+
+def _member_ticket_embed() -> discord.Embed:
+    return discord.Embed(
+        title="🎫 Tickets",
+        description=(
+            "Need help from server staff? Press **Open a Ticket**, choose a "
+            "category, and confirm — a private channel is created for you "
+            "and the staff team.\n\n"
+            "If you already have an open ticket, you'll be pointed to it "
+            "instead of opening a second one."
+        ),
+        color=discord.Color.blurple(),
+    )
+
+
+class MemberTicketView(_OwnedView):
+    """Member side of the one Tickets centre (Menu Phase 3).
+
+    The only action is opening a ticket, and it runs the posted panel's
+    own canonical flow — no second ticket-creation path is created here.
+    """
+
+    @discord.ui.button(label="Open a Ticket", emoji="🎫", style=discord.ButtonStyle.primary, custom_id="dank:tickets:member:open:v1", row=0)
+    async def open_ticket(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
+        _ = button
+        from .public_ticket_panel_clean import handle_public_ticket_panel_click
+        await handle_public_ticket_panel_click(interaction)
+
+    @discord.ui.button(label="Dank Shield Home", emoji="🏠", style=discord.ButtonStyle.secondary, custom_id="dank:tickets:member:home:v1", row=0)
+    async def home(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
+        _ = button
+        from .public_command_surface_v2 import open_compact_dank_home
+        await open_compact_dank_home(interaction)
+
+
+async def open_member_ticket_center(interaction: discord.Interaction) -> None:
+    await _private(
+        interaction,
+        embed=_member_ticket_embed(),
+        view=MemberTicketView(int(interaction.user.id)),
+    )
 
 
 async def open_current_ticket_center(interaction: discord.Interaction) -> None:
@@ -1935,8 +2096,10 @@ async def open_ticket_operations_center(interaction: discord.Interaction) -> Non
 
 
 __all__ = [
+    "MemberTicketView",
     "TicketActionCenterView",
     "TicketOperationsView",
     "open_current_ticket_center",
+    "open_member_ticket_center",
     "open_ticket_operations_center",
 ]
