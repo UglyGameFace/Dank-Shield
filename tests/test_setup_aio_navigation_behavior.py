@@ -69,6 +69,7 @@ def test_new_server_home_has_one_quick_path_and_close() -> None:
     )
     assert labels(view) == [
         "Start Setup",
+        "Welcome & Cards",
         "Close",
     ]
     assert select_labels(view) == []
@@ -86,11 +87,37 @@ def test_started_home_exposes_direct_area_picker_without_manage_hop() -> None:
         "Change Plan",
         "Check Configuration",
         "Advanced",
+        "Welcome & Cards",
         "Close",
     ]
     assert "Manage Setup" not in labels(view)
     assert select_labels(view) == []
     assert len(picker_labels(view, "dank_setup_compact:area:open:v1")) == len(CATEGORIES)
+
+
+def test_home_welcome_button_opens_welcome_setup(monkeypatch: Any) -> None:
+    from stoney_verify import welcome_setup_ui
+
+    events: list[str] = []
+
+    async def fake_open(interaction: Any) -> None:
+        events.append("welcome")
+
+    monkeypatch.setattr(welcome_setup_ui, "open_welcome_setup", fake_open)
+
+    view = compact.CompactSetupHomeView(
+        ready=False,
+        started=True,
+        completed=False,
+    )
+    button = next(
+        child
+        for child in view.children
+        if str(getattr(child, "custom_id", "") or "") == "dank_setup_home:welcome"
+    )
+    assert button.label == "Welcome & Cards"
+    asyncio.run(button.callback(SimpleNamespace()))
+    assert events == ["welcome"]
 
 
 def test_ready_home_calls_final_guided_feature_testing_by_name() -> None:

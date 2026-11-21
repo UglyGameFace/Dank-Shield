@@ -2226,9 +2226,9 @@ class ServerLiveCaptionsSetupView(_OwnedView):
         guild = interaction.guild
         if guild is None:
             return await _followup(interaction, "❌ This must be used inside a server.")
-        from . import public_setup_start
+        from . import public_setup_solid
 
-        embed, view = await public_setup_start._build_main_setup_payload(guild)
+        embed, view = await public_setup_solid._build_main_setup_payload(guild)
         await _edit_original(interaction, embed=embed, view=view)
 
     @discord.ui.button(
