@@ -80,7 +80,11 @@ def test_topic_pages_offer_first_step_then_full_howto_guides():
     assert 4 <= len(nav._HELP_TOPICS) <= 8
     for key, label, summary, feature_keys in nav._HELP_TOPICS:
         assert summary
-        assert len(feature_keys) <= 3
+        # Menu Phase 4: topics are unions of whole home categories, so a
+        # topic holds every destination of its categories (largest is
+        # Community & Engagement with seven); HelpTopicView flows the
+        # guide buttons across rows of five to fit them.
+        assert len(feature_keys) <= 7
         embed = nav._help_topic_embed(key)
         assert embed.title.endswith(label)
         view = nav.HelpTopicView(123, key)
@@ -95,6 +99,12 @@ def test_topic_pages_offer_first_step_then_full_howto_guides():
             button = next(c for c in view.children
                           if getattr(c, "custom_id", "") == f"dank:help:guide:{fkey}:v3")
             assert button.label.startswith("How to use")
+    # Menu Phase 4: topics are derived from the registry categories, so
+    # every destination appears in exactly one topic.
+    covered = [fkey for _k, _l, _s, fkeys in nav._HELP_TOPICS for fkey in fkeys]
+    assert sorted(covered) == sorted(
+        feature.key for feature in navigation_registry.FEATURES
+    )
 
 
 def test_every_registered_feature_is_browsable_by_category():
@@ -187,7 +197,7 @@ def test_topic_selector_and_category_selector_do_not_send_public_messages(monkey
 
     picker = nav._help_topic_picker_view(interaction, back="help_home")
     asyncio.run(picker.handle_pick(interaction, "safety"))
-    assert seen[-1]["embed"].title.endswith("Members & safety")
+    assert seen[-1]["embed"].title.endswith("Safety & Moderation")
     assert isinstance(seen[-1]["view"], nav.HelpTopicView)
 
     category = nav._help_category_picker_view(interaction, "design")

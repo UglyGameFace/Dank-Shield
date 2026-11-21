@@ -331,6 +331,14 @@ FEATURES: tuple[NavigationFeature, ...] = (
         True,
     ),
     NavigationFeature(
+        "studio_hub",
+        "Studio Hub",
+        "🎬",
+        "design",
+        "Open every studio from one place: Post Builder, Design Studio, Soundboard Studio, Live Captions, and the join and exit card studios.",
+        ("studios", "all studios", "studio hub", "card studio", "cards studio"),
+    ),
+    NavigationFeature(
         "soundboard_studio",
         "Soundboard Studio",
         "🔊",
@@ -367,20 +375,14 @@ FEATURES: tuple[NavigationFeature, ...] = (
          "diagnostics", "health", "errors", "troubleshoot", "startup"),
     ),
     NavigationFeature(
-        "my_profile",
-        "My Profile",
-        "🪪",
-        "my",
-        "Edit your own profile, privacy settings, and appearance.",
-        ("my profile", "profile", "signature", "privacy", "platforms", "appearance"),
-    ),
-    NavigationFeature(
         "my_member_setup",
-        "My Member Setup",
+        "My Profile, Roles & Pings",
         "🧭",
         "my",
-        "See what you still need to finish to access the server.",
-        ("my setup", "member setup", "review setup", "account setup", "access setup"),
+        "Your member home: finish server setup, edit your profile and signature, and choose your community pings, notifications and interest roles.",
+        ("my setup", "member setup", "review setup", "account setup", "access setup",
+         "my profile", "profile", "signature", "privacy", "platforms", "appearance",
+         "my pings", "notifications", "community roles", "ping preferences", "sesh pings"),
     ),
     NavigationFeature(
         "profile_tags",
@@ -389,14 +391,6 @@ FEATURES: tuple[NavigationFeature, ...] = (
         "my",
         "Choose optional badges and roles for your profile.",
         ("profile tags", "cosmetics", "pronouns", "identity", "interests"),
-    ),
-    NavigationFeature(
-        "my_community_pings",
-        "My Community & Pings",
-        "🌿",
-        "my",
-        "Choose which community activities and alerts to join.",
-        ("my pings", "notifications", "community roles", "ping preferences", "sesh pings"),
     ),
     NavigationFeature(
         "help",
@@ -553,13 +547,6 @@ RECENT_UPDATES: tuple[RecentFeatureUpdate, ...] = (
         "2026-11-21",
     ),
     RecentFeatureUpdate(
-        "my_community_pings", "/dank pings opens your own ping picker",
-        "Members now land on their own community ping picker; staff with "
-        "Manage Server still land on the Community & Pings Manager. "
-        "Same shortcut, the right screen for each person.",
-        "2026-11-21",
-    ),
-    RecentFeatureUpdate(
         "voice_safety", "Back and Home buttons on safety, cleanup and search screens",
         "Protection, AI Voice Safety, Cleanup and Setup Search screens "
         "that used to dead-end now carry Back and Dank Shield Home "
@@ -575,6 +562,16 @@ RECENT_UPDATES: tuple[RecentFeatureUpdate, ...] = (
         "Members land on Open a Ticket; staff keep Ticket Operations. "
         "Moderation is one centre; status, logs, stats and diagnostics "
         "share one destination.",
+        "2026-11-21",
+    ),
+    # Menu Phase 4 (2026-11-21): Studio Hub, Help rebuilt on the home
+    # categories, and the member surfaces merged into one destination.
+    # A single entry covers the phase, keyed to the merged member home.
+    RecentFeatureUpdate(
+        "my_member_setup", "One member home, one Studio Hub, Help by category",
+        "Your profile, setup, pings and interest roles share one "
+        "destination; every studio opens from the Studio Hub; Help "
+        "topics now follow the home categories.",
         "2026-11-21",
     ),
 )
@@ -600,6 +597,8 @@ FEATURE_GROUPS: dict[str, str] = {
     "community_hub": "Events & meetups",
     "embed_studio": "Announcements & events",
     "server_design": "Server appearance",
+    "studio_hub": "Studios",
+    "my_member_setup": "Your profile, roles & pings",
     "status": "Status, logs & stats",
     "server_backups": "Backups & recovery",
 }

@@ -118,43 +118,44 @@ def _home_embed(status: Any = None) -> discord.Embed:
 
 # Help is a small guided doorway, not a second handwritten command directory.
 # Destinations and visible labels are always resolved from the canonical registry.
-_HELP_TOPICS: tuple[tuple[str, str, str, tuple[str, ...]], ...] = (
-    (
-        "start",
-        "Getting started",
-        "Set up entry, verification, and welcome messages.",
-        ("setup_center", "verification", "welcome"),
-    ),
-    (
-        "safety",
-        "Members & safety",
-        "Review members, protection, and roles.",
-        ("members_moderation", "protection", "roles_profiles"),
-    ),
-    (
-        "messages",
-        "Messages & reminders",
-        "Set reminders, notifications, and shared media.",
-        ("action_reminder_center", "share_router"),
-    ),
-    (
-        "community",
-        "Tickets & community",
-        "Manage support, events, and community pings.",
-        ("tickets", "community_hub", "community_pings_manager"),
-    ),
-    (
-        "design",
-        "Design & voice",
-        "Create posts, customize the server, or use captions.",
-        ("embed_studio", "server_design", "live_captions"),
-    ),
-    (
-        "troubleshoot",
-        "My profile & bot health",
-        "View personal settings, bot status, logs, stats, and diagnostics.",
-        ("my_profile", "status"),
-    ),
+# Menu Phase 4 rebuilt the topics on the home categories: each topic is a
+# union of whole registry categories and its destinations are resolved from
+# the registry at import, so a new destination joins its category's topic
+# automatically and every destination appears in exactly one topic. Tiny
+# categories share a topic so the topic picker stays short.
+_HELP_TOPIC_DEFS: tuple[tuple[str, str, str, tuple[str, ...]], ...] = (
+    ("setup", "Setup & Server Settings",
+     "Set up the server, Pro coverage, and backups.", ("setup",)),
+    ("access", "Onboarding & Access",
+     "Verification, welcome messages, and member setup.", ("access",)),
+    ("safety", "Safety & Moderation",
+     "Protection, member review, and moderation tools.", ("safety",)),
+    ("people", "Members, Roles & Profiles",
+     "Roles, profile building, and birthday celebrations.", ("people",)),
+    ("community", "Community & Engagement",
+     "Pings, tools, sharing, events, and the community hub.", ("community",)),
+    ("design", "Design, Voice & Studios",
+     "Posts, appearance, every studio, soundboard, captions, and voice safety.",
+     ("design", "voice")),
+    ("reminders", "Reminders & Tickets",
+     "Reminder rules and preferences, plus support tickets.", ("actions", "tickets")),
+    ("my", "My Dank Shield & Bot Health",
+     "Your profile and pings, bot status, logs and stats, and help itself.",
+     ("my", "ops", "utilities")),
+)
+
+
+def _topic_feature_keys(category_keys: tuple[str, ...]) -> tuple[str, ...]:
+    return tuple(
+        feature.key
+        for category_key in category_keys
+        for feature in features_for_category(category_key)
+    )
+
+
+_HELP_TOPICS: tuple[tuple[str, str, str, tuple[str, ...]], ...] = tuple(
+    (key, label, summary, _topic_feature_keys(category_keys))
+    for key, label, summary, category_keys in _HELP_TOPIC_DEFS
 )
 
 
@@ -361,14 +362,13 @@ _FEATURE_ROUTE_KEYS = frozenset(
         "community_hub",
         "tickets",
         "server_design",
+        "studio_hub",
         "soundboard_studio",
         "live_captions",
         "voice_safety",
         "status",
-        "my_profile",
         "my_member_setup",
         "profile_tags",
-        "my_community_pings",
         "help",
     }
 )
@@ -620,9 +620,12 @@ async def _route_feature(interaction: discord.Interaction, feature_key: str) -> 
         from .public_ops_center import open_ops_center
         return await open_ops_center(interaction)
 
-    if key == "my_profile":
-        from .public_command_hub import open_profile_entry
-        return await open_profile_entry(interaction)
+    if key == "studio_hub":
+        # Menu Phase 4: one doorway to every studio. The hub dispatches
+        # back through this route for registered studios, so each studio
+        # keeps its own opener and permission checks.
+        from .public_studio_hub import open_studio_hub
+        return await open_studio_hub(interaction)
 
     if key == "my_member_setup":
         from .public_member_setup import open_member_setup
@@ -640,10 +643,6 @@ async def _route_feature(interaction: discord.Interaction, feature_key: str) -> 
             member,
             replace_message=True,
         )
-
-    if key == "my_community_pings":
-        from .public_toke import open_member_community_pings
-        return await open_member_community_pings(interaction, replace_message=True)
 
     if key == "help":
         return await _replace_panel(
@@ -971,7 +970,7 @@ def _section_open_button(*, row: int, back: str) -> _NavigationPickerOpenButton:
 _MAIN_FEATURE_KEYS = frozenset({
     "setup_center", "verification", "action_reminder_center", "protection",
     "roles_profiles", "share_router", "tickets", "embed_studio",
-    "live_captions", "my_profile", "help",
+    "live_captions", "my_member_setup", "help",
 })
 
 
@@ -1271,13 +1270,13 @@ def _help_topic_open_button(*, back: str, topic_key: str = "") -> _NavigationPic
 
 
 class _HelpGuideButton(discord.ui.Button):
-    def __init__(self, feature: NavigationFeature, topic_key: str) -> None:
+    def __init__(self, feature: NavigationFeature, topic_key: str, *, row: int = 1) -> None:
         super().__init__(
             label=f"How to use {feature.label}"[:80],
             emoji=feature.emoji,
             style=discord.ButtonStyle.primary,
             custom_id=f"dank:help:guide:{feature.key}:v3",
-            row=1,
+            row=row,
         )
         self.feature_key = feature.key
         self.topic_key = topic_key
@@ -1327,13 +1326,13 @@ class _HelpBackButton(discord.ui.Button):
 
 
 class _HelpOverviewButton(discord.ui.Button):
-    def __init__(self) -> None:
+    def __init__(self, *, row: int = 2) -> None:
         super().__init__(
             label="Help Topics",
             emoji="❓",
             style=discord.ButtonStyle.secondary,
             custom_id="dank:help:overview:v2",
-            row=2,
+            row=row,
         )
 
     async def callback(self, interaction: discord.Interaction) -> None:
@@ -1518,16 +1517,20 @@ class HelpTopicView(_OwnedView):
         self.topic_key = topic_key
         self.add_item(_help_topic_open_button(back="topic", topic_key=topic_key))
         _, _, _, feature_keys = _help_topic(topic_key)
-        for key in feature_keys:
+        # Category topics can hold more than one row of guides (Menu
+        # Phase 4): guides flow across rows of five and the navigation
+        # row follows them, instead of every guide sharing row 1.
+        for index, key in enumerate(feature_keys):
             feature = feature_by_key(key)
             if feature is None:
                 raise RuntimeError(f"Help destination {key!r} has no canonical feature")
-            self.add_item(_HelpGuideButton(feature, topic_key))
-        self.add_item(_FindHelpButton(row=2))
-        self.add_item(_BrowseHelpButton(row=2))
-        self.add_item(_HelpOverviewButton())
-        self.add_item(_HomeButton(row=2))
-        self.add_item(_CloseNavigationButton(row=2))
+            self.add_item(_HelpGuideButton(feature, topic_key, row=1 + index // 5))
+        nav_row = 1 + (len(feature_keys) + 4) // 5
+        self.add_item(_FindHelpButton(row=nav_row))
+        self.add_item(_BrowseHelpButton(row=nav_row))
+        self.add_item(_HelpOverviewButton(row=nav_row))
+        self.add_item(_HomeButton(row=nav_row))
+        self.add_item(_CloseNavigationButton(row=nav_row))
 
 
 class HelpCategoryView(_OwnedView):
@@ -1722,7 +1725,7 @@ DANK_SHORTCUTS: tuple[tuple[str, str, str, str | None], ...] = (
     ("help", "See the Dank Shield feature guide and navigation.", "help", None),
     ("logs", "Configure logging destinations and activity tracking.", "status", "logs"),
     ("pings", "Manage community and notification ping roles.", "community_pings_manager", None),
-    ("profile", "Open your member profile and privacy settings.", "my_profile", None),
+    ("profile", "Open your member profile and privacy settings.", "my_member_setup", None),
     ("protection", "Open AntiNuke, Spam Guard, invites and Automod.", "protection", None),
     ("share", "Open Share Router and inline media settings.", "share_router", None),
     ("stats", "Manage live server stats and accurate counters.", "status", "stats"),
@@ -1764,6 +1767,12 @@ def _shortcut_callback(feature_key: str, section: str | None = None) -> Any:
                 return await open_community_ping_setup(interaction, replace_message=False)
             from .public_toke import open_member_community_pings
             return await open_member_community_pings(interaction, replace_message=False)
+        if feature_key == "my_member_setup":
+            # /dank profile: the registered owner is the merged member
+            # home (Menu Phase 4), but the shortcut has always landed on
+            # the profile entry itself — keep that landing exactly.
+            from .public_command_hub import open_profile_entry
+            return await open_profile_entry(interaction)
         await _route_feature(interaction, feature_key)
 
     return open_shortcut
