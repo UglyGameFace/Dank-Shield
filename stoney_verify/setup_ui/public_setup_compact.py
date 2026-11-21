@@ -289,6 +289,7 @@ class CompactSetupHomeView(discord.ui.View):
             _add(self, "Change Plan", "🧭", discord.ButtonStyle.secondary, "dank_setup_home:plan", self._plan, 1)
             _add(self, "Check Configuration", "🩺", discord.ButtonStyle.secondary, "dank_setup_home:check", self._check, 2)
             _add(self, "Advanced", "⚙️", discord.ButtonStyle.secondary, "dank_setup_home:advanced", self._advanced, 2)
+        _add(self, "Welcome & Cards", "👋", discord.ButtonStyle.secondary, "dank_setup_home:welcome", self._welcome, 2)
         _add(self, "Close", "✖️", discord.ButtonStyle.danger, "dank_setup_home:close", self._close, 2)
 
     async def _area(self, interaction: discord.Interaction) -> None:
@@ -312,6 +313,14 @@ class CompactSetupHomeView(discord.ui.View):
 
     async def _advanced(self, interaction: discord.Interaction) -> None:
         await _open_advanced(interaction)
+
+    async def _welcome(self, interaction: discord.Interaction) -> None:
+        # Welcome setup lives inside the one Setup home: it opens the
+        # existing welcome flow (which gates on setup permission itself)
+        # instead of being a separate destination admins must discover.
+        from ..welcome_setup_ui import open_welcome_setup
+
+        await open_welcome_setup(interaction)
 
     async def _close(self, interaction: discord.Interaction) -> None:
         await setup._close_setup(interaction)
