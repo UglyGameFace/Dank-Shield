@@ -624,9 +624,9 @@ def test_registry_destination_registered():
 def test_recent_update_entry_appended_after_pinned_eight():
     keys = [item.key for item in registry.RECENT_UPDATES]
     assert keys[:8] == [
-        "protection", "community_hub", "verification_reminders",
-        "verification", "embed_studio", "share_router", "share_downloads",
-        "action_safety_schedule",
+        "protection", "community_hub", "verification",
+        "embed_studio", "share_router", "welcome",
+        "action_reminder_center", "somewhere_420",
     ]
     # server_backups was appended after the pinned eight; later merged
     # entries (e.g. the 2026-11-19 picker note) may follow it.

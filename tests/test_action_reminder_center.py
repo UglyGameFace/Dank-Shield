@@ -165,7 +165,7 @@ def test_registry_navigation_and_search_discover_action_center() -> None:
     assert not feature.manager_only
     assert nav.search_features("reminder center")[0].key == "action_reminder_center"
     assert nav.search_features("my actions")[0].key == "action_reminder_center"
-    assert "Action & Reminder Center" in {
+    assert "Reminders" in {
         c.label for c in surface.FeatureCategoryView(11, "actions").children
         if isinstance(c, discord.ui.Button)
     }
@@ -214,7 +214,7 @@ def test_directory_denies_nonstaff_and_delegates_without_duplicate_sender(monkey
     calls.clear()
     monkeypatch.setattr(directory, "scoped_interaction_is_staff", lambda _: True)
     asyncio.run(directory.open_existing_notification_owner(interaction, "verification"))
-    assert calls == [("route", "verification_reminders")]
+    assert calls == [("route", "action_reminder_center")]
     calls.clear()
     asyncio.run(directory.open_existing_notification_owner(interaction, "unknown"))
     assert len(calls) == 1 and calls[0][0] == "private"

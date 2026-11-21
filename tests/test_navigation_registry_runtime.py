@@ -88,12 +88,9 @@ def test_registry_preserves_all_previous_home_destinations() -> None:
         "Server Stats",
         "Status",
         "Diagnostics",
-        "Welcome Card Assets",
         "Live Captions",
         "AI Voice Safety",
-        "Share Router Downloads",
         "Toke Sesh Settings",
-        "Verification Reminders",
         "Help",
     } <= labels
 
@@ -129,21 +126,21 @@ def test_find_feature_understands_common_names_and_aliases() -> None:
     assert registry.search_features("share router")[0].key == "share_router"
     for name in ("set up sharing", "where videos go", "video delivery", "manage forwarding", "check my setup"):
         assert registry.search_features(name)[0].key == "share_router"
-    assert registry.search_features("video request channel")[0].key == "share_downloads"
+    assert registry.search_features("video request channel")[0].key == "share_router"
     for name in ("choose video channel", "share router channel picker", "requests and results here"):
         assert registry.search_features(name)[0].key == "share_router"
     for name in ("video results channel", "same request and results channel", "private video channel"):
-        assert registry.search_features(name)[0].key == "share_downloads"
+        assert registry.search_features(name)[0].key == "share_router"
     assert registry.search_features("member setup manager")[0].key == "member_setup_manager"
     assert registry.search_features("captions")[0].key == "live_captions"
     assert registry.search_features("ticket forms")[0].key == "tickets"
     assert registry.search_features("channel fonts")[0].key == "server_design"
     assert registry.search_features("voice patrol")[0].key == "voice_safety"
     assert registry.search_features("voice moderation")[0].key == "voice_safety"
-    assert registry.search_features("download channel")[0].key == "share_downloads"
-    assert registry.search_features("facebook download")[0].key == "share_downloads"
+    assert registry.search_features("download channel")[0].key == "share_router"
+    assert registry.search_features("facebook download")[0].key == "share_router"
     assert registry.search_features("sesh")[0].key == "toke_settings"
-    assert registry.search_features("unverified reminders")[0].key == "verification_reminders"
+    assert registry.search_features("unverified reminders")[0].key == "action_reminder_center"
     assert all(item.key != "movie_night" for item in registry.search_features("subtitles"))
     assert registry.feature_by_key("movie_night") is None
 
@@ -303,9 +300,7 @@ def test_new_and_updated_shortcuts_route_to_live_owner_without_duplicate_logic()
     from pathlib import Path
     source = Path(surface.__file__).read_text(encoding="utf-8")
     assert 'from .public_voice_safety import open_voice_safety_center' in source
-    assert 'from .public_share_router import open_share_router_download_settings' in source
     assert 'from stoney_verify.toke_live_ui import open_toke_settings' in source
-    assert 'from .public_verify_reminder_ui import open_reminder_settings' in source
 
 
 def test_releases_show_real_merged_updates_and_exclude_unmerged_work() -> None:
@@ -314,18 +309,18 @@ def test_releases_show_real_merged_updates_and_exclude_unmerged_work() -> None:
     # followed by prior verified releases. New unmerged provider work must not
     # appear in the published release feed until its own PR is merged.
     assert [item.key for item in updates][:8] == [
-        "protection", "community_hub", "verification_reminders",
-        "verification", "embed_studio", "share_router", "share_downloads",
-        "action_safety_schedule",
+        "protection", "community_hub", "verification",
+        "embed_studio", "share_router", "welcome",
+        "action_reminder_center", "somewhere_420",
     ]
     assert updates[0].headline == "Trusted advertising bots work with Invite Shield"
     assert "ordinary members" in updates[0].detail
     assert updates[0].merged_date == "2026-10-26"
     assert updates[1].headline == "Find Players can recruit beyond your Discord server"
     assert "opted-in servers" in updates[1].detail
-    assert updates[2].headline == "Full-server verification reminders by channel or DM"
-    assert "automatic schedules remain separate" in updates[2].detail
-    assert registry.search_features("verification dm reminders")[0].key == "verification_reminders"
+    assert updates[2].headline == "Use This Channel in channel setup"
+    assert "Choose the current channel" in updates[2].detail
+    assert registry.search_features("verification dm reminders")[0].key == "action_reminder_center"
     assert len(updates) == len(set(item.key for item in updates))
     assert all(registry.feature_by_key(item.key) for item in updates)
     assert any("post builder" in item.headline.lower() for item in updates)
@@ -373,7 +368,7 @@ def test_design_has_direct_embed_studio_without_second_editor() -> None:
 def test_category_groups_have_readable_tasks_and_fit_mobile() -> None:
     action_groups = registry.grouped_features("actions")
     assert [name for name, _ in action_groups] == [
-        "Your reminders", "For server moderators",
+        "Your reminders",
     ]
     community_groups = registry.grouped_features("community")
     assert {name for name, _ in community_groups} >= {
@@ -399,11 +394,11 @@ def test_buttons_use_action_meaning_not_moderator_role_color() -> None:
     design = surface.FeatureCategoryView(100, "design")
     embed = next(item for item in design.children if getattr(item, "label", "") == "Post Builder")
     access = surface.FeatureCategoryView(100, "access")
-    card = next(item for item in access.children if getattr(item, "label", "") == "Welcome Card Assets")
+    card = next(item for item in access.children if getattr(item, "label", "") == "Member Setup Manager")
     assert embed.style is blue
     assert card.style is neutral
-    assert registry.feature_by_key("card_assets").manager_only
-    assert registry.feature_by_key("card_assets").category == "access"
+    assert registry.feature_by_key("member_setup_manager").manager_only
+    assert registry.feature_by_key("member_setup_manager").category == "access"
     home = surface.CompactDankHomeView(100)
     close = next(item for item in home.children if getattr(item, "label", "") == "Close")
     find = next(item for item in home.children if getattr(item, "label", "") == "Find Feature")
@@ -423,9 +418,8 @@ def test_navigation_home_category_descriptions_represent_recent_features() -> No
     assert "toke" in categories["community"].description.lower()
     assert "download" in categories["community"].description.lower()
     assert registry.feature_by_key("voice_safety").category == "voice"
-    for key in ("share_downloads", "toke_settings"):
-        assert registry.feature_by_key(key).category == "community"
-    assert registry.feature_by_key("verification_reminders").category == "access"
+    assert registry.feature_by_key("toke_settings").category == "community"
+    assert registry.feature_by_key("share_router").category == "community"
     assert registry.feature_by_key("action_reminder_center").category == "actions"
 
 
@@ -446,8 +440,8 @@ def test_merged_voice_safety_navigation_contract_from_pr_522() -> None:
     assert registry.search_features("AI Voice Moderation")[0].key == "voice_safety"
     assert registry.search_features("voice harassment")[0].key == "voice_safety"
     assert registry.search_features("voicepatrol")[0].key == "voice_safety"
-    # New direct Download Settings replaces the earlier broader router match.
-    assert registry.search_features("download channel")[0].key == "share_downloads"
+    # Download Settings live inside Share Router, so its aliases resolve there.
+    assert registry.search_features("download channel")[0].key == "share_router"
     code = inspect.getsource(surface._route_feature)
     assert 'if key == "voice_safety":' in code
     assert "from .public_voice_safety import open_voice_safety_center" in code
@@ -467,41 +461,37 @@ def test_actions_and_notifications_is_a_distinct_mobile_category_with_live_owner
     assert category.emoji == "📋"
     assert len(registry.CATEGORIES) <= 25
     assert len(category.description) <= 100
-    expected = {
-        "action_reminder_center", "action_notification_systems", "action_builder",
-        "action_safety_schedule", "action_my_preferences",
-    }
+    # Menu Phase 1: the whole reminder workflow is one destination. The
+    # builder, schedule, preferences and notification-directory panels stay
+    # reachable as Staff Tools / member controls inside the Action Center.
+    expected = {"action_reminder_center"}
     assert {feature.key for feature in registry.features_for_category("actions")} == expected
     labels = _labels(surface.FeatureCategoryView(42, "actions"))
     assert {
-        "Action & Reminder Center", "Other Notification Settings", "Reminder Rules (Preview)",
-        "Reminder Times & Limits", "My Reminder Preferences",
+        "Reminders",
         "Home", "Refresh", "Close",
     } <= labels
-    assert "Action & Reminder Center" not in _labels(surface.FeatureCategoryView(42, "access"))
-    assert {"Verification", "Member Setup Manager", "Verification Reminders"} <= _labels(
+    assert "Reminders" not in _labels(surface.FeatureCategoryView(42, "access"))
+    assert {"Verification", "Member Setup Manager"} <= _labels(
         surface.FeatureCategoryView(42, "access")
     )
     assert registry.search_features("actions and notifications")[0].key == "action_reminder_center"
     assert registry.search_features("actions & notifications")[0].key == "action_reminder_center"
-    assert registry.search_features("notification systems")[0].key == "action_notification_systems"
+    assert registry.search_features("notification systems")[0].key == "action_reminder_center"
     assert registry.search_features("reminder center")[0].key == "action_reminder_center"
-    assert registry.search_features("my reminder preferences")[0].key == "action_my_preferences"
-    assert registry.search_features("delivery readiness")[0].key == "action_safety_schedule"
-    assert registry.feature_by_key("action_notification_systems").manager_only
-    assert registry.feature_by_key("action_builder").manager_only
-    assert registry.feature_by_key("action_safety_schedule").manager_only
-    assert not registry.feature_by_key("action_my_preferences").manager_only
+    assert registry.search_features("my reminder preferences")[0].key == "action_reminder_center"
+    assert registry.search_features("delivery readiness")[0].key == "action_reminder_center"
+    assert not registry.feature_by_key("action_reminder_center").manager_only
+    for retired in (
+        "action_notification_systems", "action_builder",
+        "action_safety_schedule", "action_my_preferences",
+        "verification_reminders",
+    ):
+        assert registry.feature_by_key(retired) is None
 
     source = __import__("inspect").getsource(surface._route_feature)
-    for feature_key, owner in (
-        ("action_notification_systems", "open_notification_owner_directory"),
-        ("action_builder", "open_action_builder"),
-        ("action_safety_schedule", "open_schedule_panel"),
-        ("action_my_preferences", "open_member_action_preferences"),
-    ):
-        assert f'if key == "{feature_key}":' in source
-        assert owner in source
+    assert 'if key == "action_reminder_center":' in source
+    assert "open_action_center" in source
     for func in (
         public_action_builder.open_action_builder,
         public_action_notification_directory.open_notification_owner_directory,

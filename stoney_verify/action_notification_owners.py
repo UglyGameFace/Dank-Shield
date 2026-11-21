@@ -26,7 +26,7 @@ NOTIFICATION_OWNERS: tuple[NotificationOwner, ...] = (
     NotificationOwner(
         "verification", "Verification Reminders", "📩",
         "Server-managed Simple Verify nudges automatically cover Unverified members; stops after verification.",
-        "verification_reminders", "stoney_verify.verification_reminders",
+        "action_reminder_center", "stoney_verify.verification_reminders",
         "Existing server-enabled worker; all pending Unverified members are eligible without personal opt-in.",
     ),
     NotificationOwner(

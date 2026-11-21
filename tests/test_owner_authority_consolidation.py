@@ -431,7 +431,7 @@ def test_staff_management_entrypoints_check_staff_before_native_permission_copy(
     assert "async def design(" not in hub
 
     design_start = surface.index('if key == "server_design":')
-    design_route = surface[design_start:surface.index('if key == "card_assets":', design_start)]
+    design_route = surface[design_start:surface.index('if key == "soundboard_studio":', design_start)]
     assert "_admin_or_manage(interaction)" not in design_route
     assert "public_design_bridge.open_design_studio_from_setup(interaction)" in design_route
 
