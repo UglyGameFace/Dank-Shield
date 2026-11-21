@@ -63,7 +63,8 @@ def test_home_navigation_uses_registry_instead_of_flat_feature_buttons() -> None
         "Members & Moderation",
         "Server Appearance",
         "Roles & Profiles",
-        "My Profile",
+        "My Profile, Roles & Pings",
+        "Studio Hub",
         "Status, Logs & Stats",
         "Help",
     ):

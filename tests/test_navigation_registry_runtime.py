@@ -82,7 +82,8 @@ def test_registry_preserves_all_previous_home_destinations() -> None:
         "Server Appearance",
         "Roles & Profiles",
         "Status, Logs & Stats",
-        "My Profile",
+        "My Profile, Roles & Pings",
+        "Studio Hub",
         "Community Tools",
         "Community Hub",
         "Live Captions",
@@ -102,7 +103,10 @@ def test_registry_promotes_previously_buried_member_and_manager_destinations() -
 
     assert by_key["my_member_setup"].category == "my"
     assert by_key["profile_tags"].category == "my"
-    assert by_key["my_community_pings"].category == "my"
+    # Menu Phase 4 merged my_profile and my_community_pings into the
+    # single my_member_setup destination.
+    assert "my_profile" not in by_key
+    assert "my_community_pings" not in by_key
 
     assert by_key["member_setup_manager"].manager_only is True
     assert by_key["community_pings_manager"].manager_only is True
@@ -114,7 +118,7 @@ def test_registry_promotes_previously_buried_member_and_manager_destinations() -
     assert "Member Setup Manager" in access_labels
     assert "Community & Pings Manager" in community_labels
     assert "Share Router" in community_labels
-    assert {"My Member Setup", "Profile Tags & Cosmetics", "My Community & Pings"} <= my_labels
+    assert {"My Profile, Roles & Pings", "Profile Tags & Cosmetics"} <= my_labels
 
 
 def test_find_feature_understands_common_names_and_aliases() -> None:
@@ -194,7 +198,10 @@ def test_promoted_shortcuts_use_opt_in_in_place_navigation() -> None:
 
     assert "open_member_setup(interaction, replace_message=True)" in surface_source
     assert "open_community_ping_setup(interaction, replace_message=True)" in surface_source
-    assert "open_member_community_pings(interaction, replace_message=True)" in surface_source
+    # Menu Phase 4 removed the my_community_pings route branch; members
+    # still land on their ping picker in place via the /dank pings
+    # shortcut's authority branch.
+    assert "open_member_community_pings(interaction, replace_message=False)" in surface_source
     assert "replace_message=True," in surface_source
 
     assert "replace_message: bool = False" in member_setup_source
@@ -373,7 +380,7 @@ def test_category_groups_have_readable_tasks_and_fit_mobile() -> None:
     }
     design_groups = registry.grouped_features("design")
     assert [name for name, _ in design_groups] == [
-        "Announcements & events", "Server appearance",
+        "Announcements & events", "Server appearance", "Studios",
     ]
     for category in registry.CATEGORIES:
         keys = [f.key for _group, features in registry.grouped_features(category.key) for f in features]

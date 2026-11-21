@@ -119,7 +119,7 @@ def test_help_topic_picker_routes_to_topic_panel(monkeypatch):
         key for key, _label, _summary, _features in nav._HELP_TOPICS
     ]
     asyncio.run(picker.handle_pick(_interaction(), "safety"))
-    assert seen[-1]["embed"].title.endswith("Members & safety")
+    assert seen[-1]["embed"].title.endswith("Safety & Moderation")
     assert isinstance(seen[-1]["view"], nav.HelpTopicView)
 
 

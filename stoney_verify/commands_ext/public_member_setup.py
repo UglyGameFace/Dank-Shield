@@ -521,12 +521,19 @@ class MemberSetupView(discord.ui.View):
         self.pending_sections = list(pending_sections)
         self.current = bool(current)
 
-        if not any(section in self.pending_sections for section in ("community", "notifications")):
-            self.remove_item(self.community)
-        if "profile" not in self.pending_sections:
-            self.remove_item(self.profile)
-        if "interests" not in self.pending_sections:
-            self.remove_item(self.interests)
+        # While setup is incomplete, only the pending sections are
+        # offered. Once the member is current, this panel is their
+        # ongoing member home (Menu Phase 4 merged My Profile and My
+        # Community & Pings into it), so the section buttons stay —
+        # they are the member's everyday profile, ping and interest
+        # controls, not one-time onboarding steps.
+        if not self.current:
+            if not any(section in self.pending_sections for section in ("community", "notifications")):
+                self.remove_item(self.community)
+            if "profile" not in self.pending_sections:
+                self.remove_item(self.profile)
+            if "interests" not in self.pending_sections:
+                self.remove_item(self.interests)
         if self.current or not self.pending_sections:
             self.remove_item(self.confirm)
 
