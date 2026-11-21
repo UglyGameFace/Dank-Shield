@@ -198,7 +198,7 @@ FEATURES: tuple[NavigationFeature, ...] = (
         "Members & Moderation",
         "👮",
         "safety",
-        "Moderate current members, find missing picker entries by Discord user ID, inspect ban connections and activity, and access unverified enforcement settings.",
+        "One moderation centre: pick a member to act on them, find missing picker entries by Discord user ID, open the Member Command Center for activity and inactive-member cleanup, and use Cleanup Tools for channels and messages (never members).",
         ("members", "moderation", "mod", "ban", "timeout", "cleanup", "purge", "member activity", "member connections", "connection intelligence", "recent ban connections", "alt accounts", "ban evasion", "investigate banned user", "find member by id", "member id lookup", "missing from picker", "live member lookup", "unverified enforcement", "kick after reminders"),
         True,
     ),
@@ -309,9 +309,8 @@ FEATURES: tuple[NavigationFeature, ...] = (
         "Tickets",
         "🎫",
         "tickets",
-        "See open support tickets and choose how people ask for help.",
+        "Open a support ticket for help. Staff also review queues here and choose how people ask for help.",
         ("ticket", "tickets", "support", "ticket panel", "ticket category", "intake", "routing", "forms"),
-        True,
     ),
     NavigationFeature(
         "embed_studio",
@@ -357,39 +356,15 @@ FEATURES: tuple[NavigationFeature, ...] = (
         True,
     ),
     NavigationFeature(
-        "logs_activity",
-        "Logs & Activity",
-        "🧾",
-        "ops",
-        "Choose where join, leave, and moderation logs appear.",
-        ("logs", "modlog", "activity", "member logs", "audit log"),
-        True,
-    ),
-    NavigationFeature(
-        "server_stats",
-        "Server Stats",
-        "📊",
-        "ops",
-        "Set up member and ticket counters. Repair counters if a channel was deleted.",
-        ("stats", "server stats", "counters", "member count", "ticket count"),
-        True,
-    ),
-    NavigationFeature(
         "status",
-        "Status",
+        "Status, Logs & Stats",
         "📡",
         "ops",
-        "See whether Dank Shield is online and running.",
-        ("status", "bot status", "online", "uptime", "server health overview", "home status"),
-    ),
-    NavigationFeature(
-        "diagnostics",
-        "Diagnostics",
-        "🩺",
-        "ops",
-        "Check what is working and what needs attention; no changes are made.",
-        ("diagnostics", "health", "errors", "troubleshoot", "startup"),
-        True,
+        "See whether Dank Shield is online, run read-only diagnostics, choose where join, leave, and moderation logs appear, and set up member and ticket counters.",
+        ("status", "bot status", "online", "uptime", "server health overview", "home status",
+         "logs", "modlog", "activity", "member logs", "audit log",
+         "stats", "server stats", "counters", "member count", "ticket count",
+         "diagnostics", "health", "errors", "troubleshoot", "startup"),
     ),
     NavigationFeature(
         "my_profile",
@@ -591,6 +566,17 @@ RECENT_UPDATES: tuple[RecentFeatureUpdate, ...] = (
         "buttons, so you can always get back without reopening /dank.",
         "2026-11-21",
     ),
+    # Menu Phase 3 (2026-11-21): one Moderation centre, one Tickets
+    # centre, and the Ops fold. A single entry covers the phase: the
+    # 2026-11-21 What's New field is nearly full, and each destination
+    # keeps exactly one entry in this list.
+    RecentFeatureUpdate(
+        "tickets", "Open tickets right from the Tickets menu",
+        "Members land on Open a Ticket; staff keep Ticket Operations. "
+        "Moderation is one centre; status, logs, stats and diagnostics "
+        "share one destination.",
+        "2026-11-21",
+    ),
 )
 RECENT_FEATURE_KEYS: tuple[str, ...] = tuple(item.key for item in RECENT_UPDATES)
 
@@ -614,11 +600,8 @@ FEATURE_GROUPS: dict[str, str] = {
     "community_hub": "Events & meetups",
     "embed_studio": "Announcements & events",
     "server_design": "Server appearance",
-    "status": "Check bot health",
-    "diagnostics": "Check bot health",
+    "status": "Status, logs & stats",
     "server_backups": "Backups & recovery",
-    "logs_activity": "Server logs & counters",
-    "server_stats": "Server logs & counters",
 }
 
 

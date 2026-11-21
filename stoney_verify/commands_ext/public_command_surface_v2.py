@@ -152,8 +152,8 @@ _HELP_TOPICS: tuple[tuple[str, str, str, tuple[str, ...]], ...] = (
     (
         "troubleshoot",
         "My profile & bot health",
-        "View personal settings, status, and diagnostics.",
-        ("my_profile", "status", "diagnostics"),
+        "View personal settings, bot status, logs, stats, and diagnostics.",
+        ("my_profile", "status"),
     ),
 )
 
@@ -364,10 +364,7 @@ _FEATURE_ROUTE_KEYS = frozenset(
         "soundboard_studio",
         "live_captions",
         "voice_safety",
-        "logs_activity",
-        "server_stats",
         "status",
-        "diagnostics",
         "my_profile",
         "my_member_setup",
         "profile_tags",
@@ -586,8 +583,16 @@ async def _route_feature(interaction: discord.Interaction, feature_key: str) -> 
         return await open_community_hub(interaction, replace_message=True)
 
     if key == "tickets":
-        from .public_ticket_command_center import open_ticket_operations_center
-        return await open_ticket_operations_center(interaction)
+        # One Tickets centre, branched by authority (the Phase 0 pings
+        # pattern): staff land on Ticket Operations; members land on the
+        # member ticket view whose Open a Ticket runs the posted panel's
+        # own flow. Operations re-checks staff internally as well.
+        from .common import _staff_check
+        if _staff_check(interaction):
+            from .public_ticket_command_center import open_ticket_operations_center
+            return await open_ticket_operations_center(interaction)
+        from .public_ticket_command_center import open_member_ticket_center
+        return await open_member_ticket_center(interaction)
 
     if key == "server_design":
         from . import public_design_bridge
@@ -607,24 +612,13 @@ async def _route_feature(interaction: discord.Interaction, feature_key: str) -> 
         from .public_voice_safety import open_voice_safety_center
         return await open_voice_safety_center(interaction)
 
-    if key == "logs_activity":
-        from .public_setup_group import _require_setup_permission
-        if not await _require_setup_permission(interaction):
-            return
-        from .public_setup_recommend import _open_advanced_logs_activity
-        return await _open_advanced_logs_activity(interaction)
-
-    if key == "server_stats":
-        from .public_server_stats import open_server_stats_center
-        return await open_server_stats_center(interaction)
-
     if key == "status":
-        from .public_command_hub import _invoke_saved
-        return await _invoke_saved("status", interaction)
-
-    if key == "diagnostics":
-        from .public_command_hub import _invoke_saved
-        return await _invoke_saved("diagnostics", interaction)
+        # Menu Phase 3: status is the surviving Ops destination. Logs,
+        # Server Stats and Diagnostics are sections inside it; their
+        # /dank shortcuts land on the section directly via the shortcut
+        # routing below.
+        from .public_ops_center import open_ops_center
+        return await open_ops_center(interaction)
 
     if key == "my_profile":
         from .public_command_hub import open_profile_entry
@@ -977,7 +971,7 @@ def _section_open_button(*, row: int, back: str) -> _NavigationPickerOpenButton:
 _MAIN_FEATURE_KEYS = frozenset({
     "setup_center", "verification", "action_reminder_center", "protection",
     "roles_profiles", "share_router", "tickets", "embed_studio",
-    "live_captions", "server_stats", "my_profile", "help",
+    "live_captions", "my_profile", "help",
 })
 
 
@@ -1718,27 +1712,40 @@ def _standalone(name: str, description: str, callback: Any) -> app_commands.Comm
 # A small set of discoverable direct commands, each delegating to its existing
 # Home feature owner. Keep this short enough for Discord's 25 subcommand limit,
 # with extra payload headroom for future command schema changes.
-DANK_SHORTCUTS: tuple[tuple[str, str, str], ...] = (
-    ("community", "Open the community hub, LFG and activities.", "community_hub"),
-    ("design", "Open channel naming and server design settings.", "server_design"),
-    ("diagnostics", "Check setup, startup and operational health.", "diagnostics"),
-    ("help", "See the Dank Shield feature guide and navigation.", "help"),
-    ("logs", "Configure logging destinations and activity tracking.", "logs_activity"),
-    ("pings", "Manage community and notification ping roles.", "community_pings_manager"),
-    ("profile", "Open your member profile and privacy settings.", "my_profile"),
-    ("protection", "Open AntiNuke, Spam Guard, invites and Automod.", "protection"),
-    ("share", "Open Share Router and inline media settings.", "share_router"),
-    ("stats", "Manage live server stats and accurate counters.", "server_stats"),
-    ("status", "View the bot's service and runtime status.", "status"),
-    ("voice-safety", "Configure disclosed AI voice safety and alerts.", "voice_safety"),
-    ("welcome", "Manage welcome, join and exit messages and cards.", "welcome"),
+# The fourth element is an optional section inside the feature: Menu Phase 3
+# folded Logs, Server Stats and Diagnostics into the single "status" Ops
+# destination, and their shortcuts land on their own section, not the Ops home.
+DANK_SHORTCUTS: tuple[tuple[str, str, str, str | None], ...] = (
+    ("community", "Open the community hub, LFG and activities.", "community_hub", None),
+    ("design", "Open channel naming and server design settings.", "server_design", None),
+    ("diagnostics", "Check setup, startup and operational health.", "status", "diagnostics"),
+    ("help", "See the Dank Shield feature guide and navigation.", "help", None),
+    ("logs", "Configure logging destinations and activity tracking.", "status", "logs"),
+    ("pings", "Manage community and notification ping roles.", "community_pings_manager", None),
+    ("profile", "Open your member profile and privacy settings.", "my_profile", None),
+    ("protection", "Open AntiNuke, Spam Guard, invites and Automod.", "protection", None),
+    ("share", "Open Share Router and inline media settings.", "share_router", None),
+    ("stats", "Manage live server stats and accurate counters.", "status", "stats"),
+    ("status", "View the bot's service and runtime status.", "status", "status"),
+    ("voice-safety", "Configure disclosed AI voice safety and alerts.", "voice_safety", None),
+    ("welcome", "Manage welcome, join and exit messages and cards.", "welcome", None),
 )
 
 
-def _shortcut_callback(feature_key: str) -> Any:
+def _shortcut_callback(feature_key: str, section: str | None = None) -> Any:
     """Use the existing owner; do not create alternative command/business logic."""
 
     async def open_shortcut(interaction: discord.Interaction) -> None:
+        if section is not None:
+            # Ops sections: land on the exact panel the old destination
+            # opened, through the one surviving Ops destination.
+            if section == "stats" and not interaction.response.is_done():
+                # Canonical stats editor switches to edit_original_response
+                # once deferred, instead of edit_message (invalid for slash
+                # commands).
+                await interaction.response.defer(ephemeral=True, thinking=True)
+            from .public_ops_center import open_ops_center
+            return await open_ops_center(interaction, section=section)
         # These UI owners use component edit-message when reached through Home.
         # Fresh slash interactions must receive a new private response instead.
         if feature_key == "community_hub":
@@ -1757,10 +1764,6 @@ def _shortcut_callback(feature_key: str) -> Any:
                 return await open_community_ping_setup(interaction, replace_message=False)
             from .public_toke import open_member_community_pings
             return await open_member_community_pings(interaction, replace_message=False)
-        if feature_key == "server_stats" and not interaction.response.is_done():
-            # Canonical stats editor switches to edit_original_response once
-            # deferred, instead of edit_message (invalid for slash commands).
-            await interaction.response.defer(ephemeral=True, thinking=True)
         await _route_feature(interaction, feature_key)
 
     return open_shortcut
@@ -1788,10 +1791,10 @@ def _compact_dank_children(tree: Any) -> int:
     )
     dank_group.add_command(upload)
 
-    for name, description, feature_key in DANK_SHORTCUTS:
+    for name, description, feature_key, section in DANK_SHORTCUTS:
         if feature_key not in _FEATURE_ROUTE_KEYS:
             raise RuntimeError(f"shortcut {name} has no canonical registered feature owner")
-        dank_group.add_command(_standalone(name, description, _shortcut_callback(feature_key)))
+        dank_group.add_command(_standalone(name, description, _shortcut_callback(feature_key, section)))
 
     from .public_cheers_owner import cheers_group
     dank_group.add_command(cheers_group)
@@ -1868,7 +1871,7 @@ def install_compact_public_surface_v2(bot: Any, tree: Any) -> dict[str, Any]:
         )
 
     dank_children = sorted(str(getattr(item, "name", "")) for item in dank_group.commands)
-    expected_children = sorted(["home", "setup", "upload", "cheers", "birthdays"] + [name for name, _, _ in DANK_SHORTCUTS])
+    expected_children = sorted(["home", "setup", "upload", "cheers", "birthdays"] + [name for name, _, _, _ in DANK_SHORTCUTS])
     if dank_children != expected_children:
         raise RuntimeError(f"compact v2 /dank children mismatch: {dank_children}")
 

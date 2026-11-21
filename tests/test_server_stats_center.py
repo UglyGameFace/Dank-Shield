@@ -38,7 +38,13 @@ def _item(view: discord.ui.View, custom_id: str):
 
 
 def test_dank_navigation_has_first_class_server_stats_destination() -> None:
-    assert "Server Stats" in _labels(FeatureCategoryView(1, "ops"))
+    # Menu Phase 3: Server Stats folded into the single Ops destination.
+    # It stays first-class as a section of the Ops centre, and the Ops
+    # centre is what the ops category shows.
+    from stoney_verify.commands_ext.public_ops_center import OpsCenterView
+
+    assert "Status, Logs & Stats" in _labels(FeatureCategoryView(1, "ops"))
+    assert "Server Stats" in _labels(OpsCenterView(1))
 
 
 def test_server_stats_center_exposes_management_and_customization_controls() -> None:
@@ -135,7 +141,11 @@ def test_dank_home_server_stats_button_opens_canonical_center(monkeypatch) -> No
 
         monkeypatch.setattr(stats_ui, "open_server_stats_center", fake_open)
 
-        view = home_surface.FeatureCategoryView(1, "ops")
+        # Menu Phase 3: the Ops centre's Server Stats section button is
+        # the home-surface path into the canonical stats center now.
+        from stoney_verify.commands_ext.public_ops_center import OpsCenterView
+
+        view = OpsCenterView(1)
         button = next(
             item
             for item in view.children
@@ -151,7 +161,9 @@ def test_dank_home_server_stats_button_opens_canonical_center(monkeypatch) -> No
 
 
 def test_server_stats_navigation_destination_does_not_create_a_slash_child() -> None:
-    assert "Server Stats" in _labels(FeatureCategoryView(1, "ops"))
+    # The folded destination adds no new slash child; the existing
+    # /dank stats shortcut remains the direct path to the section.
+    assert "Status, Logs & Stats" in _labels(FeatureCategoryView(1, "ops"))
     assert dank_group.get_command("server-stats") is None
 
 

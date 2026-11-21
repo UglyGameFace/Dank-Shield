@@ -118,9 +118,11 @@ def _center_embed() -> discord.Embed:
     embed = discord.Embed(
         title="🧹 Cleanup Center",
         description=(
-            "Channel cleanup, targeted user-message cleanup, blocked-invite history cleanup, "
-            "and DM-spam reporting are all here. User-target purge remains **preview first** "
-            "with its existing confirmation button."
+            "Channel and message cleanup lives here: channel purge, one user's messages, "
+            "blocked-invite history cleanup, and DM-spam reporting. User-target purge remains "
+            "**preview first** with its existing confirmation button.\n\n"
+            "This never removes members. Inactive-member cleanup is in "
+            "**Moderation Center → Member Command Center → Activity & Cleanup**."
         ),
         color=discord.Color.blurple(),
         timestamp=discord.utils.utcnow(),

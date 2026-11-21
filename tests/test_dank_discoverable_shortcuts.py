@@ -11,7 +11,7 @@ from stoney_verify.navigation_registry import feature_by_key
 
 
 def test_shortcuts_are_useful_curated_registered_and_permission_owned():
-    shortcuts = dict((name, key) for name, _, key in surface.DANK_SHORTCUTS)
+    shortcuts = dict((name, key) for name, _, key, _section in surface.DANK_SHORTCUTS)
     assert set(shortcuts) == {
         "community", "design", "diagnostics", "help", "logs", "pings",
         "profile", "protection", "share", "stats", "status", "voice-safety", "welcome",
@@ -21,12 +21,27 @@ def test_shortcuts_are_useful_curated_registered_and_permission_owned():
     assert PUBLIC_DANK_CHILDREN == set(shortcuts) | {"home", "setup", "upload", "purge", "cheers", "birthdays"}
     assert "cheers" not in shortcuts  # CHEERS is an owner-only command group, not a regular shortcut.
     assert len(shortcuts) == len(surface.DANK_SHORTCUTS)
-    for name, _, feature_key in surface.DANK_SHORTCUTS:
+    for name, _, feature_key, _section in surface.DANK_SHORTCUTS:
         assert feature_key in surface._FEATURE_ROUTE_KEYS
         feature = feature_by_key(feature_key)
         assert feature is not None, name
-    for staff_key in ("protection", "voice_safety", "logs_activity", "server_stats", "server_design", "share_router", "community_pings_manager", "diagnostics"):
+    for staff_key in ("protection", "voice_safety", "server_design", "share_router", "community_pings_manager"):
         assert feature_by_key(staff_key).manager_only
+    # Menu Phase 3: the Ops fold retired the separate logs/stats/
+    # diagnostics destinations. Their shortcuts now land on a section of
+    # the surviving "status" destination, whose section openers keep the
+    # old staff/permission checks inside the Ops centre.
+    for retired_key in ("logs_activity", "server_stats", "diagnostics"):
+        assert feature_by_key(retired_key) is None
+    sections = {
+        name: section for name, _, key, section in surface.DANK_SHORTCUTS if key == "status"
+    }
+    assert sections == {
+        "diagnostics": "diagnostics",
+        "logs": "logs",
+        "stats": "stats",
+        "status": "status",
+    }
 
 
 def test_normal_slash_shortcuts_delegate_to_exact_existing_feature_owner():
@@ -88,12 +103,33 @@ def test_pings_shortcut_routes_by_manage_guild_authority():
     asyncio.run(run())
 
 
+def test_ops_shortcuts_land_on_their_section_of_the_ops_centre():
+    async def run():
+        interaction = SimpleNamespace(response=SimpleNamespace(is_done=lambda: True))
+        with patch(
+            "stoney_verify.commands_ext.public_ops_center.open_ops_center",
+            new_callable=AsyncMock,
+        ) as ops:
+            for name, section in (
+                ("diagnostics", "diagnostics"),
+                ("logs", "logs"),
+                ("status", "status"),
+            ):
+                await surface._shortcut_callback("status", section)(interaction)
+                ops.assert_awaited_with(interaction, section=section)
+            assert ops.await_count == 3
+    asyncio.run(run())
+
+
 def test_server_stats_slash_defers_before_canonical_editor():
     async def run():
         response = SimpleNamespace(is_done=lambda: False, defer=AsyncMock())
         interaction = SimpleNamespace(response=response)
-        with patch.object(surface, "_route_feature", new_callable=AsyncMock) as owner:
-            await surface._shortcut_callback("server_stats")(interaction)
+        with patch(
+            "stoney_verify.commands_ext.public_ops_center.open_ops_center",
+            new_callable=AsyncMock,
+        ) as owner:
+            await surface._shortcut_callback("status", "stats")(interaction)
             response.defer.assert_awaited_once_with(ephemeral=True, thinking=True)
-            owner.assert_awaited_once_with(interaction, "server_stats")
+            owner.assert_awaited_once_with(interaction, section="stats")
     asyncio.run(run())

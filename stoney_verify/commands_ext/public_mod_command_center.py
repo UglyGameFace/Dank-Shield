@@ -70,10 +70,11 @@ def _center_embed() -> discord.Embed:
     embed = discord.Embed(
         title="🛡️ Moderation",
         description=(
-            "Choose a member below to see who they are and act on them: "
-            "timeout, kick, ban, message, verify or roles.\n\n"
-            "**Find Member by ID** checks Discord directly when the picker misses someone.\n"
-            "For an account that left, use **Ban / Unban by ID** or stored intelligence."
+            "Choose a member below: timeout, kick, ban, message, verify or roles.\n\n"
+            "Picker misses someone? **Find Member by ID** checks Discord live. "
+            "Already left? **Ban / Unban by ID** or intelligence.\n\n"
+            "**Cleanup Tools** = channels/messages only. Member cleanup: "
+            "**Member Command Center**."
         ),
         color=discord.Color.blurple(),
     )

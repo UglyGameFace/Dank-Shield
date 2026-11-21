@@ -2135,7 +2135,7 @@ async def _open_spamguard_editor(interaction: discord.Interaction) -> None:
         description=(
             "Choose what happens after Dank Shield detects behavior spam, invite floods, or likely hacked-account activity.\n\n"
             "**Detection Numbers** = message speed, duplicate threshold, invite threshold.\n"
-            "**Action Settings** = timeout length, cleanup amount, quarantine role, allowed invite codes."
+            "**Action Settings** = timeout length, spam messages deleted, quarantine role, allowed invite codes."
         ),
         color=discord.Color.blurple(),
     )

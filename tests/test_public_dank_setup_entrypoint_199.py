@@ -21,7 +21,7 @@ def test_compactor_preserves_exact_canonical_setup_command() -> None:
     assert 'setup_command = dank_group.get_command("setup")' in source
     assert 'dank_group.add_command(setup_command)' in source
     assert 'canonical /dank setup is unavailable before public compaction' in source
-    assert 'expected_children = sorted(["home", "setup", "upload", "cheers", "birthdays"] + [name for name, _, _ in DANK_SHORTCUTS])' in source
+    assert 'expected_children = sorted(["home", "setup", "upload", "cheers", "birthdays"] + [name for name, _, _, _ in DANK_SHORTCUTS])' in source
 
 
 def test_final_surface_keeps_setup_purge_and_curated_shortcuts() -> None:
