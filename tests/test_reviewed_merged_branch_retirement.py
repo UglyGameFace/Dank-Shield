@@ -36,9 +36,9 @@ def test_broad_retirement_is_manual_and_sha_leased() -> None:
     assert "DANK_DISCLOUD_DEPLOY_BRANCH" in text
     assert "CLEANUP_CONFIRMATION" in text
     assert "createHash('sha256')" in text
-    assert "JSON.stringify({mainSha,batch,effectiveDeployBranch})" in text
+    assert "JSON.stringify({mainSha,batch,reviewedBatchIndex,effectiveDeployBranch})" in text
     assert "DELETE_REVIEWED_" in text
-    assert "eligible.slice(0, 12)" in text
+    assert "eligible.slice(reviewedBatchIndex * 12, (reviewedBatchIndex + 1) * 12)" in text
 
 
 
@@ -47,7 +47,7 @@ def test_owner_preview_exposes_sha_bound_plan_in_actions_logs() -> None:
     reviewed = text.split("if (reviewed) {", 1)[1].split("const allBranches =", 1)[0]
     assert "if (!deleteReviewed) {" in reviewed
     assert "core.info('Reviewed retirement preview: ' + JSON.stringify({" in reviewed
-    assert "mainSha, effectiveDeployBranch, eligible: eligible.length," in reviewed
+    assert "mainSha, effectiveDeployBranch, reviewedBatchIndex, reviewedBatchCount, eligible: eligible.length," in reviewed
     assert "before: branches.length, batch" in reviewed
     assert "core.info('Reviewed retirement confirmation token: ' + token);" in reviewed
     assert reviewed.index("const token = 'DELETE_REVIEWED_'") < reviewed.index(
@@ -58,8 +58,8 @@ def test_owner_preview_exposes_sha_bound_plan_in_actions_logs() -> None:
     ) < reviewed.index(
         "if (deleteReviewed && process.env.CLEANUP_CONFIRMATION !== token)"
     )
-    assert "JSON.stringify({mainSha,batch,effectiveDeployBranch})" in reviewed
-    assert "const batch = eligible.slice(0, 12);" in reviewed
+    assert "JSON.stringify({mainSha,batch,reviewedBatchIndex,effectiveDeployBranch})" in reviewed
+    assert "const batch = eligible.slice(reviewedBatchIndex * 12, (reviewedBatchIndex + 1) * 12);" in reviewed
 
 
 
@@ -450,3 +450,15 @@ def test_squash_merged_dankshield_worktree_is_owner_reviewed_not_automatic() -> 
     assert "const prefixes = ['feat/', 'fix/'" in reviewed
     # Automatic opt-in deletion still holds squash-merged unique commits.
     assert "integrated.ahead_by !== 0" in text.split("const rows = [];", 1)[1]
+
+
+def test_reviewed_batches_are_indexed_and_bound_to_confirmation() -> None:
+    """Later batches must be reachable without weakening owner SHA leases."""
+    text = _workflow()
+    reviewed = text.split("if (reviewed) {", 1)[1].split("const allBranches =", 1)[0]
+    assert "const requestedReviewedBatch = String(process.env.CLEANUP_BATCH_INDEX || '0');" in reviewed
+    assert "const reviewedBatchCount = Math.ceil(eligible.length / 12);" in reviewed
+    assert "reviewedBatchIndex > 0 && reviewedBatchIndex >= reviewedBatchCount" in reviewed
+    assert "JSON.stringify({mainSha,batch,reviewedBatchIndex,effectiveDeployBranch})" in reviewed
+    assert "const batch = eligible.slice(reviewedBatchIndex * 12, (reviewedBatchIndex + 1) * 12);" in reviewed
+    assert "if (deleteReviewed && process.env.CLEANUP_CONFIRMATION !== token)" in reviewed
