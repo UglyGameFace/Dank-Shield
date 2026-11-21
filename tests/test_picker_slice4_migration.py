@@ -137,6 +137,16 @@ class FakeGuild:
     def get_member(self, user_id: int) -> Any:
         return self._members.get(int(user_id))
 
+    async def fetch_member(self, user_id: int) -> Any:
+        # Mirrors Discord REST: the authoritative membership lookup.
+        member = self._members.get(int(user_id))
+        if member is None:
+            raise discord.NotFound(
+                SimpleNamespace(status=404, reason="Not Found"),
+                {"code": 10007, "message": "Unknown Member"},
+            )
+        return member
+
     def get_role(self, role_id: int) -> Any:
         return self._roles.get(int(role_id))
 

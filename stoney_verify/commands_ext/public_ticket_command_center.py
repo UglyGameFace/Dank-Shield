@@ -853,9 +853,23 @@ def _history_user_select(owner_id: int) -> DankUserSelect:
         if not await _require_staff(interaction):
             return
         guild = interaction.guild
-        member = guild.get_member(int(getattr(user, "id", 0) or 0)) if guild is not None else None
-        if not isinstance(member, discord.Member):
+        user_id = int(getattr(user, "id", 0) or 0)
+        if guild is None or user_id <= 0:
             return await _private(interaction, "\u274c That user is not currently a server member.")
+        # guild.get_member() only sees the local cache; a real member who
+        # simply is not cached yet must not be reported as gone. Mirror the
+        # moderation centre: only a Discord REST lookup is authoritative —
+        # NotFound means absent, any other failure means "could not verify".
+        from .public_mod_command_center import resolve_current_mod_member
+        member, status = await resolve_current_mod_member(guild, user_id)
+        if member is None:
+            if status == "absent":
+                return await _private(interaction, "\u274c That user is not currently a server member.")
+            return await _private(
+                interaction,
+                "\u26a0\ufe0f Discord could not verify that member's current server membership. "
+                "This does not mean they left \u2014 try again in a moment.",
+            )
         from .public_tickets_group import tickets_group
         command = tickets_group.get_command("for-user")
         if command is None:
