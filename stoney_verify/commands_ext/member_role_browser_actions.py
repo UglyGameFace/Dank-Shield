@@ -20,7 +20,8 @@ from .member_role_browser_common import (
     trim,
 )
 from .member_role_browser_review import open_review_panel
-from ..ui.picker import DankRoleSelect
+from .member_message_presets import build_presets, fetch_rules_text, render_preset
+from ..ui.picker import DankPickerView, DankRoleSelect, make_choice
 
 
 _DESTRUCTIVE_PRECHECK_TIMEOUT_SECONDS = 8.0
@@ -248,7 +249,17 @@ class MemberActionView(OwnedView):
         button: discord.ui.Button,
     ) -> None:
         _ = button
-        await interaction.response.send_modal(MemberMessageModal(self))
+        await interaction.response.edit_message(
+            embed=discord.Embed(
+                title="💬 Message member",
+                description=(
+                    "Send a **preset message** based on this server's own rules, "
+                    "or write a **custom message**."
+                ),
+                color=discord.Color.blurple(),
+            ),
+            view=MemberMessageChoiceView(self),
+        )
 
     @discord.ui.button(
         label="Timeout",
@@ -499,6 +510,135 @@ class MemberRoleActionView(OwnedView):
             )
 
 
+async def deliver_staff_message(
+    parent: "MemberActionView",
+    interaction: discord.Interaction,
+    text: str,
+    *,
+    preset_key: str = "",
+) -> None:
+    """Shared DM delivery for custom + preset messages (same checks/logging
+    the original Message modal always used). Assumes response is deferred."""
+    if not await require_review(interaction):
+        return
+    target = await parent._fresh_target(interaction)
+    if target is None:
+        return
+    blockers = await action_blockers(interaction.guild, interaction.user, target, "dm")
+    if blockers:
+        await reply_ephemeral(interaction, "❌ Message blocked:\n• " + "\n• ".join(blockers))
+        return
+    try:
+        await target.send(str(text or "").strip(), allowed_mentions=discord.AllowedMentions.none())
+        ok = True
+        result = f"Private message sent to {target.mention}."
+    except discord.Forbidden:
+        ok = False
+        result = "That member has DMs disabled or blocked the bot. No message was sent."
+    except Exception as exc:
+        ok = False
+        result = f"Message failed: {type(exc).__name__}."
+    await record_member_action(
+        guild_id=interaction.guild.id,
+        actor_id=interaction.user.id,
+        target_id=target.id,
+        action="dm",
+        reason=(f"Staff preset message ({preset_key}) sent from member card" if preset_key else "Staff message sent from role browser") if ok else result,
+        metadata={"ok": ok, **({"preset": preset_key} if preset_key else {})},
+    )
+    await interaction.followup.send(("✅ " if ok else "❌ ") + result, ephemeral=True)
+
+
+class MemberMessageChoiceView(OwnedView):
+    def __init__(self, parent: MemberActionView) -> None:
+        self.parent = parent
+        super().__init__(parent.owner_id)
+
+    @discord.ui.button(label="Preset message", emoji="📋", style=discord.ButtonStyle.primary, row=0)
+    async def preset(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
+        _ = button
+        await interaction.response.defer()
+        cfg = None
+        try:
+            from stoney_verify.guild_config import get_guild_config
+            cfg = await get_guild_config(interaction.guild.id) if interaction.guild else None
+        except Exception:
+            cfg = None
+        rules_text = await fetch_rules_text(interaction.guild, cfg) if interaction.guild else ""
+        presets = build_presets(rules_text, server_name=getattr(interaction.guild, "name", ""))
+        by_key = {p.key: p for p in presets}
+        server_name = getattr(interaction.guild, "name", "") or "the server"
+
+        async def _on_pick(pick_interaction: discord.Interaction, value: str) -> None:
+            chosen = by_key.get(value)
+            if chosen is None:
+                await reply_ephemeral(pick_interaction, "❌ That preset is no longer available.")
+                return
+            target = await self.parent._fresh_target(pick_interaction)
+            if target is None:
+                return
+            text = render_preset(chosen, server_name=server_name, member_name=display_name(target))
+            await pick_interaction.response.edit_message(
+                embed=discord.Embed(title="📋 Preset preview", description=text, color=discord.Color.blurple())
+                .set_footer(text="This is exactly what will be DMed. You can edit it before sending."),
+                view=MemberMessagePreviewView(self.parent, preset_key=chosen.key, text=text),
+            )
+
+        picker = DankPickerView(
+            author_id=int(self.parent.owner_id),
+            choices=[make_choice(p.label, p.key, description=(p.rule_text[:100] if p.rule_text else "")) for p in presets],
+            on_pick=_on_pick,
+            custom_id="dank_members:message_preset:v1",
+            placeholder="Choose a rule / preset…",
+            title="Preset message",
+        )
+        source = "this server's rules" if rules_text.strip() else "generic categories (no readable server rules found)"
+        await interaction.edit_original_response(
+            embed=discord.Embed(title="📋 Preset message", description=f"Presets from {source}. Pick one to preview it before anything is sent.", color=discord.Color.blurple()),
+            view=picker,
+        )
+
+    @discord.ui.button(label="Custom message", emoji="✏️", style=discord.ButtonStyle.secondary, row=0)
+    async def custom(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
+        _ = button
+        await interaction.response.send_modal(MemberMessageModal(self.parent))
+
+    @discord.ui.button(label="Back", emoji="◀️", style=discord.ButtonStyle.secondary, row=0)
+    async def back(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
+        _ = button
+        await interaction.response.defer()
+        target = await self.parent._fresh_target(interaction)
+        if target is not None:
+            await interaction.edit_original_response(embed=member_detail_embed(target, self.parent.browser.role), view=self.parent)
+
+
+class MemberMessagePreviewView(OwnedView):
+    def __init__(self, parent: MemberActionView, *, preset_key: str, text: str) -> None:
+        self.parent = parent
+        self.preset_key = preset_key
+        self.text = text
+        super().__init__(parent.owner_id)
+
+    @discord.ui.button(label="Send", emoji="📨", style=discord.ButtonStyle.success, row=0)
+    async def send(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
+        _ = button
+        await interaction.response.defer(ephemeral=True, thinking=True)
+        await deliver_staff_message(self.parent, interaction, self.text, preset_key=self.preset_key)
+
+    @discord.ui.button(label="Edit before sending", emoji="✏️", style=discord.ButtonStyle.secondary, row=0)
+    async def edit(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
+        _ = button
+        await interaction.response.send_modal(MemberMessageModal(self.parent, default_text=self.text, preset_key=self.preset_key))
+
+    @discord.ui.button(label="Cancel", emoji="✖️", style=discord.ButtonStyle.secondary, row=0)
+    async def cancel(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
+        _ = button
+        await interaction.response.defer()
+        target = await self.parent._fresh_target(interaction)
+        if target is not None:
+            await interaction.edit_original_response(embed=member_detail_embed(target, self.parent.browser.role), view=self.parent)
+
+
 class MemberMessageModal(discord.ui.Modal, title="Message member"):
     message = discord.ui.TextInput(
         label="Private message",
@@ -507,52 +647,19 @@ class MemberMessageModal(discord.ui.Modal, title="Message member"):
         placeholder="Please complete verification or contact staff if you need help.",
     )
 
-    def __init__(self, parent: MemberActionView) -> None:
+    def __init__(self, parent: MemberActionView, *, default_text: str = "", preset_key: str = "") -> None:
         super().__init__(timeout=300)
         self.parent = parent
+        self.preset_key = preset_key
+        if default_text:
+            try:
+                self.message.default = str(default_text)[:1500]
+            except Exception:
+                pass
 
     async def on_submit(self, interaction: discord.Interaction) -> None:
         await interaction.response.defer(ephemeral=True, thinking=True)
-        if not await require_review(interaction):
-            return
-        target = await self.parent._fresh_target(interaction)
-        if target is None:
-            return
-        blockers = await action_blockers(
-            interaction.guild,
-            interaction.user,
-            target,
-            "dm",
-        )
-        if blockers:
-            await reply_ephemeral(
-                interaction,
-                "❌ Message blocked:\n• " + "\n• ".join(blockers),
-            )
-            return
-        text = str(self.message.value or "").strip()
-        try:
-            await target.send(text)
-            ok = True
-            result = f"Private message sent to {target.mention}."
-        except discord.Forbidden:
-            ok = False
-            result = "That member has DMs disabled or blocked the bot."
-        except Exception as exc:
-            ok = False
-            result = f"Message failed: {type(exc).__name__}."
-        await record_member_action(
-            guild_id=interaction.guild.id,
-            actor_id=interaction.user.id,
-            target_id=target.id,
-            action="dm",
-            reason="Staff message sent from role browser" if ok else result,
-            metadata={"ok": ok},
-        )
-        await interaction.followup.send(
-            ("✅ " if ok else "❌ ") + result,
-            ephemeral=True,
-        )
+        await deliver_staff_message(self.parent, interaction, str(self.message.value or ""), preset_key=self.preset_key)
 
 
 def _timeout_duration_select() -> discord.ui.Select:
