@@ -180,10 +180,12 @@ def test_leave_gate_wiring_in_on_member_remove():
     )
 
 
-def test_router_enriches_only_leave_posts():
+def test_router_enriches_leave_posts_in_the_leave_branch():
     send_source = Path(router.__file__).read_text(encoding="utf-8")
-    assert "if not joined:" in send_source
+    # Leave enrichment still runs, in the non-join branch (join posts are
+    # enriched separately — see test_modlog_join_enrichment_behavior.py).
     assert "await _enrich_leave_embed(member, embed)" in send_source
+    assert "await _enrich_join_embed(member, embed)" in send_source
 
 
 # ---------------------------------------------------------------

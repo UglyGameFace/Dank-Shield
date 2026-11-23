@@ -24,10 +24,6 @@ from .guild_config import get_guild_config, compare_and_swap_guild_config_key
 
 CONFIG_KEY = "community_hub_public_lfg_panel_v1"
 LFG_NOW_CUSTOM_ID = "dank:lfg:board:lfg-now:v1"
-# The LFG Now feature owns this settings key (see community_lfg_now). The
-# board view reads only its forum_thread_id: the one forum post whose starter
-# message is also authorized to carry the LFG Now button.
-LFG_NOW_SETTINGS_KEY = "community_lfg_now_v1"
 JOINABLE = frozenset(("open", "forming", "ready", "active"))
 MAX_DISPLAY = 5
 REFRESH_SECONDS = 60
@@ -66,39 +62,6 @@ def _record(cfg: Any) -> dict[str, Any] | None:
 
 def _is_unavailable(cfg: Any) -> bool:
     return str(cfg.get("source", "")).startswith("unavailable:")
-
-
-def _forum_lfg_now_thread_id(cfg: Any) -> int:
-    """Forum thread whose starter message may carry the LFG Now button.
-
-    Stored by staff setup under the LFG Now settings key. A forum thread's
-    starter message ID equals the thread ID, so one ID pins both.
-    """
-    if not isinstance(cfg, dict):
-        return 0
-    row = cfg.get(LFG_NOW_SETTINGS_KEY)
-    if not isinstance(row, dict):
-        return 0
-    return _id(row.get("forum_thread_id"))
-
-
-def _interaction_custom_id(interaction: Any) -> str:
-    data = getattr(interaction, "data", None)
-    if isinstance(data, dict):
-        return str(data.get("custom_id") or "")
-    return ""
-
-
-def _is_forum_lfg_now_tap(interaction: Any, cfg: Any) -> bool:
-    """True only for the LFG Now button on the registered forum post."""
-    if _interaction_custom_id(interaction) != LFG_NOW_CUSTOM_ID:
-        return False
-    thread_id = _forum_lfg_now_thread_id(cfg)
-    if not thread_id:
-        return False
-    message = getattr(interaction, "message", None)
-    return (int(getattr(interaction, "channel_id", 0) or 0) == thread_id
-            and int(getattr(message, "id", 0) or 0) == thread_id)
 
 
 def _safe_game(raw: Any) -> str:
@@ -145,7 +108,7 @@ def board_embed(
         description=(
             "Groups hosted **here** come first, then partner servers, then outside groups. "
             "**Find Players** opens one private search across all three. "
-            "**Create Group** posts your group here, on this board and in the LFG forum. "
+            "**Create Group** posts your group here, on this board and in the looking-for-group text channel. "
             "This public panel stays in the channel."
         ),
     )
@@ -367,9 +330,8 @@ class PublicLFGBoardView(discord.ui.View):
                 "Use this public board inside its Discord server.", ephemeral=True)
             return False
         # Fail closed for copies of the panel or staff-disabled panels.
-        # Sole exception: the LFG Now button also lives on one registered
-        # forum post (members look for it in the LFG forum, not the board
-        # channel), so that exact button on that exact post is authorized.
+        # The LFG Now button is authorized on the board message only (the
+        # forum post that also carried it was retired with the LFG forum).
         try:
             cfg = await get_guild_config(int(interaction.guild.id))
             record = _record(cfg)
@@ -377,7 +339,7 @@ class PublicLFGBoardView(discord.ui.View):
                 record["channel_id"] == int(interaction.channel_id or 0)
                 and record["message_id"] == int(interaction.message.id)
             )
-            if _is_unavailable(cfg) or not (on_board or _is_forum_lfg_now_tap(interaction, cfg)):
+            if _is_unavailable(cfg) or not on_board:
                 await interaction.response.send_message(
                     "This panel was replaced. Use the current LFG panel or /dank → Community Hub.",
                     ephemeral=True)

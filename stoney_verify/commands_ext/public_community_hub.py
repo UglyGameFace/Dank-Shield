@@ -834,11 +834,16 @@ class StartSessionModal(discord.ui.Modal, title="Start a Gaming Session"):
         warnings = [str(item) for item in (result.get("warnings") or []) if item]
         text = f"✅ {_safe_str(session.get('game_name'), 'Gaming')} session created."
         # The session is the system of record (board embed, Find Players and
-        # My Groups all read it). Surface it in the looking-for-group forum too — that is
-        # where members browse — when the guild has one configured.
-        forum_thread_id = await _surface_session_in_lfg_forum(interaction, session)
-        if forum_thread_id:
-            text += f"\n📣 Also posted in the looking-for-group forum: https://discord.com/channels/{int(guild.id)}/{forum_thread_id}"
+        # My Groups all read it). Announce it in the looking-for-group text
+        # channel too — that is where members are looking — when the guild
+        # has one configured.
+        announcement = await _surface_session_announcement(interaction, session)
+        if announcement is not None:
+            text += (
+                "\n📣 Also announced in the looking-for-group channel: "
+                f"https://discord.com/channels/{int(guild.id)}/"
+                f"{int(announcement.channel.id)}/{int(announcement.id)}"
+            )
         if warnings:
             text += "\n⚠️ " + "\n⚠️ ".join(warnings[:4])
         await _followup(interaction, text)
@@ -849,22 +854,22 @@ class StartSessionModal(discord.ui.Modal, title="Start a Gaming Session"):
         await _followup(interaction, f"Community Hub could not create that session: {_error_text(error)}")
 
 
-async def _surface_session_in_lfg_forum(
+async def _surface_session_announcement(
     interaction: discord.Interaction, session: dict[str, Any],
-) -> int | None:
-    """Post a created session to the guild's looking-for-group forum, if one is configured.
+) -> discord.Message | None:
+    """Announce a created session in the guild's looking-for-group text channel.
 
-    Returns the forum thread ID, or None when no forum is configured or the
-    post could not be made. Never raises: the session already exists and is
-    live on the board either way.
+    Returns the announcement message, or None when no channel is configured
+    or the post could not be made. Never raises: the session already exists
+    and is live on the board either way.
     """
     guild = interaction.guild
     if guild is None or not isinstance(session, dict) or not session:
         return None
     try:
-        from .. import community_lfg_forum
+        from .. import community_lfg_announce
 
-        return await community_lfg_forum.publish_session_to_forum(
+        return await community_lfg_announce.publish_session_announcement(
             guild, session, host_id=int(interaction.user.id),
         )
     except Exception:

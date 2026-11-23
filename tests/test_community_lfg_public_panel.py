@@ -147,12 +147,6 @@ def test_old_copied_or_disabled_public_panel_is_rejected(monkeypatch):
 THREAD = 555555555555555555
 
 
-def _cfg_with_forum_post():
-    cfg = _cfg()
-    cfg[panel.LFG_NOW_SETTINGS_KEY] = {"forum_thread_id": str(THREAD)}
-    return cfg
-
-
 def _tap(*, channel_id, message_id, custom_id):
     return SimpleNamespace(
         guild=SimpleNamespace(id=GID), channel_id=channel_id,
@@ -163,35 +157,26 @@ def _tap(*, channel_id, message_id, custom_id):
     )
 
 
-def test_forum_post_lfg_now_tap_is_authorized(monkeypatch):
-    monkeypatch.setattr(panel, "get_guild_config",
-                        AsyncMock(return_value=_cfg_with_forum_post()))
-    tap = _tap(channel_id=THREAD, message_id=THREAD,
+def test_lfg_now_tap_on_the_board_is_authorized(monkeypatch):
+    monkeypatch.setattr(panel, "get_guild_config", AsyncMock(return_value=_cfg()))
+    tap = _tap(channel_id=CID, message_id=MID,
                custom_id="dank:lfg:board:lfg-now:v1")
     allowed = asyncio.run(panel.PublicLFGBoardView().interaction_check(tap))
     assert allowed
     tap.response.send_message.assert_not_awaited()
 
 
-def test_forum_post_rejects_other_buttons_and_wrong_posts(monkeypatch):
-    monkeypatch.setattr(panel, "get_guild_config",
-                        AsyncMock(return_value=_cfg_with_forum_post()))
-    # Another board button smuggled onto the forum post stays rejected.
+def test_lfg_now_tap_off_the_board_is_rejected_even_with_old_forum_config(monkeypatch):
+    # The forum-thread authorization was retired with the LFG forum: even a
+    # config that still carries the old forum_thread_id must not authorize
+    # the button anywhere except the board message itself.
+    cfg = _cfg()
+    cfg["community_lfg_now_v1"] = {"forum_thread_id": str(THREAD)}
+    monkeypatch.setattr(panel, "get_guild_config", AsyncMock(return_value=cfg))
     tap = _tap(channel_id=THREAD, message_id=THREAD,
-               custom_id="dank:lfg:board:find:v1")
+               custom_id="dank:lfg:board:lfg-now:v1")
     assert not asyncio.run(panel.PublicLFGBoardView().interaction_check(tap))
-    # The LFG Now button on any other message/thread stays rejected.
     tap = _tap(channel_id=THREAD + 1, message_id=THREAD + 1,
-               custom_id="dank:lfg:board:lfg-now:v1")
-    assert not asyncio.run(panel.PublicLFGBoardView().interaction_check(tap))
-    tap = _tap(channel_id=THREAD, message_id=THREAD + 1,
-               custom_id="dank:lfg:board:lfg-now:v1")
-    assert not asyncio.run(panel.PublicLFGBoardView().interaction_check(tap))
-
-
-def test_forum_post_not_authorized_until_registered(monkeypatch):
-    monkeypatch.setattr(panel, "get_guild_config", AsyncMock(return_value=_cfg()))
-    tap = _tap(channel_id=THREAD, message_id=THREAD,
                custom_id="dank:lfg:board:lfg-now:v1")
     assert not asyncio.run(panel.PublicLFGBoardView().interaction_check(tap))
 

@@ -55,6 +55,11 @@ _INSTAGRAM_MEDIA_RE = re.compile(r"/(?:reel|reels|p|tv)/([^/?#]+)", re.IGNORECAS
 _THREADS_POST_PATH_RE = re.compile(r"^/@[A-Za-z0-9._]+/post/([A-Za-z0-9_-]+)(?:/media)?/?$", re.IGNORECASE)
 _THREADS_SHORT_PATH_RE = re.compile(r"^/(?:t|share)/[A-Za-z0-9_-]+/?$", re.IGNORECASE)
 _REDDIT_POST_RE = re.compile(r"/comments/([^/?#]+)", re.IGNORECASE)
+_DAILYMOTION_VIDEO_RE = re.compile(r"/video/([A-Za-z0-9]+)", re.IGNORECASE)
+_MEDAL_CLIP_RE = re.compile(r"/clips/([A-Za-z0-9_-]+)", re.IGNORECASE)
+_KICK_CLIP_RE = re.compile(r"clip_([A-Za-z0-9]+)", re.IGNORECASE)
+_VK_VIDEO_RE = re.compile(r"video(-?\d+_\d+)", re.IGNORECASE)
+_GOOGLE_DRIVE_FILE_RE = re.compile(r"/file/d/([^/?#]+)", re.IGNORECASE)
 
 
 @dataclass(frozen=True)
@@ -148,6 +153,14 @@ PROVIDERS: tuple[MediaProvider, ...] = (
     MediaProvider("tumblr", "Tumblr", ("tumblr.com",)),
     MediaProvider("bluesky", "Bluesky", ("bsky.app",)),
     MediaProvider("pinterest", "Pinterest", ("pinterest.com", "pin.it")),
+    MediaProvider("medal", "Medal.tv", ("medal.tv",)),
+    MediaProvider("kick", "Kick", ("kick.com",)),
+    MediaProvider("dailymotion", "Dailymotion", ("dailymotion.com", "dai.ly")),
+    MediaProvider("ninegag", "9GAG", ("9gag.com",)),
+    MediaProvider("coub", "Coub", ("coub.com",)),
+    MediaProvider("vk", "VK Video", ("vk.com", "vkvideo.ru")),
+    MediaProvider("googledrive", "Google Drive", ("drive.google.com",)),
+    MediaProvider("dropbox", "Dropbox", ("dropbox.com",)),
 )
 _PROVIDER_KEYS = frozenset(item.key for item in PROVIDERS)
 _ALL_POLICY_KEYS = frozenset((*_PROVIDER_KEYS, "direct"))
@@ -279,9 +292,15 @@ def provider_for_url(value: str) -> str:
     parsed = _parsed_http_url(value)
     if parsed is None:
         return ""
+    host = str(parsed.hostname or "").lower().strip(".")
+    # Dropbox share pages carry the file name (and its video extension) in
+    # the path, so the extension shortcut would misroute them to the direct
+    # lane, which cannot pass the share-page interstitial. Dropbox's own
+    # extractor rewrites the share link into a real download.
+    if _host_matches(host, "dropbox.com"):
+        return "dropbox"
     if _path_extension(parsed) or str(parsed.path or "").lower().endswith(tuple(_MANIFEST_EXTENSIONS)):
         return "direct"
-    host = str(parsed.hostname or "").lower().strip(".")
     for provider in PROVIDERS:
         if any(_host_matches(host, root) for root in provider.hosts):
             return provider.key
@@ -336,6 +355,16 @@ def _youtube_video_id(parsed: Any) -> str:
     return ""
 
 
+def _google_drive_file_id(parsed: Any) -> str:
+    match = _GOOGLE_DRIVE_FILE_RE.search(str(parsed.path or ""))
+    if match:
+        return match.group(1)
+    for key, value in parse_qsl(str(parsed.query or ""), keep_blank_values=True):
+        if key == "id" and value:
+            return value
+    return ""
+
+
 def canonicalize_media_url(value: str) -> str:
     parsed = _parsed_http_url(value)
     if parsed is None:
@@ -365,6 +394,18 @@ def canonicalize_media_url(value: str) -> str:
         video_id = _youtube_video_id(parsed)
         if video_id:
             return f"https://www.youtube.com/watch?v={video_id}"
+
+    if provider == "dailymotion":
+        # dai.ly/<id> and /video/<id>_<slug> name the same video.
+        match = _DAILYMOTION_VIDEO_RE.search(path)
+        video_id = match.group(1) if match else (path.strip("/") if host == "dai.ly" else "")
+        if video_id:
+            return f"https://www.dailymotion.com/video/{video_id}"
+
+    if provider == "googledrive":
+        file_id = _google_drive_file_id(parsed)
+        if file_id:
+            return f"https://drive.google.com/file/d/{file_id}/view"
 
     query = _filtered_query(parsed, provider)
     return urlunsplit((scheme, netloc, path, query, ""))
@@ -411,6 +452,32 @@ def media_url_identity(value: str) -> str:
         match = _REDDIT_POST_RE.search(str(parsed.path or ""))
         if match:
             return f"reddit:{match.group(1)}"
+
+    if provider == "dailymotion":
+        match = _DAILYMOTION_VIDEO_RE.search(str(parsed.path or ""))
+        if match:
+            return f"dailymotion:{match.group(1)}"
+
+    if provider == "medal":
+        match = _MEDAL_CLIP_RE.search(str(parsed.path or ""))
+        if match:
+            return f"medal:{match.group(1)}"
+
+    if provider == "kick":
+        match = _KICK_CLIP_RE.search(canonical)
+        if match:
+            return f"kick:clip_{match.group(1)}"
+
+    if provider == "vk":
+        # Share URLs may carry the video id only in the ?z= query parameter.
+        match = _VK_VIDEO_RE.search(canonical)
+        if match:
+            return f"vk:{match.group(1)}"
+
+    if provider == "googledrive":
+        file_id = _google_drive_file_id(parsed)
+        if file_id:
+            return f"googledrive:{file_id}"
 
     if provider:
         return f"{provider}:{canonical}"
