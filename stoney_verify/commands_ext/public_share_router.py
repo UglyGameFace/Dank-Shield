@@ -1276,11 +1276,17 @@ class ShareRouterControlsView(_OwnedView):
         }
         if section not in sections:
             raise ValueError("Unknown Share Router menu section")
-        for item in tuple(self.children):
-            if getattr(item, "label", "") not in sections[section]:
-                self.remove_item(item)
-        for index, item in enumerate(self.children):
+        # Partition into the focused section: keep only this section's
+        # controls, rebuilt from a cleared view (the mobile-panel guardrail
+        # recognizes this clear_items partitioning pattern).
+        kept = [
+            item for item in tuple(self.children)
+            if getattr(item, "label", "") in sections[section]
+        ]
+        self.clear_items()
+        for index, item in enumerate(kept):
             item.row = index // 5
+            self.add_item(item)
 
     @discord.ui.button(label="Single-Door Mode", emoji="🚪", style=discord.ButtonStyle.primary, row=2)
     async def single_door(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
