@@ -269,8 +269,9 @@ FEATURES: tuple[NavigationFeature, ...] = (
         "Share Router",
         "🔗",
         "community",
-        "Set up sharing, choose request and results channels, and manage forwarding without deleting ordinary posts. Download request channels, results channels and viewing-link settings live here too.",
+        "Set up sharing, choose request and results channels, and manage forwarding without deleting ordinary posts. Download request channels, results channels and viewing-link settings live here too. Single-Door Mode setup lives here too: one share channel with a Share a Link / Download to DM panel instead of separate share channels.",
         ("share", "share route", "share router", "memes", "share sheet", "proxy channel", "facebook videos", "inline media",
+         "single door", "single-door", "share hub", "one share channel", "download to dm", "share panel", "share a link",
          "set up sharing", "where videos go", "video delivery", "manage forwarding", "check my setup", "advanced share tools",
          "choose video channel", "share router channel picker", "requests and results here", "same channel video",
          "downloads", "download channel", "download settings", "watch link", "download link", "facebook download", "video hosting", "download expiry", "share router download", "share router downloads",
@@ -477,9 +478,16 @@ RECENT_UPDATES: tuple[RecentFeatureUpdate, ...] = (
         "be brought back with one tap on Repost; Delete Post removes "
         "it for good, keeping your draft.", "2026-11-19",
     ),
+    # 2026-11-23: the share_router entry was rewritten in place for
+    # Single-Door Mode (one entry per destination, per the convention
+    # above). The headline stays pinned by the What's New embed test.
     RecentFeatureUpdate(
         "share_router", "Share videos from regular channels",
-        "Keep original posts and choose videos, images, links, or everything.", "2026-10-24",
+        "Keep original posts and choose videos, images, links, or everything. "
+        "Servers can also turn on Single-Door Mode: one share channel with a "
+        "Share a Link / Download to DM panel — drop a link, tap the "
+        "destination Dank Shield suggests, and it routes there or lands in "
+        "your DMs, without a row of separate share channels.", "2026-11-23",
     ),
     RecentFeatureUpdate(
         "welcome", "Welcome setup shows when cards are off",

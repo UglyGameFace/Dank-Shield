@@ -43,6 +43,8 @@ from stoney_verify.share_router_runtime import (
     guild_custom_share_sources,
     guild_pending_source_cleanup_count,
     guild_download_channel_id,
+    guild_single_door_state,
+    save_single_door_state,
     guild_download_expiry_seconds,
     guild_download_delivery,
     configure_guild_download,
@@ -1259,7 +1261,8 @@ class ShareRouterControlsView(_OwnedView):
         sections = {
             "setup": {
                 "Share From Existing Channel", "Create Private Share Channel",
-                "Create / Repair Share Channels", "Share Router Home",
+                "Create / Repair Share Channels", "Single-Door Mode",
+                "Share Router Home",
             },
             "routes": {
                 "Add / Change Forwarding", "Remove Forwarding",
@@ -1273,11 +1276,22 @@ class ShareRouterControlsView(_OwnedView):
         }
         if section not in sections:
             raise ValueError("Unknown Share Router menu section")
-        for item in tuple(self.children):
-            if getattr(item, "label", "") not in sections[section]:
-                self.remove_item(item)
-        for index, item in enumerate(self.children):
+        # Partition into the focused section: keep only this section's
+        # controls, rebuilt from a cleared view (the mobile-panel guardrail
+        # recognizes this clear_items partitioning pattern).
+        kept = [
+            item for item in tuple(self.children)
+            if getattr(item, "label", "") in sections[section]
+        ]
+        self.clear_items()
+        for index, item in enumerate(kept):
             item.row = index // 5
+            self.add_item(item)
+
+    @discord.ui.button(label="Single-Door Mode", emoji="🚪", style=discord.ButtonStyle.primary, row=2)
+    async def single_door(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
+        _ = button
+        await _open_single_door(interaction)
 
     @discord.ui.button(label="Share Router Home", emoji="⬅️", style=discord.ButtonStyle.secondary, row=4)
     async def home(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
@@ -2033,7 +2047,8 @@ class ShareRouterView(_OwnedView):
                     "**Share From Existing Channel:** forward matching posts without deleting originals.\n"
                     "**Create Private Share Channel:** make a new mobile share-sheet channel; "
                     "successfully forwarded posts are cleaned.\n"
-                    "**Create / Repair Share Channels:** set up the default four private share channels."
+                    "**Create / Repair Share Channels:** set up the default four private share channels.\n"
+                    "**Single-Door Mode:** one share channel with a panel — members pick a destination, or Download to DM, per post."
                 ),
                 color=discord.Color.blurple(),
             ),
@@ -2106,12 +2121,203 @@ class ShareRouterView(_OwnedView):
         await _replace(interaction, content="Share Router closed.", embed=None, view=None)
 
 
+# ---------------------------------------------------------------------------
+# Single-door mode setup (one intake channel + posted panel)
+# ---------------------------------------------------------------------------
+
+
+async def _single_door_embed(guild: discord.Guild) -> discord.Embed:
+    state = await guild_single_door_state(int(guild.id))
+    channel = guild.get_channel(state["channel_id"]) if state["channel_id"] else None
+    embed = discord.Embed(
+        title="🚪 Share Router — Single-Door Mode",
+        description=(
+            "One intake channel for every share. Members drop a link there "
+            "(or use the panel's buttons) and pick a destination — or "
+            "Download to DM — from one prompt. The per-destination proxy "
+            "channels stop being required while this is on. Turning it off "
+            "restores the classic per-channel behavior exactly."
+        ),
+        color=discord.Color.blurple(),
+    )
+    embed.add_field(
+        name="Status", value="🟢 On" if state["enabled"] else "⚪ Off", inline=True,
+    )
+    embed.add_field(
+        name="Door channel",
+        value=channel.mention if isinstance(channel, discord.TextChannel) else "Not chosen",
+        inline=True,
+    )
+    labels = [
+        str(item.get("label") or "") for item in state["destinations"]
+    ]
+    embed.add_field(
+        name="Destinations",
+        value=", ".join(label for label in labels if label) or "None saved — seed them from your forwarding routes.",
+        inline=False,
+    )
+    embed.add_field(
+        name="Panel",
+        value="Posted" if state["panel_message_id"] else "Not posted yet",
+        inline=True,
+    )
+    return embed
+
+
+async def _seed_single_door_destinations(guild: discord.Guild) -> int:
+    """Copy the guild's existing forwarding destinations into the door."""
+    routes = await guild_routes(int(guild.id))
+    destinations: list[dict[str, Any]] = []
+    seen: set[int] = set()
+    for route in routes:
+        target_id = _safe_int(route.get("target_channel_id"), 0)
+        if target_id <= 0 or target_id in seen:
+            continue
+        target = guild.get_channel(target_id)
+        if not isinstance(target, discord.TextChannel):
+            continue
+        seen.add(target_id)
+        source = guild.get_channel(_safe_int(route.get("source_channel_id"), 0))
+        source_name = source.name if isinstance(source, discord.TextChannel) else ""
+        label = source_name.removeprefix("share-").replace("-", " ").title() or target.name
+        destinations.append({
+            "target_channel_id": target_id,
+            "label": label,
+            "keywords": f"{source_name} {target.name}",
+        })
+    if destinations:
+        await save_single_door_state(int(guild.id), destinations=destinations)
+    return len(destinations)
+
+
+class ShareRouterSingleDoorView(_OwnedView):
+    @discord.ui.button(label="Choose Door Channel", emoji="📍", style=discord.ButtonStyle.primary, row=0)
+    async def choose_channel(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
+        _ = button
+        if not await _require_manage(interaction):
+            return
+        guild = interaction.guild
+
+        async def home(back_interaction: discord.Interaction) -> None:
+            await _open_single_door(back_interaction)
+
+        async def picked(pick_interaction: discord.Interaction, resource: Any) -> None:
+            if not await _require_manage(pick_interaction):
+                return
+            channel = resource
+            if not isinstance(channel, discord.TextChannel):
+                return await _private(pick_interaction, "❌ Choose a text channel.")
+            if channel.is_nsfw():
+                return await _private(
+                    pick_interaction,
+                    "❌ The door channel cannot be age-restricted — phone share sheets cannot target those.",
+                )
+            await save_single_door_state(int(guild.id), channel_id=int(channel.id))
+            await _replace(
+                pick_interaction,
+                embed=await _single_door_embed(guild),
+                view=ShareRouterSingleDoorView(self.owner_id),
+            )
+
+        browser = DankGuildResourceBrowserView(
+            guild=guild,
+            author_id=self.owner_id,
+            resource_kinds=("text",),
+            on_pick=picked,
+            custom_id="dank:share_router:single_door_channel",
+            placeholder="Choose the one share channel…",
+            title="Choose Door Channel",
+            on_home=home,
+            home_label="Single-Door Mode",
+        )
+        await _replace(interaction, embed=browser.embed(), view=browser)
+
+    @discord.ui.button(label="Turn On / Off", emoji="🔀", style=discord.ButtonStyle.success, row=0)
+    async def toggle(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
+        _ = button
+        if not await _require_manage(interaction):
+            return
+        guild = interaction.guild
+        state = await guild_single_door_state(int(guild.id))
+        if not state["enabled"] and not state["channel_id"]:
+            return await _private(interaction, "❌ Choose the door channel first.")
+        if not state["enabled"] and not state["destinations"]:
+            await _seed_single_door_destinations(guild)
+        state = await save_single_door_state(
+            int(guild.id), enabled=not state["enabled"],
+        )
+        await _replace(
+            interaction,
+            embed=await _single_door_embed(guild),
+            view=ShareRouterSingleDoorView(self.owner_id),
+        )
+
+    @discord.ui.button(label="Use My Forwarding Destinations", emoji="📥", style=discord.ButtonStyle.secondary, row=1)
+    async def seed(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
+        _ = button
+        if not await _require_manage(interaction):
+            return
+        guild = interaction.guild
+        count = await _seed_single_door_destinations(guild)
+        if not count:
+            return await _private(
+                interaction,
+                "❌ No forwarding routes exist yet. Add a route first, then seed.",
+            )
+        await _replace(
+            interaction,
+            embed=await _single_door_embed(guild),
+            view=ShareRouterSingleDoorView(self.owner_id),
+        )
+
+    @discord.ui.button(label="Post / Refresh Panel", emoji="📌", style=discord.ButtonStyle.secondary, row=1)
+    async def post_panel(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
+        _ = button
+        if not await _require_manage(interaction):
+            return
+        guild = interaction.guild
+        state = await guild_single_door_state(int(guild.id))
+        channel = guild.get_channel(state["channel_id"]) if state["channel_id"] else None
+        if not isinstance(channel, discord.TextChannel):
+            return await _private(interaction, "❌ Choose the door channel first.")
+        await interaction.response.defer(ephemeral=True, thinking=True)
+        from ..share_router_single_door import post_single_door_panel
+
+        message = await post_single_door_panel(channel)
+        await interaction.edit_original_response(
+            content=f"✅ Panel posted in {channel.mention} (message {message.id}).",
+            embed=await _single_door_embed(guild),
+            view=ShareRouterSingleDoorView(self.owner_id),
+            allowed_mentions=_ALLOWED_MENTIONS,
+        )
+
+    @discord.ui.button(label="Share Router Home", emoji="⬅️", style=discord.ButtonStyle.secondary, row=2)
+    async def home(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
+        _ = button
+        await open_share_router(interaction, replace_message=True)
+
+
+async def _open_single_door(interaction: discord.Interaction) -> None:
+    if not await _require_manage(interaction):
+        return
+    guild = interaction.guild
+    if guild is None:
+        return
+    await _replace(
+        interaction,
+        embed=await _single_door_embed(guild),
+        view=ShareRouterSingleDoorView(int(interaction.user.id)),
+    )
+
+
 def register_public_share_router(bot: Any, tree: Any) -> None:
     """Attach Share Router runtime without adding a public slash-command child."""
 
-    _ = tree
     if not ensure_share_router_runtime(bot):
         raise RuntimeError("Share Router runtime listener could not be installed.")
+    from ..share_router_single_door import register_single_door
+
+    register_single_door(bot, tree)
 
 
 __all__ = [

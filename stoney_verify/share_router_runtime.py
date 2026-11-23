@@ -2221,6 +2221,19 @@ async def route_message(message: discord.Message) -> None:
             return
 
         routes, download_channel_id = await guild_route_state(int(guild.id))
+        # Single-door mode takes precedence over both the download channel
+        # and per-source routes for its one intake channel: the author picks
+        # the destination (or Download to DM) from a prompt instead.
+        door_state = await guild_single_door_state(int(guild.id))
+        if (
+            door_state["enabled"]
+            and door_state["channel_id"]
+            and int(message.channel.id) == door_state["channel_id"]
+        ):
+            from .share_router_single_door import handle_single_door_message
+
+            await handle_single_door_message(message)
+            return
         if download_channel_id and int(message.channel.id) == download_channel_id:
             mode, _ = await guild_download_delivery(int(guild.id))
             if mode == "off":
@@ -2627,6 +2640,253 @@ async def create_or_repair_hidden_share_hub(
     )
 
 
+# ---------------------------------------------------------------------------
+# Single-door mode (one intake channel + destination prompt)
+#
+# Stored in the same per-guild route bucket:
+#   bucket["single_door"] = {
+#       "enabled": bool,
+#       "channel_id": str,
+#       "panel_message_id": str,
+#       "destinations": [{"target_channel_id": str, "label": str,
+#                          "keywords": str}],
+#       "last_pick": {member_id_str: target_channel_id_str},
+#   }
+# Guilds without this key (or with enabled=False) behave exactly as before.
+# ---------------------------------------------------------------------------
+
+
+def _single_door_bucket_state(bucket: Any) -> dict[str, Any]:
+    raw = bucket.get("single_door") if isinstance(bucket, dict) else None
+    if not isinstance(raw, dict):
+        return {
+            "enabled": False,
+            "channel_id": 0,
+            "panel_message_id": 0,
+            "destinations": [],
+            "last_pick": {},
+        }
+    destinations: list[dict[str, Any]] = []
+    raw_destinations = raw.get("destinations")
+    if isinstance(raw_destinations, list):
+        for item in raw_destinations:
+            if not isinstance(item, dict):
+                continue
+            target_id = _safe_int(item.get("target_channel_id"), 0)
+            if target_id <= 0:
+                continue
+            destinations.append({
+                "target_channel_id": target_id,
+                "label": _safe_str(item.get("label"), "")[:80],
+                "keywords": _safe_str(item.get("keywords"), "")[:200],
+            })
+    last_pick: dict[str, int] = {}
+    raw_last = raw.get("last_pick")
+    if isinstance(raw_last, dict):
+        for member_key, target_value in raw_last.items():
+            member_id = _safe_int(member_key, 0)
+            target_id = _safe_int(target_value, 0)
+            if member_id > 0 and target_id > 0:
+                last_pick[str(member_id)] = target_id
+    return {
+        "enabled": bool(raw.get("enabled", False)),
+        "channel_id": _safe_int(raw.get("channel_id"), 0),
+        "panel_message_id": _safe_int(raw.get("panel_message_id"), 0),
+        "destinations": destinations,
+        "last_pick": last_pick,
+    }
+
+
+async def guild_single_door_state(guild_id: int) -> dict[str, Any]:
+    """Read one guild's single-door configuration (mode-off by default)."""
+    async with _DATA_LOCK:
+        bucket = _read_route_state_unlocked().get(str(int(guild_id))) or {}
+        return _single_door_bucket_state(bucket)
+
+
+async def save_single_door_state(
+    guild_id: int,
+    *,
+    enabled: Optional[bool] = None,
+    channel_id: Optional[int] = None,
+    panel_message_id: Optional[int] = None,
+    destinations: Optional[list[dict[str, Any]]] = None,
+) -> dict[str, Any]:
+    """Merge-save single-door fields; never alters routes or downloads."""
+    if int(guild_id) <= 0:
+        raise ValueError("Invalid guild for single-door settings")
+    async with _DATA_LOCK:
+        data = _load_all_unlocked()
+        key = str(int(guild_id))
+        bucket = data.get(key)
+        if not isinstance(bucket, dict):
+            bucket = {}
+        state = _single_door_bucket_state(bucket)
+        if enabled is not None:
+            state["enabled"] = bool(enabled)
+        if channel_id is not None:
+            state["channel_id"] = int(channel_id)
+        if panel_message_id is not None:
+            state["panel_message_id"] = int(panel_message_id)
+        if destinations is not None:
+            state["destinations"] = [
+                {
+                    "target_channel_id": int(item["target_channel_id"]),
+                    "label": _safe_str(item.get("label"), "")[:80],
+                    "keywords": _safe_str(item.get("keywords"), "")[:200],
+                }
+                for item in destinations
+                if isinstance(item, dict)
+                and _safe_int(item.get("target_channel_id"), 0) > 0
+            ]
+        bucket["single_door"] = {
+            "enabled": state["enabled"],
+            "channel_id": str(state["channel_id"]) if state["channel_id"] else "",
+            "panel_message_id": (
+                str(state["panel_message_id"]) if state["panel_message_id"] else ""
+            ),
+            "destinations": [
+                {
+                    "target_channel_id": str(item["target_channel_id"]),
+                    "label": item["label"],
+                    "keywords": item["keywords"],
+                }
+                for item in state["destinations"]
+            ],
+            "last_pick": {
+                member: str(target)
+                for member, target in state["last_pick"].items()
+            },
+        }
+        data[key] = bucket
+        _save_all_unlocked(data)
+        return state
+
+
+async def save_single_door_last_pick(
+    guild_id: int, member_id: int, target_channel_id: int,
+) -> None:
+    """Remember one member's last single-door destination in this guild."""
+    if int(guild_id) <= 0 or int(member_id) <= 0 or int(target_channel_id) <= 0:
+        return
+    async with _DATA_LOCK:
+        data = _load_all_unlocked()
+        key = str(int(guild_id))
+        bucket = data.get(key)
+        if not isinstance(bucket, dict):
+            return
+        state = _single_door_bucket_state(bucket)
+        if not state["enabled"]:
+            return
+        last_pick = dict(state["last_pick"])
+        last_pick[str(int(member_id))] = int(target_channel_id)
+        # Bound the map so a large guild cannot grow the route file forever.
+        if len(last_pick) > 2048:
+            last_pick = dict(list(last_pick.items())[-2048:])
+        raw = bucket.get("single_door")
+        if not isinstance(raw, dict):
+            return
+        raw["last_pick"] = {member: str(target) for member, target in last_pick.items()}
+        bucket["single_door"] = raw
+        data[key] = bucket
+        _save_all_unlocked(data)
+
+
+async def deliver_routed_share(
+    message: Any,
+    target: discord.TextChannel,
+    *,
+    author: discord.Member,
+    cleanup_source: bool,
+) -> tuple[bool, str]:
+    """Deliver one share to a chosen destination (single-door/context flows).
+
+    Reuses the canonical native-video relay, dedupe, source cleanup and
+    modlog behavior of route_message, but the destination is chosen by the
+    member instead of a saved per-source route. ``message`` only needs the
+    getattr surface the runtime already uses (guild, channel, author,
+    content, embeds, attachments), so modal/context flows can pass a light
+    stub carrying the pasted link. Returns (sent, reason).
+    """
+    guild = message.guild
+    if guild is None:
+        return False, "no_guild"
+    author_perms = target.permissions_for(author)
+    if not author_perms.view_channel or not author_perms.send_messages:
+        await _route_rejection_log(
+            message,
+            target=target,
+            reason="The sender does not have normal View Channel + Send Messages permission in the destination.",
+        )
+        return False, "author_permission"
+    me = guild.me
+    if not isinstance(me, discord.Member):
+        return False, "bot_member_unavailable"
+    source_channel = message.channel
+    if isinstance(source_channel, discord.TextChannel):
+        blockers = route_source_blockers(
+            source_channel, target, delete_source=cleanup_source,
+        )
+        blockers.extend(route_permission_blockers(
+            source_channel, target, delete_source=cleanup_source,
+        ))
+        if blockers:
+            await _route_rejection_log(message, target=target, reason=blockers[0])
+            return False, "blocked"
+    text = _message_share_text(message)
+    if not text:
+        await _route_rejection_log(
+            message,
+            target=target,
+            reason="No forwardable text, link, or attachment was found in this share.",
+        )
+        return False, "empty"
+    now = time.monotonic()
+    _prune_recent(now)
+    key_text = _dedupe_key(text)
+    dedupe = (int(guild.id), int(target.id), key_text)
+    duplicate = bool(key_text and dedupe in _RECENT_ROUTE_KEYS)
+    if not duplicate:
+        attribution = f"↪️ Shared by {author.mention} via Dank Shield Share Router"
+        native_content = f"{_suppress_url_previews(text)}\n\n{attribution}"
+        try:
+            native_sent = await _relay_native_video_upload(
+                message, target, text, content=native_content,
+            )
+            if not native_sent:
+                await target.send(
+                    f"{text}\n\n{attribution}"[:2000],
+                    allowed_mentions=discord.AllowedMentions.none(),
+                )
+        except Exception as exc:
+            await _route_rejection_log(
+                message,
+                target=target,
+                reason=f"Destination delivery failed: {type(exc).__name__}: {exc}",
+            )
+            return False, "delivery_failed"
+    if key_text:
+        _RECENT_ROUTE_KEYS[dedupe] = time.monotonic()
+    if cleanup_source:
+        try:
+            await message.delete()
+        except Exception:
+            await _cleanup_delivered_proxy_post(message, enabled=True)
+    embed = discord.Embed(
+        title="🔗 Share Router Routed Message" if not duplicate else "🔁 Share Router Duplicate Cleaned",
+        color=discord.Color.green() if not duplicate else discord.Color.orange(),
+        timestamp=discord.utils.utcnow(),
+    )
+    embed.add_field(name="Source", value=f"{source_channel.mention} ({source_channel.id})", inline=False)
+    embed.add_field(name="Target", value=f"{target.mention} ({target.id})", inline=False)
+    embed.add_field(name="Author", value=f"{author.mention} ({author.id})", inline=False)
+    if duplicate:
+        embed.add_field(name="Duplicate", value="Already routed recently, so it was not reposted.", inline=False)
+    await _send_modlog(guild, embed)
+    return True, "duplicate" if duplicate else "sent"
+
+
+
 def ensure_share_router_runtime(bot: Any) -> bool:
     """Install the one production on_message listener idempotently."""
 
@@ -2676,6 +2936,10 @@ __all__ = [
     "route_for_source",
     "route_health",
     "route_message",
+    "deliver_routed_share",
+    "guild_single_door_state",
+    "save_single_door_state",
+    "save_single_door_last_pick",
     "route_source_blockers",
     "route_content_matches",
     "validate_route_content_filter",
