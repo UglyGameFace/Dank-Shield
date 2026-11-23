@@ -22,7 +22,7 @@ from typing import Any, Optional
 
 MAX_PRESETS = 25  # Discord select-option limit
 MAX_RULES = 23  # leaves room for 2 escalation presets alongside rules
-MAX_RULE_TEXT = 300
+MAX_RULE_TEXT = 500
 _CACHE_TTL_SECONDS = 300.0
 _HISTORY_LIMIT = 25
 
@@ -47,7 +47,7 @@ GENERIC_PRESETS: tuple[MessagePreset, ...] = (
     MessagePreset("spam", "Spam / flooding / caps", None, "No spamming, flooding chat, or excessive caps.", "Please slow it down and keep it to one message at a time."),
     MessagePreset("harassment", "Harassment / drama", None, "No harassment, personal attacks, or stirring up drama.", "Take disagreements to DMs or drop it — continuing may be a timeout or kick."),
     MessagePreset("hate_speech", "Hate speech / slurs", None, "No hate speech, slurs, or discriminatory language — zero tolerance.", "That message was removed; doing it again may be an instant ban."),
-    MessagePreset("nsfw_channel", "NSFW / wrong channel", None, "Keep content in the right channel and follow each channel's topic.", "Please check channel descriptions before posting."),
+    MessagePreset("nsfw_channel", "NSFW / sexual talk / wrong channel", None, "No explicit sexual talk in public chat — including talking about masturbating or your own sexual activity, describing sexual acts, fetish/kink talk, or sexual stories/comments aimed at members — and no soliciting nudes or hookups. NSFW photos, GIFs, links and audio belong only in NSFW channels, and no sex talk in voice.", "Please keep public chat clean and check channel descriptions before posting."),
     MessagePreset("self_promo", "Self-promo / advertising", None, "No self-promotion, server invites, or advertising without staff permission.", "Ask a staff member first next time, or it will be treated as spam."),
     MessagePreset("selling", "Selling / sourcing / illegal activity", None, "No buying, selling, sourcing, or trading anything illegal.", "This keeps the whole server safe; doing it again may be a ban."),
     MessagePreset("age", "Age requirement", None, "Members must meet this server's age requirement.", "If you do not meet it, staff have to remove you — no exceptions."),
