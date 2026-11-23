@@ -417,36 +417,32 @@ def build_imprison_embed(*, guild: Any, target: Any, actor_label: str,
                          record: Mapping[str, Any]) -> discord.Embed:
     embed = discord.Embed(
         title="🔒 Member Imprisoned",
+        description=f"**Staff:** {str(actor_label)[:512]}",
         color=discord.Color.dark_red(),
         timestamp=datetime.now(timezone.utc),
     )
     embed.add_field(name="Member", value=f"<@{int(target.id)}> `{int(target.id)}`", inline=False)
-    embed.add_field(name="Staff", value=str(actor_label)[:1024], inline=False)
     embed.add_field(name="Reason", value=(reason or "No reason provided.")[:1024], inline=False)
-    embed.add_field(name="Duration", value=format_duration(duration_seconds), inline=True)
     expires = record.get("expires_at")
     if isinstance(expires, datetime):
         ts = int(expires.timestamp())
-        embed.add_field(name="Release At", value=f"<t:{ts}:F> • <t:{ts}:R>", inline=True)
+        sentence = f"{format_duration(duration_seconds)} — releases <t:{ts}:F> • <t:{ts}:R>"
     else:
-        embed.add_field(name="Release At", value="Until a staff member releases them", inline=True)
+        sentence = "Until lifted — releases when a staff member frees them"
+    embed.add_field(name="Sentence", value=sentence, inline=False)
     saved = len(record.get("role_ids") or [])
-    embed.add_field(
-        name="Segregation",
-        value=(
-            f"Roles saved for restore: {saved}. The member now holds only the "
-            "Prison role and can see only the prison voice channel."
-        ),
-        inline=False,
+    segregation = (
+        f"Roles saved for restore: {saved}. The member now holds only the "
+        "Prison role and can see only the prison voice channel."
     )
     timed_out = record.get("timed_out_until")
     if isinstance(timed_out, datetime) and timed_out > datetime.now(timezone.utc):
         ts = int(timed_out.timestamp())
-        embed.add_field(
-            name="Native Timeout",
-            value=f"Also under a Discord timeout until <t:{ts}:F>. Prison does not change it, and release will not lift it.",
-            inline=False,
+        segregation += (
+            f"\nAlso under a native Discord timeout until <t:{ts}:F>. "
+            "Prison does not change it, and release will not lift it."
         )
+    embed.add_field(name="Segregation", value=segregation[:1024], inline=False)
     embed.set_footer(text="Prison record — use the Release button or /mod release to free this member.")
     return embed
 
@@ -456,27 +452,20 @@ def build_release_embed(*, target_id: int, actor_label: str, reason: str,
     title = "🔓 Prison — Auto-Released" if automatic else "🔓 Member Released from Prison"
     embed = discord.Embed(
         title=title,
+        description=f"**Released by:** {str(actor_label)[:512]}",
         color=discord.Color.green(),
         timestamp=datetime.now(timezone.utc),
     )
     embed.add_field(name="Member", value=f"<@{int(target_id)}> `{int(target_id)}`", inline=False)
-    embed.add_field(name="Released By", value=str(actor_label)[:1024], inline=False)
     embed.add_field(name="Reason", value=(reason or "No reason provided.")[:1024], inline=False)
     restored = summary.get("restored_role_ids") or []
-    embed.add_field(name="Roles Restored", value=str(len(restored)), inline=True)
+    restore_value = f"{len(restored)} role(s) restored from the imprison-time snapshot."
     discrepancies = summary.get("discrepancies") or []
     if discrepancies:
-        embed.add_field(
-            name="Restore Notes",
-            value="\n".join(f"• {line}" for line in discrepancies)[:1024],
-            inline=False,
-        )
+        restore_value += "\n" + "\n".join(f"• {line}" for line in discrepancies)
     if not summary.get("member_present", True):
-        embed.add_field(
-            name="Note",
-            value="The member is not in the server; the record was cleared and nothing was restored.",
-            inline=False,
-        )
+        restore_value += "\nThe member is not in the server; the record was cleared and nothing was restored."
+    embed.add_field(name="Roles Restored", value=restore_value[:1024], inline=False)
     embed.set_footer(text="Prison record closed.")
     return embed
 
