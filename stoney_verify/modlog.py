@@ -1585,6 +1585,254 @@ def _sb_select_same_owner_history_sync(
     return result
 
 
+# ==========================================================
+# staff_action_logs write path
+# ----------------------------------------------------------
+# The cross-server history reader above counts ban/kick/timeout rows
+# from `staff_action_logs`, but until now that table was preserved
+# history only: nothing in the live bot wrote new rows, so actions
+# taken today never accrued. The recorder functions that already see
+# every moderation action in a guild (maybe_log_recent_ban,
+# maybe_log_recent_kick, maybe_log_member_update_diff,
+# maybe_log_voice_state_update, record_recent_unban) now also append
+# one structured row here, in the exact shape the historical rows
+# use, so the reader picks new actions up with no reader change.
+#
+# Row conventions (verified against the live historical rows):
+# - id: bigint primary key with NO database default — the writer
+#   allocates max(id)+1 itself and retries on a uniqueness race.
+# - guild_id / actor_id / target_id: snowflakes stored as text.
+# - actor_display / target_display: "Display / username (id)", or
+#   "username (id)" when the display name equals the username.
+# - action: one lowercase string — ban, kick, timeout, untimeout,
+#   unban, server_mute, server_unmute.
+# - duration: "N minute(s)" for timeouts, otherwise null.
+# - metadata: {"until": ..., "added_roles": [], "removed_roles": [],
+#   "extra_fields": []} — the same four keys the historical rows use.
+# - created_at: ISO-8601 UTC timestamp string.
+#
+# Every write is fail-soft: a logging failure must never block or
+# fail the moderation action or its modlog post.
+# ==========================================================
+
+_STAFF_ACTION_LOG_ACTIONS = {
+    "ban",
+    "kick",
+    "timeout",
+    "untimeout",
+    "unban",
+    "server_mute",
+    "server_unmute",
+}
+
+
+def _staff_action_display(user: Optional[discord.abc.User]) -> str:
+    """Render a user the way historical staff_action_logs rows do."""
+    try:
+        if user is None:
+            return "Unknown"
+        uid = _safe_int(getattr(user, "id", 0), 0)
+        username = _safe_str(
+            getattr(user, "name", None) or getattr(user, "username", None),
+            "unknown",
+        )
+        display = _safe_str(
+            getattr(user, "display_name", None)
+            or getattr(user, "global_name", None)
+            or username,
+            username,
+        )
+        if uid <= 0:
+            return display
+        if display and display != username:
+            return f"{display} / {username} ({uid})"
+        return f"{username} ({uid})"
+    except Exception:
+        return "Unknown"
+
+
+def _sb_insert_staff_action_log_sync(
+    *,
+    guild_id: int,
+    action: str,
+    actor_id: Optional[int],
+    actor_display: str,
+    target_id: int,
+    target_display: str,
+    reason: Optional[str] = None,
+    duration: Optional[str] = None,
+    until_iso: Optional[str] = None,
+) -> bool:
+    """Insert one staff_action_logs row. Returns False on any failure."""
+    action_clean = _safe_str(action).lower()
+    if action_clean not in _STAFF_ACTION_LOG_ACTIONS:
+        return False
+    guild_id = _safe_int(guild_id, 0)
+    target_id = _safe_int(target_id, 0)
+    if guild_id <= 0 or target_id <= 0:
+        return False
+
+    try:
+        sb = get_supabase()
+    except Exception:
+        return False
+    if not sb:
+        return False
+
+    payload: Dict[str, Any] = {
+        "guild_id": str(guild_id),
+        "actor_id": str(_safe_int(actor_id, 0)) if _safe_int(actor_id, 0) > 0 else None,
+        "actor_display": _safe_str(actor_display, "Unknown")[:200],
+        "target_id": str(target_id),
+        "target_display": _safe_str(target_display, "Unknown")[:200],
+        "action": action_clean,
+        "reason": (_safe_str(reason)[:1000] or None),
+        "duration": _safe_str(duration)[:100] or None,
+        "metadata": {
+            "until": until_iso,
+            "added_roles": [],
+            "removed_roles": [],
+            "extra_fields": [],
+        },
+        "created_at": _now_utc().isoformat(),
+    }
+
+    # The live table's id has no database default, so allocate
+    # max(id)+1 in the writer. A concurrent insert can win the same
+    # id; the uniqueness violation is the one error worth an
+    # immediate re-read-and-retry. Everything else fails soft.
+    for _attempt in range(3):
+        try:
+            res = (
+                sb.table("staff_action_logs")
+                .select("id")
+                .order("id", desc=True)
+                .limit(1)
+                .execute()
+            )
+            rows = getattr(res, "data", None) or []
+            next_id = 1
+            if rows and isinstance(rows[0], dict):
+                next_id = _safe_int(rows[0].get("id"), 0) + 1
+            sb.table("staff_action_logs").insert(
+                dict(payload, id=int(next_id))
+            ).execute()
+            return True
+        except Exception as e:
+            text = repr(e).lower()
+            if "23505" in text or "duplicate key" in text or "unique" in text:
+                continue
+            if _is_retryable_db_error(e):
+                try:
+                    reset_supabase()
+                    sb = get_supabase()
+                except Exception:
+                    pass
+                if not sb:
+                    return False
+                continue
+            print("⚠️ staff_action_logs insert failed:", repr(e))
+            return False
+    return False
+
+
+async def record_staff_action_log(
+    guild: discord.Guild,
+    *,
+    action: str,
+    target: Optional[discord.abc.User] = None,
+    target_id: int = 0,
+    target_display: str = "",
+    actor: Optional[discord.abc.User] = None,
+    actor_id: Optional[int] = None,
+    actor_display: str = "",
+    reason: Optional[str] = None,
+    duration: Optional[str] = None,
+    until: Optional[datetime] = None,
+) -> bool:
+    """Fail-soft async wrapper around the staff_action_logs insert.
+
+    Never raises: callers are moderation recorders, and a logging
+    failure must not disturb the action or its modlog post.
+    """
+    try:
+        resolved_target_id = _safe_int(
+            target_id or getattr(target, "id", 0), 0
+        )
+        if resolved_target_id <= 0:
+            return False
+        resolved_actor_id = actor_id
+        if resolved_actor_id is None and actor is not None:
+            resolved_actor_id = _safe_int(getattr(actor, "id", 0), 0) or None
+        until_iso = None
+        if until is not None:
+            until_dt = _safe_dt_utc(until)
+            if until_dt is not None:
+                until_iso = until_dt.isoformat()
+        return bool(
+            await _run_blocking_db(
+                _sb_insert_staff_action_log_sync,
+                guild_id=_safe_int(getattr(guild, "id", 0), 0),
+                action=action,
+                actor_id=resolved_actor_id,
+                actor_display=actor_display or _staff_action_display(actor),
+                target_id=resolved_target_id,
+                target_display=target_display or _staff_action_display(target),
+                reason=reason,
+                duration=duration,
+                until_iso=until_iso,
+            )
+        )
+    except Exception as e:
+        try:
+            print("⚠️ record_staff_action_log failed:", repr(e))
+        except Exception:
+            pass
+        return False
+
+
+async def _audit_find_recent_unban(
+    guild: discord.Guild, user_id: int
+) -> Optional[discord.AuditLogEntry]:
+    try:
+        for entry in await _iter_recent_audit_entries(
+            guild,
+            discord.AuditLogAction.unban,
+            limit=8,
+            max_age_seconds=30,
+        ):
+            if _audit_target_id(entry) == int(user_id):
+                return entry
+    except Exception:
+        pass
+    return None
+
+
+async def record_recent_unban(guild: discord.Guild, user: discord.abc.User) -> bool:
+    """Record an unban in staff_action_logs (no modlog post).
+
+    Mirrors maybe_log_recent_ban's audit lookup so the row carries
+    the real actor and reason when the audit entry is available.
+    """
+    try:
+        entry = await _audit_find_recent_unban(guild, int(user.id))
+        _actor_text, reason = _format_actor_from_audit(entry)
+        return await record_staff_action_log(
+            guild,
+            action="unban",
+            target=user,
+            actor=getattr(entry, "user", None),
+            actor_id=_actor_id_from_audit(entry),
+            reason=reason or None,
+        )
+    except Exception as e:
+        try:
+            print("⚠️ record_recent_unban error:", repr(e))
+        except Exception:
+            pass
+        return False
+
+
 def _format_same_owner_history(
     history: Dict[int, Dict[str, Any]],
     siblings: List[Tuple[int, str]],
@@ -2447,6 +2695,17 @@ async def maybe_log_recent_ban(guild: discord.Guild, user: discord.abc.User) -> 
         entry = await _audit_find_recent_ban(guild, int(user.id))
         actor, reason = _format_actor_from_audit(entry)
 
+        # Accrue the ban into staff_action_logs so the cross-server
+        # history field stays current. Fail-soft by construction.
+        await record_staff_action_log(
+            guild,
+            action="ban",
+            target=user,
+            actor=getattr(entry, "user", None),
+            actor_id=_actor_id_from_audit(entry),
+            reason=reason or None,
+        )
+
         embed = discord.Embed(
             title="🔨 Member Banned",
             color=discord.Color.red(),
@@ -2485,6 +2744,16 @@ async def maybe_log_recent_kick(guild: discord.Guild, member: discord.Member) ->
             return False
 
         actor, reason = _format_actor_from_audit(entry)
+
+        # Accrue the kick into staff_action_logs (see ban hook).
+        await record_staff_action_log(
+            guild,
+            action="kick",
+            target=member,
+            actor=getattr(entry, "user", None),
+            actor_id=_actor_id_from_audit(entry),
+            reason=reason or None,
+        )
 
         embed = discord.Embed(
             title="👢 Member Kicked",
@@ -2674,6 +2943,57 @@ async def maybe_log_member_update_diff(
         entry = await _audit_find_best_member_update_match(guild, int(after.id))
         actor, audit_reason = _format_actor_from_audit(entry)
 
+        # Accrue timeout set/removal into staff_action_logs (see ban
+        # hook). The state transition is recomputed from the same
+        # before/after pair _timeout_change_lines used, so only a
+        # real set or removal writes a row.
+        if timeout_lines:
+            try:
+                _b_until = _safe_dt_utc(getattr(before, "timed_out_until", None))
+                _a_until = _safe_dt_utc(getattr(after, "timed_out_until", None))
+                _now = _now_utc()
+                _b_active = bool(_b_until and _b_until > _now)
+                _a_active = bool(_a_until and _a_until > _now)
+                if _a_active and not _b_active:
+                    _mins = max(
+                        1, int((_a_until - _now).total_seconds() // 60)
+                    )
+                    await record_staff_action_log(
+                        guild,
+                        action="timeout",
+                        target=after,
+                        actor=getattr(entry, "user", None),
+                        actor_id=_actor_id_from_audit(entry),
+                        reason=audit_reason or None,
+                        duration=f"{_mins} minute(s)",
+                        until=_a_until,
+                    )
+                elif _b_active and not _a_active:
+                    await record_staff_action_log(
+                        guild,
+                        action="untimeout",
+                        target=after,
+                        actor=getattr(entry, "user", None),
+                        actor_id=_actor_id_from_audit(entry),
+                        reason=audit_reason or None,
+                    )
+                elif _b_active and _a_active and int(_a_until.timestamp()) != int(_b_until.timestamp()):
+                    _mins = max(
+                        1, int((_a_until - _now).total_seconds() // 60)
+                    )
+                    await record_staff_action_log(
+                        guild,
+                        action="timeout",
+                        target=after,
+                        actor=getattr(entry, "user", None),
+                        actor_id=_actor_id_from_audit(entry),
+                        reason=audit_reason or None,
+                        duration=f"{_mins} minute(s)",
+                        until=_a_until,
+                    )
+            except Exception:
+                pass
+
         embed = discord.Embed(
             title="📝 Member Updated",
             color=discord.Color.teal(),
@@ -2799,6 +3119,24 @@ async def maybe_log_voice_state_update(
             return False
         actor, audit_reason = _format_actor_from_audit(entry)
 
+        # Accrue a staff-imposed server mute/unmute into
+        # staff_action_logs (see ban hook), using the historical
+        # rows' reason convention when Discord gives none.
+        try:
+            _was_muted = bool(getattr(before, "mute", False))
+            _is_muted = bool(getattr(after, "mute", False))
+            if _was_muted != _is_muted:
+                await record_staff_action_log(
+                    guild,
+                    action="server_mute" if _is_muted else "server_unmute",
+                    target=member,
+                    actor=getattr(entry, "user", None),
+                    actor_id=_actor_id_from_audit(entry),
+                    reason=audit_reason or "Updated server mute state.",
+                )
+        except Exception:
+            pass
+
         embed = discord.Embed(
             title="🎙️ Voice State Updated",
             color=discord.Color.blurple(),
@@ -2923,4 +3261,6 @@ __all__ = [
     "maybe_log_recent_kick",
     "maybe_log_member_update_diff",
     "maybe_log_voice_state_update",
+    "record_staff_action_log",
+    "record_recent_unban",
 ]
