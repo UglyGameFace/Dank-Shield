@@ -209,6 +209,11 @@ def _actor_permission(actor: discord.Member, action: str) -> bool:
         # The interaction-level staff gate already passed. Verification is
         # performed by Dank Shield's configured role service, not the actor.
         return True
+    if action in {"prison", "release"}:
+        # Same shape as verify: the staff gate already passed and the
+        # segregation itself is performed by Dank Shield's role service
+        # (community_prison), with hierarchy checks applied separately.
+        return True
     if action == "timeout":
         return bool(perms.moderate_members)
     if action == "kick":
@@ -224,7 +229,7 @@ def _bot_permission(me: discord.Member, action: str) -> bool:
     perms = me.guild_permissions
     if perms.administrator:
         return True
-    if action in {"add_role", "remove_role", "verify"}:
+    if action in {"add_role", "remove_role", "verify", "prison", "release"}:
         return bool(perms.manage_roles)
     if action == "timeout":
         return bool(perms.moderate_members)
@@ -270,7 +275,7 @@ async def action_blockers(
         blockers.append("The server owner is protected.")
     if target.id == me.id:
         blockers.append("Dank Shield cannot act on itself.")
-    if target.id == actor.id and action in {"timeout", "kick", "ban"}:
+    if target.id == actor.id and action in {"timeout", "kick", "ban", "prison"}:
         blockers.append("You cannot use this panel to punish yourself.")
     if not _actor_permission(actor, action):
         blockers.append(f"You do not have the Discord permission required for {action.replace('_', ' ')}.")
@@ -289,7 +294,7 @@ async def action_blockers(
         except Exception:
             blockers.append("Dank Shield's role hierarchy could not be verified.")
 
-    if action in {"timeout", "kick", "ban"} and _target_is_staff_like(target, protected_role_ids):
+    if action in {"timeout", "kick", "ban", "prison"} and _target_is_staff_like(target, protected_role_ids):
         if actor.id != guild.owner_id and not actor.guild_permissions.administrator:
             blockers.append("Staff/protected targets require the server owner or an Administrator.")
     return blockers

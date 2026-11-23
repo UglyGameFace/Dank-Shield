@@ -516,3 +516,59 @@ def test_voice_safety_scope_excludes_prison_channel():
     cfg["voice_safety_voice_channel_id"] = 121212121212121212
     assert coverage.channel_in_scope(guild, cfg, normal_vc) is True
     assert coverage.channel_in_scope(guild, cfg, prison_vc) is False
+
+
+# ---------------------------------------------------------------------------
+# Panel doorway (/mod Moderation Center -> Prison)
+# ---------------------------------------------------------------------------
+
+def test_panel_permission_maps_cover_prison():
+    from stoney_verify.commands_ext.member_role_browser_common import (
+        _actor_permission, _bot_permission,
+    )
+    plain_actor = SimpleNamespace(guild_permissions=_perms())
+    # Staff gate already passed: actor side follows the verify precedent.
+    assert _actor_permission(plain_actor, "prison") is True
+    assert _actor_permission(plain_actor, "release") is True
+    # The bot itself must hold Manage Roles to strip/restore roles.
+    bot_no_roles = SimpleNamespace(guild_permissions=_perms())
+    bot_with_roles = SimpleNamespace(guild_permissions=_perms(manage_roles=True))
+    assert _bot_permission(bot_no_roles, "prison") is False
+    assert _bot_permission(bot_with_roles, "prison") is True
+    assert _bot_permission(bot_with_roles, "release") is True
+
+
+def test_resolve_prison_seconds_presets_and_custom():
+    from stoney_verify.commands_ext.public_prison_center import resolve_prison_seconds
+    assert resolve_prison_seconds("15m", "") == (True, 900, "")
+    assert resolve_prison_seconds("1h", "") == (True, 3600, "")
+    assert resolve_prison_seconds("24h", "") == (True, 86400, "")
+    assert resolve_prison_seconds("until_lifted", "") == (True, None, "")
+    assert resolve_prison_seconds("1h", "45") == (True, 2700, "")  # exact minutes win
+    ok, _, error = resolve_prison_seconds("1h", "abc")
+    assert ok is False and error
+    ok, _, error = resolve_prison_seconds("1h", "0")
+    assert ok is False and error
+
+
+def test_prison_member_view_release_button_state():
+    from stoney_verify.commands_ext.public_prison_center import PrisonMemberView
+    center = SimpleNamespace(rebuild=lambda: None, render_embed=lambda: None)
+    view = PrisonMemberView(owner_id=ACTOR_ID, member_id=UID, center=center, record=None)
+    release = next(c for c in view.children if getattr(c, "label", None) == "Release")
+    assert release.disabled is True
+    record = {"imprisoned_at": NOW, "actor_label": "Mod", "reason": "Spam", "expires_at": None}
+    view = PrisonMemberView(owner_id=ACTOR_ID, member_id=UID, center=center, record=record)
+    release = next(c for c in view.children if getattr(c, "label", None) == "Release")
+    assert release.disabled is False
+    buttons = [c for c in view.children if hasattr(c, "label")]
+    assert len(buttons) <= 9  # mobile panel density limit
+
+
+def test_mod_center_has_prison_button_within_density_limit():
+    from stoney_verify.commands_ext.public_mod_command_center import ModerationCenterView
+    view = ModerationCenterView(ACTOR_ID)
+    labels = [getattr(c, "label", None) for c in view.children]
+    assert "Prison" in labels
+    buttons = [c for c in view.children if getattr(c, "label", None)]
+    assert len(buttons) <= 9  # mobile panel density limit (was 7, now 8)
