@@ -1455,6 +1455,164 @@ def _sb_select_source_reputation_sync(
         return {}
 
 
+_CROSS_SERVER_MOD_ACTIONS = {
+    "ban": "bans",
+    "kick": "kicks",
+    "timeout": "timeouts",
+}
+
+
+def _same_owner_sibling_guilds(
+    guild: discord.Guild,
+) -> List[Tuple[int, str]]:
+    """Other guilds that share this guild's owner, as (guild_id, name).
+
+    Derived live from the Discord state attached to the guild object:
+    the sharing group is exactly the guilds whose owner_id equals this
+    guild's owner_id. History may only ever be aggregated inside one
+    owner's guilds — a different owner's servers are never siblings,
+    which keeps the cross-owner privacy guard intact. Fails closed:
+    any doubt (no owner, no state) returns an empty list and no
+    cross-server history is shown.
+    """
+    try:
+        owner_id = _safe_int(getattr(guild, "owner_id", 0), 0)
+        if owner_id <= 0:
+            return []
+        state = getattr(guild, "_state", None)
+        guilds_map = getattr(state, "_guilds", None) or {}
+        siblings: List[Tuple[int, str]] = []
+        seen: Set[int] = set()
+        for other in list(guilds_map.values()):
+            other_id = _safe_int(getattr(other, "id", 0), 0)
+            if other_id <= 0 or other_id == _safe_int(guild.id, 0):
+                continue
+            if other_id in seen:
+                continue
+            if _safe_int(getattr(other, "owner_id", 0), 0) != owner_id:
+                continue
+            seen.add(other_id)
+            siblings.append(
+                (other_id, _safe_str(getattr(other, "name", None), f"Server {other_id}"))
+            )
+        return siblings
+    except Exception:
+        return []
+
+
+def _sb_select_same_owner_history_sync(
+    guild_ids: List[int],
+    user_id: int,
+) -> Dict[int, Dict[str, Any]]:
+    """Counts-only moderation history for one user across sibling guilds.
+
+    Sources are the structured rows Dank Shield actually stores:
+    warnings from `warns`, and bans/kicks/timeouts from
+    `staff_action_logs` (target_id + action). Reason text and message
+    content are never selected — counts, action types and the most
+    recent action date per guild only.
+    """
+    result: Dict[int, Dict[str, Any]] = {}
+    ids = [str(int(g)) for g in guild_ids if _safe_int(g, 0) > 0]
+    if not ids:
+        return result
+    try:
+        sb = get_supabase()
+    except Exception:
+        return result
+    if not sb:
+        return result
+
+    def _entry(guild_id_text: Any) -> Optional[Dict[str, Any]]:
+        gid = _safe_int(guild_id_text, 0)
+        if gid <= 0:
+            return None
+        return result.setdefault(
+            gid,
+            {"warnings": 0, "bans": 0, "kicks": 0, "timeouts": 0, "latest": ""},
+        )
+
+    try:
+        res = (
+            sb.table("warns")
+            .select("guild_id,created_at")
+            .in_("guild_id", ids)
+            .eq("user_id", str(int(user_id)))
+            .limit(500)
+            .execute()
+        )
+        for row in getattr(res, "data", None) or []:
+            if not isinstance(row, dict):
+                continue
+            entry = _entry(row.get("guild_id"))
+            if entry is None:
+                continue
+            entry["warnings"] += 1
+            created = _safe_str(row.get("created_at"))
+            if created > entry["latest"]:
+                entry["latest"] = created
+    except Exception:
+        pass
+
+    try:
+        res = (
+            sb.table("staff_action_logs")
+            .select("guild_id,action,created_at")
+            .in_("guild_id", ids)
+            .eq("target_id", str(int(user_id)))
+            .in_("action", list(_CROSS_SERVER_MOD_ACTIONS.keys()))
+            .limit(500)
+            .execute()
+        )
+        for row in getattr(res, "data", None) or []:
+            if not isinstance(row, dict):
+                continue
+            key = _CROSS_SERVER_MOD_ACTIONS.get(
+                _safe_str(row.get("action")).lower()
+            )
+            if not key:
+                continue
+            entry = _entry(row.get("guild_id"))
+            if entry is None:
+                continue
+            entry[key] += 1
+            created = _safe_str(row.get("created_at"))
+            if created > entry["latest"]:
+                entry["latest"] = created
+    except Exception:
+        pass
+
+    return result
+
+
+def _format_same_owner_history(
+    history: Dict[int, Dict[str, Any]],
+    siblings: List[Tuple[int, str]],
+) -> str:
+    """Render the counts-only per-server history lines ("" when empty)."""
+    lines: List[str] = []
+    for guild_id, guild_name in siblings:
+        entry = history.get(int(guild_id)) or {}
+        bits: List[str] = []
+        for label, key in (
+            ("warning", "warnings"),
+            ("ban", "bans"),
+            ("kick", "kicks"),
+            ("timeout", "timeouts"),
+        ):
+            count = _safe_int(entry.get(key), 0)
+            if count > 0:
+                bits.append(f"{count} {label}{'s' if count != 1 else ''}")
+        if not bits:
+            continue
+        line = f"**{guild_name}**: " + ", ".join(bits)
+        latest = _safe_str(entry.get("latest"))
+        if latest:
+            line += f" — most recent {latest[:10]}"
+        lines.append(line)
+    return "\n".join(lines)
+
+
 def _extract_flags_from_profile_like(data: Dict[str, Any]) -> List[str]:
     flags: List[str] = []
 
@@ -2019,6 +2177,32 @@ async def _build_member_context_fields(
                 False,
             )
         )
+
+    # Same-owner cross-server history (display-only): counts of warnings,
+    # bans, kicks and timeouts this user has in OTHER guilds that share
+    # this guild's owner. It never feeds risk_score, risk_level or the
+    # recommended action, and it never crosses owners — sibling guilds
+    # are derived from the live guild objects' owner_id, so a different
+    # owner's servers contribute nothing here.
+    try:
+        siblings = _same_owner_sibling_guilds(guild)
+        if siblings:
+            history = await _run_blocking_db(
+                _sb_select_same_owner_history_sync,
+                [guild_id for guild_id, _name in siblings],
+                member_or_user.id,
+            ) or {}
+            history_value = _format_same_owner_history(history, siblings)
+            if history_value:
+                fields.append(
+                    (
+                        "History In This Owner's Other Servers",
+                        _truncate(history_value, 1000),
+                        False,
+                    )
+                )
+    except Exception:
+        pass
 
     return fields
 
