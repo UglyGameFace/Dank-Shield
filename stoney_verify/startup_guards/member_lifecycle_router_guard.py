@@ -332,6 +332,24 @@ def _member_lifecycle_embed(
     return embed
 
 
+def _append_detail_fields(
+    embed: discord.Embed,
+    detail_fields,
+) -> None:
+    """Append shared detail fields to a lifecycle embed (25-field cap)."""
+    for name, value, inline in detail_fields:
+        try:
+            if len(embed.fields) >= 25:
+                break
+            embed.add_field(
+                name=str(name),
+                value=str(value)[:1024],
+                inline=bool(inline),
+            )
+        except Exception:
+            continue
+
+
 async def _enrich_leave_embed(
     member: discord.Member,
     embed: discord.Embed,
@@ -359,17 +377,39 @@ async def _enrich_leave_embed(
             f"{type(exc).__name__}: {exc}"
         )
         return
-    for name, value, inline in detail_fields:
-        try:
-            if len(embed.fields) >= 25:
-                break
-            embed.add_field(
-                name=str(name),
-                value=str(value)[:1024],
-                inline=bool(inline),
-            )
-        except Exception:
-            continue
+    _append_detail_fields(embed, detail_fields)
+
+
+async def _enrich_join_embed(
+    member: discord.Member,
+    embed: discord.Embed,
+) -> None:
+    """Fold the detailed staff join record into the lifecycle join post.
+
+    The lifecycle log is the single staff home for routine join records,
+    and the risk picture matters most when a member arrives — so the
+    join post carries the same shared member context (risk assessment,
+    entry method/source, prior warnings, identity links when present)
+    plus the member's roles at join, instead of leaving the join post
+    thinner than the leave post. Best-effort: a detail failure never
+    blocks the operational post.
+    """
+    try:
+        from stoney_verify.modlog import build_member_join_detail_fields
+
+        detail_fields = await build_member_join_detail_fields(
+            member.guild,
+            member,
+        )
+    except Exception as exc:
+        _log(
+            f"member join detail enrichment failed "
+            f"guild={getattr(member.guild, 'id', 'unknown')} "
+            f"member={getattr(member, 'id', 'unknown')}: "
+            f"{type(exc).__name__}: {exc}"
+        )
+        return
+    _append_detail_fields(embed, detail_fields)
 
 
 async def _send_member_log_event(
@@ -410,7 +450,9 @@ async def _send_member_log_event(
             return False
 
         embed = _member_lifecycle_embed(member, joined=joined)
-        if not joined:
+        if joined:
+            await _enrich_join_embed(member, embed)
+        else:
             await _enrich_leave_embed(member, embed)
         await channel.send(
             embed=embed,
