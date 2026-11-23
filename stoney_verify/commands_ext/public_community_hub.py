@@ -833,6 +833,12 @@ class StartSessionModal(discord.ui.Modal, title="Start a Gaming Session"):
         session = result.get("session") if isinstance(result.get("session"), dict) else {}
         warnings = [str(item) for item in (result.get("warnings") or []) if item]
         text = f"✅ {_safe_str(session.get('game_name'), 'Gaming')} session created."
+        # The session is the system of record (board embed, Find Players and
+        # My Groups all read it). Surface it in the LFG forum too — that is
+        # where members browse — when the guild has one configured.
+        forum_thread_id = await _surface_session_in_lfg_forum(interaction, session)
+        if forum_thread_id:
+            text += f"\n📣 Also posted in the LFG forum: https://discord.com/channels/{int(guild.id)}/{forum_thread_id}"
         if warnings:
             text += "\n⚠️ " + "\n⚠️ ".join(warnings[:4])
         await _followup(interaction, text)
@@ -841,6 +847,28 @@ class StartSessionModal(discord.ui.Modal, title="Start a Gaming Session"):
         if not interaction.response.is_done():
             await _defer_ephemeral(interaction)
         await _followup(interaction, f"Community Hub could not create that session: {_error_text(error)}")
+
+
+async def _surface_session_in_lfg_forum(
+    interaction: discord.Interaction, session: dict[str, Any],
+) -> int | None:
+    """Post a created session to the guild's LFG forum, if one is configured.
+
+    Returns the forum thread ID, or None when no forum is configured or the
+    post could not be made. Never raises: the session already exists and is
+    live on the board either way.
+    """
+    guild = interaction.guild
+    if guild is None or not isinstance(session, dict) or not session:
+        return None
+    try:
+        from .. import community_lfg_forum
+
+        return await community_lfg_forum.publish_session_to_forum(
+            guild, session, host_id=int(interaction.user.id),
+        )
+    except Exception:
+        return None
 
 
 class QuickMatchModal(discord.ui.Modal, title="Quick Match"):
@@ -2680,9 +2708,8 @@ def _unified_discovery_embed(
     embed = discord.Embed(
         title="🎮 Find Players & Gaming Servers",
         description=(
-            "**Results from outside gaming communities appear here first.** "
-            "You can also discover approved Discord servers from the Public Gaming Network "
-            "and join active groups in this server. Search once; no hidden outside-player menu. "
+            "One search, three places, in this order: **groups in this server**, "
+            "**partner servers**, then **outside groups**. "
             "External availability and age/verification requirements must be checked with the host."
         ),
         color=discord.Color.blurple(),
@@ -2693,6 +2720,37 @@ def _unified_discovery_embed(
     )))
     if filters:
         embed.add_field(name="Your search", value=filters, inline=False)
+
+    if local_rows:
+        displayed = [
+            f"• {_discovery_safe_label(row.get('game_name') or 'Game', 65)}"
+            for row in local_rows[:3]
+        ]
+        text = "\n".join(displayed) + "\nTap **This Server** below to view and join."
+    else:
+        text = (local_notice[:300] if local_notice else
+                "No matching groups hosted here right now. Partner and outside groups are below.")
+    embed.add_field(name="🏠 Groups in this server", value=text[:1024], inline=False)
+
+    if network_rows:
+        displayed = []
+        for row in network_rows[:5]:
+            community = _discovery_safe_label(row["community"], 48)
+            game_name = _discovery_safe_label(row["game"], 50)
+            displayed.append(f"• **{community}** • {game_name} • up to {row['capacity']} players")
+        embed.add_field(
+            name="🤝 Partner Servers",
+            value="\n".join(displayed)[:1024] +
+                  "\n**Choose a Partner Group** below to view its current approved invitation.",
+            inline=False,
+        )
+    else:
+        embed.add_field(
+            name="🤝 Partner Servers",
+            value=network_notice[:450] if network_notice else
+                  "No partner server has advertised a matching group yet.",
+            inline=False,
+        )
 
     if atlas_rows:
         displayed = []
@@ -2707,47 +2765,16 @@ def _unified_discovery_embed(
                 + (f" • {place}" if place else "")
                 + f" • [View group]({url})"
             )
-        embed.add_field(name="🌍 Outside gaming groups", value="\n".join(displayed)[:1024], inline=False)
+        embed.add_field(name="🌍 Outside gaming groups (Atlas Gaming)", value="\n".join(displayed)[:1024], inline=False)
     else:
         embed.add_field(
-            name="🌍 Outside gaming groups",
+            name="🌍 Outside gaming groups (Atlas Gaming)",
             value=(atlas_notice[:450] if atlas_notice else
-                   "No outside posts match right now. Search another game or browse more sources."),
+                   "No outside posts match right now. Try another game, or tap "
+                   "**Atlas Gaming Website** below to browse their site directly."),
             inline=False,
         )
-
-    if network_rows:
-        displayed = []
-        for row in network_rows[:5]:
-            community = _discovery_safe_label(row["community"], 48)
-            game_name = _discovery_safe_label(row["game"], 50)
-            displayed.append(f"• **{community}** • {game_name} • up to {row['capacity']} players")
-        embed.add_field(
-            name="🧭 Public Gaming Network • approved Discord communities",
-            value="\n".join(displayed)[:1024] +
-                  "\n**Choose a server below to view its current approved invitation.**",
-            inline=False,
-        )
-    else:
-        embed.add_field(
-            name="🧭 Public Gaming Network",
-            value=network_notice[:450] if network_notice else
-                  "No participating Discord servers have advertised a matching group yet. "
-                  "Outside groups can still be found above.",
-            inline=False,
-        )
-
-    if local_rows:
-        displayed = [
-            f"• {_discovery_safe_label(row.get('game_name') or 'Game', 65)}"
-            for row in local_rows[:3]
-        ]
-        text = "\n".join(displayed) + "\nUse **This Server** to join."
-    else:
-        text = (local_notice[:300] if local_notice else
-                "No matching sessions hosted here right now. Outside search still works.")
-    embed.add_field(name="🏠 Groups in this server", value=text[:1024], inline=False)
-    embed.set_footer(text="External listings are independent • Public Network is staff/host opt-in • No automatic joins")
+    embed.set_footer(text="This server first • partner servers second • outside groups last • No automatic joins")
     return embed
 
 
@@ -2763,7 +2790,7 @@ class UnifiedPlayerDiscoveryView(_OwnedView):
         # The raw select was disabled when no groups were listed; the
         # opener keeps that exact affordance.
         _network_opener = _HubPickerOpenButton(
-            label="Choose an Outside Group", emoji="🎮",
+            label="Choose a Partner Group", emoji="🤝",
             custom_id="dank:hub:unified:networkselect:open:v1", row=0,
             factory=lambda host: PublicNetworkSelect(
                 owner_id, network_rows[:20], self.game, page=0,
@@ -2772,45 +2799,37 @@ class UnifiedPlayerDiscoveryView(_OwnedView):
         )
         _network_opener.disabled = not bool(network_rows)
         self.add_item(_network_opener)
+        self.add_item(discord.ui.Button(
+            label="Atlas Gaming Website", emoji="🌐",
+            style=discord.ButtonStyle.link, url=atlas.SITE, row=3,
+        ))
 
-    @discord.ui.button(label="Search Any Game", emoji="🔎", style=discord.ButtonStyle.primary, custom_id="dank:hub:unified:search:v1", row=1)
+    @discord.ui.button(label="Search by Game", emoji="🔎", style=discord.ButtonStyle.primary, custom_id="dank:hub:unified:search:v1", row=1)
     async def search(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         _ = button
         await interaction.response.send_modal(
             UnifiedGameSearchModal(self.owner_id, game=self.game, region=self.region)
         )
 
-    @discord.ui.button(label="More Outside Groups", emoji="🌍", style=discord.ButtonStyle.secondary, custom_id="dank:hub:unified:outside:v1", row=1)
+    @discord.ui.button(label="This Server", emoji="🏠", style=discord.ButtonStyle.secondary, custom_id="dank:hub:unified:local:v1", row=1)
+    async def local(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
+        _ = button
+        await _defer_update(interaction)
+        await _open_find_players_source(interaction, self.owner_id, partner=False, game_query=self.game)
+
+    @discord.ui.button(label="Partner Servers", emoji="🤝", style=discord.ButtonStyle.secondary, custom_id="dank:hub:unified:network:v1", row=1)
+    async def network(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
+        _ = button
+        await _defer_update(interaction)
+        await _open_public_lfg_network(interaction, self.owner_id, game_query=self.game)
+
+    @discord.ui.button(label="Outside Groups", emoji="🌍", style=discord.ButtonStyle.secondary, custom_id="dank:hub:unified:outside:v1", row=2)
     async def outside(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         _ = button
         await _defer_update(interaction)
         await _open_atlas_groups(
             interaction, self.owner_id, game=self.game, region=self.region,
         )
-
-    @discord.ui.button(label="Public Network", emoji="🧭", style=discord.ButtonStyle.secondary, custom_id="dank:hub:unified:network:v1", row=1)
-    async def network(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
-        _ = button
-        await _defer_update(interaction)
-        await _open_public_lfg_network(interaction, self.owner_id, game_query=self.game)
-
-    @discord.ui.button(label="This Server", emoji="🏠", style=discord.ButtonStyle.secondary, custom_id="dank:hub:unified:local:v1", row=2)
-    async def local(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
-        _ = button
-        await _defer_update(interaction)
-        await _open_find_players_source(interaction, self.owner_id, partner=False, game_query=self.game)
-
-    @discord.ui.button(label="Minecraft Players", emoji="⛏️", style=discord.ButtonStyle.secondary, custom_id="dank:hub:unified:minecraft:v1", row=2)
-    async def minecraft(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
-        _ = button
-        await _defer_update(interaction)
-        await _open_minecraft_players(interaction, self.owner_id)
-
-    @discord.ui.button(label="More Sources", emoji="🧭", style=discord.ButtonStyle.secondary, custom_id="dank:hub:unified:sources:v1", row=2)
-    async def sources(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
-        _ = button
-        await _defer_update(interaction)
-        await _open_outside_players_home(interaction, self.owner_id)
 
     @discord.ui.button(label="Refresh Results", emoji="🔄", style=discord.ButtonStyle.secondary, custom_id="dank:hub:unified:refresh:v1", row=3)
     async def refresh(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
@@ -2854,7 +2873,10 @@ async def _open_unified_player_discovery(
     for index, result in enumerate(results):
         if isinstance(result, Exception):
             if index == 0:
-                notices[index] = "Outside group listings are temporarily unavailable. Try More Sources."
+                notices[index] = (
+                    "Atlas Gaming's live feed is down right now, so outside posts can't load here. "
+                    "Their website still works — tap **Atlas Gaming Website** below to browse the same listings there."
+                )
             elif index == 1:
                 notices[index] = "Cross-server listings aren't set up on this bot yet. Outside groups still work."
             else:
@@ -2906,11 +2928,15 @@ class AtlasSearchModal(discord.ui.Modal, title="Search Outside Gaming Groups"):
 
 def _atlas_groups_embed(
     rows: list[dict[str, Any]], *, page: int, game: str, region: str,
-    ready: bool, group_type: str = "", notice: str = "",
+    ready: bool, group_type: str = "", notice: str = "", provider_down: bool = False,
 ) -> discord.Embed:
     embed = discord.Embed(
         title="🎯 Live Gaming Groups • Atlas Gaming",
         description=(
+            "Atlas Gaming's live feed is not answering right now, so no listings can load here. "
+            "Their website still works and shows the same listings — tap **Browse Atlas Gaming** below. "
+            "Groups in this server and partner servers are unaffected: tap **Back to Find Players**."
+            if provider_down else
             "Free, public, independently hosted looking-for-group posts across 28+ games. "
             "Atlas Gaming hosts the real listings; availability and age requirements must be checked there. "
             "This bot never contacts or auto-enrolls players."
@@ -2925,7 +2951,9 @@ def _atlas_groups_embed(
     if filters:
         embed.add_field(name="Filters", value=filters[:500], inline=False)
     if notice:
-        embed.add_field(name="Provider status", value=notice[:400], inline=False)
+        embed.add_field(
+            name="Atlas Gaming is down right now" if provider_down else "Provider status",
+            value=notice[:400], inline=False)
     if not rows and not notice:
         embed.add_field(name="No matching groups", value="Try clearing filters or another game.", inline=False)
     for row in rows[page * 5:page * 5 + 5]:
@@ -2996,25 +3024,35 @@ class AtlasTypeSelect(_PickerCompat, DankPickerView):
 class AtlasGroupsView(_OwnedView):
     def __init__(self, owner_id: int, rows: list[dict[str, Any]], *, page: int = 0,
                  game: str = "", region: str = "", ready: bool = False,
-                 group_type: str = "") -> None:
+                 group_type: str = "", provider_down: bool = False) -> None:
         super().__init__(owner_id)
         self.game = game[:55]
         self.region = region[:40]
         self.ready = bool(ready)
         self.group_type = group_type
+        self.provider_down = bool(provider_down)
         self.page = max(0, min(int(page), max(0, (len(rows) - 1) // 5)))
         self.pages = max(1, (len(rows) + 4) // 5)
         self.previous.disabled = self.page == 0
         self.next_page.disabled = self.page + 1 >= self.pages
         self.toggle_ready.label = "Show All" if self.ready else "Ready Now"
-        self.add_item(_HubPickerOpenButton(
-            label="Choose Group Type", emoji="🏷️",
-            custom_id="dank:hub:atlas:type:open:v1", row=3,
-            factory=lambda host: AtlasTypeSelect(
-                owner_id, game=self.game, region=self.region, ready=self.ready,
-                group_type=self.group_type, host_view=host,
-            ),
-        ))
+        self.back.label = "Back to Find Players"
+        if self.provider_down:
+            # No dead ends: when the provider is down, the only actions are
+            # the working website link and the way back to Find Players.
+            self.search.disabled = True
+            self.toggle_ready.disabled = True
+            self.previous.disabled = True
+            self.next_page.disabled = True
+        else:
+            self.add_item(_HubPickerOpenButton(
+                label="Choose Group Type", emoji="🏷️",
+                custom_id="dank:hub:atlas:type:open:v1", row=3,
+                factory=lambda host: AtlasTypeSelect(
+                    owner_id, game=self.game, region=self.region, ready=self.ready,
+                    group_type=self.group_type, host_view=host,
+                ),
+            ))
         self.add_item(discord.ui.Button(
             label="Browse Atlas Gaming", emoji="🌐",
             style=discord.ButtonStyle.link, url=atlas.SITE, row=2,
@@ -3054,11 +3092,11 @@ class AtlasGroupsView(_OwnedView):
             ready=self.ready, page=self.page + 1, group_type=self.group_type,
         )
 
-    @discord.ui.button(label="Outside Sources", emoji="↩️", style=discord.ButtonStyle.secondary, custom_id="dank:hub:atlas:back:v1", row=1)
+    @discord.ui.button(label="Back to Find Players", emoji="↩️", style=discord.ButtonStyle.secondary, custom_id="dank:hub:atlas:back:v1", row=1)
     async def back(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         _ = button
         await _defer_update(interaction)
-        await _open_outside_players_home(interaction, self.owner_id)
+        await _open_unified_player_discovery(interaction, self.owner_id)
 
 
 async def _open_atlas_groups(
@@ -3068,6 +3106,7 @@ async def _open_atlas_groups(
 ) -> None:
     rows: list[dict[str, Any]] = []
     notice = ""
+    provider_down = False
     try:
         settings = await hub.get_settings(int(interaction.guild_id or 0))
         if not bool(settings.get("enabled", True)) or bool(settings.get("maintenance_mode")):
@@ -3076,18 +3115,27 @@ async def _open_atlas_groups(
             rows = await atlas.list_atlas_posts(
                 game=game, region=region, ready_now=ready, group_type=group_type,
             )
-    except (hub.CommunityHubError, external.ExternalDiscoveryError) as exc:
+    except external.ExternalDiscoveryError:
+        # The provider's API host is unreachable (its DNS name no longer
+        # resolves — verified 2026-11-23). Degrade to the working website
+        # link instead of leaving the member on an error wall.
+        provider_down = True
+        notice = (
+            "Their live listings feed is down. The same groups are on their website — "
+            "tap **Browse Atlas Gaming** below. Nothing about your server or this bot is broken."
+        )
+    except hub.CommunityHubError as exc:
         notice = str(exc)[:400]
     page = max(0, min(int(page), max(0, (len(rows) - 1) // 5)))
     await _edit_private_original(
         interaction, content=None,
         embed=_atlas_groups_embed(
             rows, page=page, game=game, region=region, ready=ready,
-            group_type=group_type, notice=notice,
+            group_type=group_type, notice=notice, provider_down=provider_down,
         ),
         view=AtlasGroupsView(
             owner_id, rows, page=page, game=game, region=region,
-            ready=ready, group_type=group_type,
+            ready=ready, group_type=group_type, provider_down=provider_down,
         ),
     )
 

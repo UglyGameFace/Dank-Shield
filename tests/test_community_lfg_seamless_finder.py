@@ -62,10 +62,12 @@ def test_first_click_queries_outside_network_and_local_together(monkeypatch):
     title = embed.title
     assert title == "🎮 Find Players & Gaming Servers"
     fields = embed.fields
-    assert "Outside gaming groups" in fields[0].name
-    assert "Public Gaming Network" in fields[1].name
+    # Board upgrade (2026-11-23): one search, ordered this server first,
+    # partner servers second, outside groups last.
+    assert "Groups in this server" in fields[0].name
+    assert "Partner Servers" in fields[1].name
     assert "The 420 Lobby" in fields[1].value
-    assert "Groups in this server" in fields[2].name
+    assert "Outside gaming groups" in fields[2].name
     view = edit.await_args.kwargs["view"]
     assert isinstance(view, ui.UnifiedPlayerDiscoveryView)
     assert len(view.children) <= 25
@@ -102,7 +104,7 @@ def test_atlas_outage_does_not_hide_approved_network(monkeypatch):
     outside.side_effect = RuntimeError("Provider failed")
     asyncio.run(ui._open_unified_player_discovery(_interaction(), 44))
     rendered = repr(edit.await_args.kwargs["embed"].to_dict())
-    assert "Outside group listings are temporarily unavailable" in rendered
+    assert "Atlas Gaming's live feed is down right now" in rendered
     assert "The 420 Lobby" in rendered
     menu = next(x for x in edit.await_args.kwargs["view"].children
                 if getattr(x, "custom_id", "") == "dank:hub:unified:networkselect:open:v1")
@@ -113,7 +115,7 @@ def test_empty_local_only_does_not_claim_outside_empty(monkeypatch):
     outside, network, local, edit = _mock(monkeypatch, local_rows=[])
     asyncio.run(ui._open_unified_player_discovery(_interaction(), 44))
     rendered = repr(edit.await_args.kwargs["embed"].to_dict())
-    assert "No matching sessions hosted here" in rendered
+    assert "No matching groups hosted here" in rendered
     assert "NA survival friends" in rendered
     assert "The 420 Lobby" in rendered
 

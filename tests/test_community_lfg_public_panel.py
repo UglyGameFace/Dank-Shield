@@ -111,16 +111,20 @@ def test_public_panel_exposes_no_personal_presence_or_unsaved_post_links():
     assert "Minecraft" not in repr(outage.to_dict())
 
 
-def test_seven_public_buttons_have_stable_ids_and_no_timeout():
+def test_six_public_buttons_have_stable_ids_and_no_timeout():
+    # Partner Servers moved inside Find Players (one search path); the board
+    # keeps Find / Create / My Groups / LFG Now / Outside Groups / Refresh.
     view = panel.PublicLFGBoardView()
     assert view.timeout is None
     keys = {c.custom_id for c in view.children}
     assert keys == {
         "dank:lfg:board:find:v1", "dank:lfg:board:create:v1",
         "dank:lfg:board:mine:v1", "dank:lfg:board:outside:v1",
-        "dank:lfg:board:network:v1", "dank:lfg:board:refresh:v1",
+        "dank:lfg:board:refresh:v1",
         "dank:lfg:board:lfg-now:v1",
     }
+    labels = {c.label for c in view.children}
+    assert "Outside Groups" in labels and "Public Servers" not in labels
     assert all(c.custom_id and getattr(c, "row", 0) <= 4 for c in view.children)
     assert len(view.children) <= 25
 
