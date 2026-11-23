@@ -258,192 +258,16 @@ async def handle_download_message(message: discord.Message) -> bool:
     _BUSY.add(key)
     try:
         async with _gate():
-            # Only prepare larger media when HTTPS hosting and bounded storage
-            # are operational. A disabled host retains the original DM flow.
-            hosting_ready, hosting_reason = delivery_status()
-            download_cap = file_max_bytes() if hosting_ready else DM_ATTACHMENT_BYTES
-            # Facebook may expose direct media in Discord's embed even if the
-            # pinned page extractor cannot parse this public Reel/Watch post.
-            # Reuse the existing guarded and size-bounded routing download path.
-            from .share_router_runtime import (
-                _download_resolved_progressive,
-                _download_trusted_video,
-                _video_source_urls,
-                RoutedVideo,
+            return await _run_download(
+                guild_id=int(message.guild.id),
+                url=url,
+                message=message,
+                send_delivery=send_delivery,
+                delivery_mode=delivery_mode,
+                problem=lambda text: _reply_problem(message, text),
+                delete_source=True,
             )
 
-            video: Any = None
-            resolution: MediaResolution | None = None
-            if provider_for_url(url) == "facebook":
-                # Try at most the Discord proxy and original CDN media URL.
-                # Unrelated attachments must never substitute for this post.
-                for embedded_url in _video_source_urls(message, embeds_only=True)[:2]:
-                    video = await _download_trusted_video(
-                        embedded_url, max_bytes=download_cap,
-                    )
-                    if video is not None:
-                        resolution = MediaResolution(
-                            source_url=url,
-                            canonical_url=url,
-                            identity=f"facebook:{url}",
-                            provider="facebook",
-                            delivery="progressive",
-                            media_url=embedded_url,
-                        )
-                        break
-
-            if resolution is None:
-                resolution = await resolve_first_media(url, max_bytes=download_cap)
-                if resolution is None:
-                    await _reply_problem(message, "This video source is not currently supported.")
-                    return True
-
-            failure_reason = resolution.reason or "extract_failed"
-            if video is None and resolution.progressive:
-                video = await _download_resolved_progressive(
-                    resolution,
-                    max_bytes=download_cap,
-                )
-                if video is None:
-                    failure_reason = "media_transfer_failed"
-            elif video is None and resolution.delivery in {"manifest", "merge"}:
-                # Distinguish a missing FFmpeg executable from provider metadata
-                # failure; do not speculate about codec restrictions.
-                import shutil
-                failure_reason = (
-                    "ffmpeg_unavailable" if not shutil.which("ffmpeg")
-                    else "media_remux_failed"
-                )
-                staged = await remux_media_for_discord(
-                    resolution, max_bytes=download_cap,
-                )
-                if staged is not None:
-                    try:
-                        f = discord.File(str(staged.path), filename=staged.filename)
-                        video = RoutedVideo(
-                            file=f,
-                            source_url=resolution.canonical_url,
-                            size_bytes=staged.size_bytes,
-                            cleanup_path=staged.path,
-                        )
-                    except Exception:
-                        staged.cleanup()
-
-            delivered_file_or_hosted_link = False
-            try:
-                if video is not None:
-                    video_title = (
-                        resolution.title
-                        or title_from_embeds(message, url)
-                        or (title_from_media_url(resolution.source_url) if resolution.provider == "direct" else "")
-                        or title_from_filename(getattr(video.file, "filename", ""))
-                    )
-                    prefix = title_prefix(video_title)
-                    stored_id = ""
-                    try:
-                        use_host = video.size_bytes > DM_ATTACHMENT_BYTES and hosting_ready
-                        if not use_host:
-                            try:
-                                delivered_file_or_hosted_link = await send_delivery(
-                                    prefix + "🎬 Video shared with Dank Shield:",
-                                    file=video.file,
-                                )
-                            except discord.HTTPException as exc:
-                                # Discord can reject uploads regardless of the
-                                # advertised maximum; retry as hosted link only
-                                # if an approved public host is operational.
-                                if getattr(exc, "status", None) != 413 and getattr(exc, "code", None) != 40005:
-                                    raise
-                                use_host = hosting_ready
-                                if not use_host:
-                                    await send_delivery(
-                                        "🔗 Discord rejected this video attachment as too large. "
-                                        "The original public source is here instead:\n"
-                                        + resolution.canonical_url
-                                        + "\n\nThis is a link, not a downloaded file.",
-                                    )
-
-                        if use_host:
-                            from .share_router_runtime import guild_download_expiry_seconds
-                            ttl = await guild_download_expiry_seconds(int(message.guild.id))
-                            name = str(getattr(video.file, "filename", "") or "").lower()
-                            ext = next(
-                                (extension for extension in (".mp4", ".webm", ".mov", ".gif") if name.endswith(extension)),
-                                ".mp4",
-                            )
-                            staged_link = await stage_video(video.file.fp, ttl_seconds=ttl, ext=ext)
-                            if staged_link is None:
-                                await send_delivery(
-                                    "🔗 This video could not be hosted within the storage/size limit. "
-                                    "The original public source is available here:\n"
-                                    + resolution.canonical_url,
-                                )
-                            else:
-                                watch_url, download_url, stored_id = staged_link
-                                try:
-                                    delivered_file_or_hosted_link = await send_delivery(
-                                        prefix + "🎬 Your video is ready.\n"
-                                        f"▶️ Watch: {watch_url}\n"
-                                        f"📥 Download: {download_url}\n"
-                                        f"⏳ Both links expire in {ttl // 86400} day(s)."
-                                        if ttl >= 86400 else
-                                        prefix + "🎬 Your video is ready.\n"
-                                        f"▶️ Watch: {watch_url}\n"
-                                        f"📥 Download: {download_url}\n"
-                                        "⏳ Both links expire in 1 hour.",
-                                    )
-                                except Exception:
-                                    await revoke_video(stored_id)
-                                    raise
-                    finally:
-                        try:
-                            video.file.close()
-                        except Exception:
-                            pass
-                        path = getattr(video, "cleanup_path", None)
-                        if path:
-                            Path(path).unlink(missing_ok=True)
-                else:
-                    # Nothing was downloaded or staged. Name the actual failure
-                    # stage, not Discord's DM upload limit or hypothetical config.
-                    await send_delivery(
-                        download_failure_message(
-                            resolution,
-                            reason=failure_reason,
-                            hosting_ready=hosting_ready,
-                            hosting_reason=hosting_reason,
-                        ),
-                    )
-            except discord.Forbidden:
-                await _reply_problem(
-                    message,
-                    ("I couldn't DM you. Allow messages from the bot and retry after "
-                     "the cooldown; your original link has been kept."
-                     if delivery_mode == "dm" else
-                     "I couldn't send to the selected destination. Check its permissions; "
-                     "your original link was kept."),
-                )
-                return True
-            except discord.HTTPException:
-                await _reply_problem(
-                    message,
-                    "Discord couldn't deliver this download. The source message "
-                    "was kept so you can retry after the cooldown.",
-                )
-                return True
-
-            # Do not delete the original source if only an error/source link
-            # was delivered, or either selected destination failed.
-            # Only actual attachments or staged hosted links count as delivery.
-            if not delivered_file_or_hosted_link:
-                return True
-            try:
-                me = message.guild.me
-                if me is not None and channel.permissions_for(me).manage_messages:
-                    await message.delete()
-            except discord.HTTPException:
-                pass
-            return True
     except asyncio.CancelledError:
         raise
     except Exception as exc:
@@ -453,6 +277,276 @@ async def handle_download_message(message: discord.Message) -> bool:
     finally:
         _BUSY.discard(key)
 
+async def _run_download(
+    *,
+    guild_id: int,
+    url: str,
+    message: Any,
+    send_delivery: Any,
+    delivery_mode: str,
+    problem: Any,
+    delete_source: bool,
+) -> bool:
+    """Canonical download processing core (channel, panel and context flows).
+
+    ``message`` is the real source message for the channel flow and None for
+    member-initiated panel/context requests; ``problem`` reports a failure
+    to the requester wherever they are. Caps, cooldown and concurrency are
+    enforced by the callers through the shared _BUSY/_LAST_REQUEST state.
+    """
+
+    async def _reply_problem(_msg: Any, text: str) -> None:
+        await problem(text)
+
+    hosting_ready, hosting_reason = delivery_status()
+    download_cap = file_max_bytes() if hosting_ready else DM_ATTACHMENT_BYTES
+    # Facebook may expose direct media in Discord's embed even if the
+    # pinned page extractor cannot parse this public Reel/Watch post.
+    # Reuse the existing guarded and size-bounded routing download path.
+    from .share_router_runtime import (
+        _download_resolved_progressive,
+        _download_trusted_video,
+        _video_source_urls,
+        RoutedVideo,
+    )
+
+    video: Any = None
+    resolution: MediaResolution | None = None
+    if message is not None and provider_for_url(url) == "facebook":
+        # Try at most the Discord proxy and original CDN media URL.
+        # Unrelated attachments must never substitute for this post.
+        for embedded_url in _video_source_urls(message, embeds_only=True)[:2]:
+            video = await _download_trusted_video(
+                embedded_url, max_bytes=download_cap,
+            )
+            if video is not None:
+                resolution = MediaResolution(
+                    source_url=url,
+                    canonical_url=url,
+                    identity=f"facebook:{url}",
+                    provider="facebook",
+                    delivery="progressive",
+                    media_url=embedded_url,
+                )
+                break
+
+    if resolution is None:
+        resolution = await resolve_first_media(url, max_bytes=download_cap)
+        if resolution is None:
+            await _reply_problem(message, "This video source is not currently supported.")
+            return True
+
+    failure_reason = resolution.reason or "extract_failed"
+    if video is None and resolution.progressive:
+        video = await _download_resolved_progressive(
+            resolution,
+            max_bytes=download_cap,
+        )
+        if video is None:
+            failure_reason = "media_transfer_failed"
+    elif video is None and resolution.delivery in {"manifest", "merge"}:
+        # Distinguish a missing FFmpeg executable from provider metadata
+        # failure; do not speculate about codec restrictions.
+        import shutil
+        failure_reason = (
+            "ffmpeg_unavailable" if not shutil.which("ffmpeg")
+            else "media_remux_failed"
+        )
+        staged = await remux_media_for_discord(
+            resolution, max_bytes=download_cap,
+        )
+        if staged is not None:
+            try:
+                f = discord.File(str(staged.path), filename=staged.filename)
+                video = RoutedVideo(
+                    file=f,
+                    source_url=resolution.canonical_url,
+                    size_bytes=staged.size_bytes,
+                    cleanup_path=staged.path,
+                )
+            except Exception:
+                staged.cleanup()
+
+    delivered_file_or_hosted_link = False
+    try:
+        if video is not None:
+            video_title = (
+                resolution.title
+                or (title_from_embeds(message, url) if message is not None else "")
+                or (title_from_media_url(resolution.source_url) if resolution.provider == "direct" else "")
+                or title_from_filename(getattr(video.file, "filename", ""))
+            )
+            prefix = title_prefix(video_title)
+            stored_id = ""
+            try:
+                use_host = video.size_bytes > DM_ATTACHMENT_BYTES and hosting_ready
+                if not use_host:
+                    try:
+                        delivered_file_or_hosted_link = await send_delivery(
+                            prefix + "🎬 Video shared with Dank Shield:",
+                            file=video.file,
+                        )
+                    except discord.HTTPException as exc:
+                        # Discord can reject uploads regardless of the
+                        # advertised maximum; retry as hosted link only
+                        # if an approved public host is operational.
+                        if getattr(exc, "status", None) != 413 and getattr(exc, "code", None) != 40005:
+                            raise
+                        use_host = hosting_ready
+                        if not use_host:
+                            await send_delivery(
+                                "🔗 Discord rejected this video attachment as too large. "
+                                "The original public source is here instead:\n"
+                                + resolution.canonical_url
+                                + "\n\nThis is a link, not a downloaded file.",
+                            )
+
+                if use_host:
+                    from .share_router_runtime import guild_download_expiry_seconds
+                    ttl = await guild_download_expiry_seconds(guild_id)
+                    name = str(getattr(video.file, "filename", "") or "").lower()
+                    ext = next(
+                        (extension for extension in (".mp4", ".webm", ".mov", ".gif") if name.endswith(extension)),
+                        ".mp4",
+                    )
+                    staged_link = await stage_video(video.file.fp, ttl_seconds=ttl, ext=ext)
+                    if staged_link is None:
+                        await send_delivery(
+                            "🔗 This video could not be hosted within the storage/size limit. "
+                            "The original public source is available here:\n"
+                            + resolution.canonical_url,
+                        )
+                    else:
+                        watch_url, download_url, stored_id = staged_link
+                        try:
+                            delivered_file_or_hosted_link = await send_delivery(
+                                prefix + "🎬 Your video is ready.\n"
+                                f"▶️ Watch: {watch_url}\n"
+                                f"📥 Download: {download_url}\n"
+                                f"⏳ Both links expire in {ttl // 86400} day(s)."
+                                if ttl >= 86400 else
+                                prefix + "🎬 Your video is ready.\n"
+                                f"▶️ Watch: {watch_url}\n"
+                                f"📥 Download: {download_url}\n"
+                                "⏳ Both links expire in 1 hour.",
+                            )
+                        except Exception:
+                            await revoke_video(stored_id)
+                            raise
+            finally:
+                try:
+                    video.file.close()
+                except Exception:
+                    pass
+                path = getattr(video, "cleanup_path", None)
+                if path:
+                    Path(path).unlink(missing_ok=True)
+        else:
+            # Nothing was downloaded or staged. Name the actual failure
+            # stage, not Discord's DM upload limit or hypothetical config.
+            await send_delivery(
+                download_failure_message(
+                    resolution,
+                    reason=failure_reason,
+                    hosting_ready=hosting_ready,
+                    hosting_reason=hosting_reason,
+                ),
+            )
+    except discord.Forbidden:
+        await _reply_problem(
+            message,
+            ("I couldn't DM you. Allow messages from the bot and retry after "
+             "the cooldown; your original link has been kept."
+             if delivery_mode == "dm" else
+             "I couldn't send to the selected destination. Check its permissions; "
+             "your original link was kept."),
+        )
+        return True
+    except discord.HTTPException:
+        await _reply_problem(
+            message,
+            "Discord couldn't deliver this download. The source message "
+            "was kept so you can retry after the cooldown.",
+        )
+        return True
+
+    # Do not delete the original source if only an error/source link
+    # was delivered, or either selected destination failed.
+    # Only actual attachments or staged hosted links count as delivery.
+    if not delivered_file_or_hosted_link:
+        return True
+    if delete_source and message is not None:
+        try:
+            me = message.guild.me
+            if me is not None and message.channel.permissions_for(me).manage_messages:
+                await message.delete()
+        except discord.HTTPException:
+            pass
+    return True
+
+async def handle_download_dm_request(
+    *,
+    guild: Any,
+    member: Any,
+    url: str,
+    problem: Any,
+) -> bool:
+    """Download-to-DM for panel/context requests: the same canonical core.
+
+    Delivery is always the requesting member's DM. Caps, the 120-second
+    member cooldown and the global concurrency limit are the channel
+    flow's, enforced through the shared state. The membership submission
+    gate is the caller's responsibility (share_router_single_door applies
+    the identical tier check the download queue uses).
+    """
+    if guild is None or member is None or getattr(member, "bot", False):
+        return False
+    _gate()  # Initialize per-event-loop limits BEFORE tracking this user.
+    key = (int(guild.id), int(member.id))
+    now = time.monotonic()
+    _prune_cooldowns(now)
+    if key in _BUSY:
+        await problem("One of your downloads is already running. Wait for it to finish first.")
+        return True
+    if now - _LAST_REQUEST.get(key, -1e12) < MEMBER_COOLDOWN_SECONDS:
+        await problem("Downloads have a short cooldown. Try again in a couple of minutes.")
+        return True
+    _LAST_REQUEST[key] = now
+    clean_url = _valid_request_url(url or "")
+    if not clean_url:
+        await problem("Send one safe public video link. Private or unsupported links cannot be downloaded.")
+        return True
+    if len(_BUSY) >= MAX_ACTIVE_DM_DOWNLOADS:
+        await problem("Download capacity is busy. Try again in two minutes.")
+        return True
+
+    async def send_delivery(text: str, *, file: Any = None) -> bool:
+        kwargs: dict[str, Any] = {"allowed_mentions": discord.AllowedMentions.none()}
+        if file is not None:
+            kwargs["file"] = file
+        await member.send(text, **kwargs)
+        return True
+
+    _BUSY.add(key)
+    try:
+        async with _gate():
+            return await _run_download(
+                guild_id=int(guild.id),
+                url=clean_url,
+                message=None,
+                send_delivery=send_delivery,
+                delivery_mode="dm",
+                problem=problem,
+                delete_source=False,
+            )
+    except asyncio.CancelledError:
+        raise
+    except Exception as exc:
+        print(f"⚠️ share_router dm download unavailable guild={guild.id} error={type(exc).__name__}")
+        await problem("This download failed safely.")
+        return True
+    finally:
+        _BUSY.discard(key)
 
 def reset_download_state_for_tests() -> None:
     global _DOWNLOAD_LOOP, _DOWNLOAD_SLOTS
