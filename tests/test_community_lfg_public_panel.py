@@ -140,6 +140,58 @@ def test_old_copied_or_disabled_public_panel_is_rejected(monkeypatch):
     assert allowed
 
 
+THREAD = 555555555555555555
+
+
+def _cfg_with_forum_post():
+    cfg = _cfg()
+    cfg[panel.LFG_NOW_SETTINGS_KEY] = {"forum_thread_id": str(THREAD)}
+    return cfg
+
+
+def _tap(*, channel_id, message_id, custom_id):
+    return SimpleNamespace(
+        guild=SimpleNamespace(id=GID), channel_id=channel_id,
+        user=SimpleNamespace(id=9, bot=False),
+        message=SimpleNamespace(id=message_id),
+        data={"custom_id": custom_id},
+        response=SimpleNamespace(send_message=AsyncMock()),
+    )
+
+
+def test_forum_post_lfg_now_tap_is_authorized(monkeypatch):
+    monkeypatch.setattr(panel, "get_guild_config",
+                        AsyncMock(return_value=_cfg_with_forum_post()))
+    tap = _tap(channel_id=THREAD, message_id=THREAD,
+               custom_id="dank:lfg:board:lfg-now:v1")
+    allowed = asyncio.run(panel.PublicLFGBoardView().interaction_check(tap))
+    assert allowed
+    tap.response.send_message.assert_not_awaited()
+
+
+def test_forum_post_rejects_other_buttons_and_wrong_posts(monkeypatch):
+    monkeypatch.setattr(panel, "get_guild_config",
+                        AsyncMock(return_value=_cfg_with_forum_post()))
+    # Another board button smuggled onto the forum post stays rejected.
+    tap = _tap(channel_id=THREAD, message_id=THREAD,
+               custom_id="dank:lfg:board:find:v1")
+    assert not asyncio.run(panel.PublicLFGBoardView().interaction_check(tap))
+    # The LFG Now button on any other message/thread stays rejected.
+    tap = _tap(channel_id=THREAD + 1, message_id=THREAD + 1,
+               custom_id="dank:lfg:board:lfg-now:v1")
+    assert not asyncio.run(panel.PublicLFGBoardView().interaction_check(tap))
+    tap = _tap(channel_id=THREAD, message_id=THREAD + 1,
+               custom_id="dank:lfg:board:lfg-now:v1")
+    assert not asyncio.run(panel.PublicLFGBoardView().interaction_check(tap))
+
+
+def test_forum_post_not_authorized_until_registered(monkeypatch):
+    monkeypatch.setattr(panel, "get_guild_config", AsyncMock(return_value=_cfg()))
+    tap = _tap(channel_id=THREAD, message_id=THREAD,
+               custom_id="dank:lfg:board:lfg-now:v1")
+    assert not asyncio.run(panel.PublicLFGBoardView().interaction_check(tap))
+
+
 def test_public_panel_refreshes_in_place_not_by_duplicate_send(monkeypatch):
     original_embed = panel.board_embed("The 420 Lobby", [_session()], {"enabled": True})
     msg = SimpleNamespace(
