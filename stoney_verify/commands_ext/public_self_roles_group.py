@@ -38,28 +38,81 @@ _PROFILE_LAST_CLICK: dict[tuple[int, int], float] = {}
 _PROFILE_COOLDOWN_SECONDS = 1.0
 
 
-DEFAULT_PRONOUN_ROLE_NAMES: tuple[str, ...] = (
+# Pronouns are presented as two picker pages inside the one "pronouns"
+# category: page 1 is Pronouns — Core, page 2 is Pronouns — Neopronouns
+# (see PROFILE_CATEGORY_PAGE_SIZES / PROFILE_CATEGORY_PAGE_LABELS). The
+# page-scoped picker diff means picks on one page never strip the other.
+PRONOUN_CORE_ROLE_NAMES: tuple[str, ...] = (
     "Pronouns: he/him",
     "Pronouns: she/her",
     "Pronouns: they/them",
+    "Pronouns: it/its",
     "Pronouns: he/they",
     "Pronouns: she/they",
-    "Pronouns: it/its",
+    "Pronouns: they/he",
+    "Pronouns: they/she",
+    "Pronouns: he/she",
+    "Pronouns: she/he",
     "Pronouns: any pronouns",
     "Pronouns: no pronouns",
     "Pronouns: ask me",
+    "Pronouns: custom",
 )
 
-DEFAULT_IDENTITY_ROLE_NAMES: tuple[str, ...] = (
+PRONOUN_NEOPRONOUN_ROLE_NAMES: tuple[str, ...] = (
+    "Pronouns: xe/xem",
+    "Pronouns: fae/faer",
+    "Pronouns: ze/zir",
+    "Pronouns: ze/hir",
+    "Pronouns: ey/em",
+    "Pronouns: e/em",
+    "Pronouns: ae/aer",
+    "Pronouns: ve/ver",
+    "Pronouns: per/pers",
+    "Pronouns: star/star",
+    "Pronouns: thon/thon",
+)
+
+DEFAULT_PRONOUN_ROLE_NAMES: tuple[str, ...] = PRONOUN_CORE_ROLE_NAMES + PRONOUN_NEOPRONOUN_ROLE_NAMES
+
+# Identity is likewise two picker pages: Identity — Core, then
+# Identity — More identities. Intersex and Two-Spirit are deliberately
+# NOT selectable options (sex characteristic / culturally specific);
+# they stay reachable only through the Suggest one staff-review path.
+IDENTITY_CORE_ROLE_NAMES: tuple[str, ...] = (
     "Identity: man",
     "Identity: woman",
-    "Identity: non-binary",
-    "Identity: genderfluid",
-    "Identity: agender",
+    "Identity: cisgender",
+    "Identity: trans man",
+    "Identity: trans woman",
+    "Identity: transmasculine",
+    "Identity: transfeminine",
     "Identity: trans",
+    "Identity: non-binary",
+    "Identity: demiboy",
+    "Identity: demigirl",
+    "Identity: demigender",
+    "Identity: bigender",
+    "Identity: pangender",
+    "Identity: genderqueer",
+    "Identity: gender non-conforming",
+    "Identity: genderfluid",
+    "Identity: genderflux",
+    "Identity: agender",
+    "Identity: queer (gender)",
     "Identity: questioning",
     "Identity: prefer not to say",
+    "Identity: custom / ask staff",
 )
+
+IDENTITY_MORE_ROLE_NAMES: tuple[str, ...] = (
+    "Identity: neutrois",
+    "Identity: maverique",
+    "Identity: xenogender",
+    "Identity: enby",
+)
+
+DEFAULT_IDENTITY_ROLE_NAMES: tuple[str, ...] = IDENTITY_CORE_ROLE_NAMES + IDENTITY_MORE_ROLE_NAMES
 
 DEFAULT_INTEREST_ROLE_NAMES: tuple[str, ...] = (
     "Interest: gaming",
@@ -70,6 +123,112 @@ DEFAULT_INTEREST_ROLE_NAMES: tuple[str, ...] = (
     "Interest: smoke lounge",
     "Interest: late-night chat",
 )
+
+# Games: platforms + genres + specific game titles. The game titles are
+# the pingable ones (created mentionable by the profile builder).
+GAME_PLATFORM_ROLE_NAMES: tuple[str, ...] = (
+    "Game: Xbox",
+    "Game: PlayStation",
+    "Game: PC",
+    "Game: Switch",
+)
+
+GAME_GENRE_ROLE_NAMES: tuple[str, ...] = (
+    "Game: FPS",
+    "Game: MMO",
+    "Game: Open World/Survival",
+    "Game: Racing",
+    "Game: Simulation",
+)
+
+GAME_TITLE_ROLE_NAMES: tuple[str, ...] = (
+    "Game: Minecraft",
+    "Game: COD/Warzone",
+    "Game: Fortnite",
+    "Game: GTA Online",
+    "Game: Apex",
+    "Game: Valorant",
+    "Game: Overwatch 2",
+    "Game: Rocket League",
+    "Game: Roblox",
+    "Game: Helldivers 2",
+    "Game: Marvel Rivals",
+    "Game: Madden/2K",
+)
+
+DEFAULT_GAME_ROLE_NAMES: tuple[str, ...] = (
+    GAME_PLATFORM_ROLE_NAMES + GAME_GENRE_ROLE_NAMES + GAME_TITLE_ROLE_NAMES
+)
+
+PROFILE_PINGABLE_ROLE_NAMES: frozenset[str] = frozenset(GAME_TITLE_ROLE_NAMES)
+
+DEFAULT_SCHEDULE_REGION_ROLE_NAMES: tuple[str, ...] = (
+    "Region: NA-East",
+    "Region: NA-West",
+    "Region: EU",
+    "Schedule: Wake & Bake",
+    "Schedule: Daytime",
+    "Schedule: Night Owl",
+    "Schedule: After Midnight",
+    "Schedule: Weekend Warrior",
+)
+
+# Vibe: the strain trio is single-pick *within itself* (enforced by
+# _profile_pick_diff via PROFILE_SINGLE_PICK_SUBGROUPS); the rest of the
+# group stays multi-select.
+VIBE_STRAIN_ROLE_NAMES: tuple[str, ...] = (
+    "Vibe: Indica",
+    "Vibe: Sativa",
+    "Vibe: Hybrid",
+)
+
+DEFAULT_VIBE_ROLE_NAMES: tuple[str, ...] = VIBE_STRAIN_ROLE_NAMES + (
+    "Vibe: Grower",
+    "Vibe: Sipper",
+    "Vibe: Movie Night",
+    "Vibe: Music/DJ",
+    "Vibe: Anime",
+    "Vibe: Munchies/Chef",
+    "Vibe: Art",
+    "Vibe: Cars",
+    "Vibe: Pets",
+)
+
+# Colors: single-pick name colors. The hex is applied when the profile
+# builder creates the role, and the live pass hoists these roles under
+# the Stoners group (PROFILE_COLOR_HOIST_INTENT documents that intent in
+# code; role position itself is a live-guild change).
+DEFAULT_COLOR_ROLE_NAMES: tuple[str, ...] = (
+    "Color: Dank Purple",
+    "Color: Midnight Indica",
+    "Color: Haze Blue",
+    "Color: Deep Ocean",
+    "Color: Kush Green",
+    "Color: Chronic Lime",
+    "Color: Golden Hour",
+    "Color: Sunset Sativa",
+    "Color: Ember Red",
+    "Color: Rose Quartz",
+    "Color: Hot Magenta",
+    "Color: Silver Haze",
+)
+
+PROFILE_COLOR_ROLE_HEX: dict[str, int] = {
+    "Color: Dank Purple": 0x7C3AED,
+    "Color: Midnight Indica": 0x4F46E5,
+    "Color: Haze Blue": 0x38BDF8,
+    "Color: Deep Ocean": 0x2563EB,
+    "Color: Kush Green": 0x27AE60,
+    "Color: Chronic Lime": 0xA3E635,
+    "Color: Golden Hour": 0xFACC15,
+    "Color: Sunset Sativa": 0xFB923C,
+    "Color: Ember Red": 0xEF4444,
+    "Color: Rose Quartz": 0xF472B6,
+    "Color: Hot Magenta": 0xD946EF,
+    "Color: Silver Haze": 0x9CA3AF,
+}
+
+PROFILE_COLOR_HOIST_INTENT = "Hoist the Color roles directly under the Stoners roles."
 
 PROFILE_COSMETIC_ROLE_IDS_KEY = "profile_cosmetic_role_ids"
 PROFILE_COSMETIC_MAX_ROLES = 25
@@ -111,13 +270,13 @@ PROFILE_CATEGORIES: dict[str, tuple[str, str, tuple[str, ...], str]] = {
         "🪪",
         "Pronouns",
         DEFAULT_PRONOUN_ROLE_NAMES,
-        "Choose the pronoun roles you want shown. You can select more than one.",
+        "Choose the pronoun roles you want shown. You can select more than one. Page 1 is Pronouns — Core, page 2 is Pronouns — Neopronouns; picks on both pages stack. For a set that is not listed, use Suggest one.",
     ),
     "identity": (
         "🌈",
         "Identity",
         DEFAULT_IDENTITY_ROLE_NAMES,
-        "Choose optional identity roles. These are cosmetic only and never control access.",
+        "Choose optional identity roles. You can select more than one. Page 1 is Identity — Core, page 2 is Identity — More identities; picks on both pages stack. These are cosmetic only and never control access.",
     ),
     "interests": (
         "🎮",
@@ -125,7 +284,111 @@ PROFILE_CATEGORIES: dict[str, tuple[str, str, tuple[str, ...], str]] = {
         DEFAULT_INTEREST_ROLE_NAMES,
         "Choose interests so other members know what you like talking about. These do not ping you or unlock access.",
     ),
+    "games": (
+        "🕹️",
+        "Games",
+        DEFAULT_GAME_ROLE_NAMES,
+        "Choose your platforms, the genres you play, and the games you want pings for. Game title roles can be pinged.",
+    ),
+    "schedule_region": (
+        "🕒",
+        "Schedule & Region",
+        DEFAULT_SCHEDULE_REGION_ROLE_NAMES,
+        "Choose your region and when you are usually around, so people can find sesh and game partners on your schedule.",
+    ),
+    "vibe": (
+        "🌿",
+        "Vibe",
+        DEFAULT_VIBE_ROLE_NAMES,
+        "Choose your vibe. Indica, Sativa and Hybrid are pick-one; everything else is pick as many as fit.",
+    ),
+    "colors": (
+        "🎨",
+        "Colors",
+        DEFAULT_COLOR_ROLE_NAMES,
+        "Pick one name color. Choosing a new one replaces the old one; pick none to remove it.",
+    ),
 }
+
+# Selection mode per category. Anything not listed is "multi".
+# "single" categories keep at most one role from the whole category.
+PROFILE_CATEGORY_MODES: dict[str, str] = {
+    "colors": "single",
+}
+
+# Exclusive subgroups inside a multi category: at most one selected role
+# may come from each subgroup (the Vibe strain trio).
+PROFILE_SINGLE_PICK_SUBGROUPS: dict[str, tuple[tuple[str, ...], ...]] = {
+    "vibe": (VIBE_STRAIN_ROLE_NAMES,),
+}
+
+# Picker page sizes per category. Pronouns page 1 holds exactly the
+# Core list and page 2 the Neopronouns; Identity page 1 holds Core and
+# page 2 More identities. Other categories use Discord's 25-option cap.
+PROFILE_CATEGORY_PAGE_SIZES: dict[str, int] = {
+    "pronouns": len(PRONOUN_CORE_ROLE_NAMES),
+    "identity": len(IDENTITY_CORE_ROLE_NAMES),
+}
+
+PROFILE_CATEGORY_PAGE_LABELS: dict[str, tuple[str, ...]] = {
+    "pronouns": ("Pronouns — Core", "Pronouns — Neopronouns"),
+    "identity": ("Identity — Core", "Identity — More identities"),
+}
+
+
+def _category_page_size(category_key: str) -> int:
+    size = PROFILE_CATEGORY_PAGE_SIZES.get(str(category_key or "").lower(), 25)
+    return max(1, min(int(size or 25), 25))
+
+
+def _category_page_label(category_key: str, page: int) -> str:
+    labels = PROFILE_CATEGORY_PAGE_LABELS.get(str(category_key or "").lower())
+    if labels and 0 <= int(page) < len(labels):
+        return labels[int(page)]
+    payload = PROFILE_CATEGORIES.get(str(category_key or "").lower())
+    return payload[1] if payload else "Profile Roles"
+
+
+def _profile_pick_diff(
+    category_key: str,
+    category_roles: list[discord.Role],
+    selected_ids: set[int],
+    held_ids: set[int],
+    *,
+    page: Optional[int] = None,
+) -> tuple[list[discord.Role], list[discord.Role]]:
+    """Compute the add/remove diff for one profile picker press.
+
+    The diff is scoped to the pressed page when ``page`` is given, so
+    picks accumulate across a category's split pages: a role on another
+    page is never added or removed by this press. An unpaged (legacy)
+    press diffs the whole category, exactly as before.
+
+    Single-pick categories keep only the first selected role in
+    category order; exclusive subgroups inside a multi category (the
+    Vibe strain trio) likewise keep only their first selected role.
+    """
+    roles = list(category_roles or [])
+    if page is not None:
+        size = _category_page_size(category_key)
+        start = max(0, int(page)) * size
+        roles = roles[start:start + size]
+
+    selected = {int(role.id) for role in roles if int(role.id) in selected_ids}
+
+    if PROFILE_CATEGORY_MODES.get(str(category_key or "").lower()) == "single":
+        keep = next((int(role.id) for role in roles if int(role.id) in selected), None)
+        selected = {keep} if keep is not None else set()
+
+    for subgroup in PROFILE_SINGLE_PICK_SUBGROUPS.get(str(category_key or "").lower(), ()):
+        subgroup_keys = {_role_name_key(name) for name in subgroup}
+        picked = [role for role in roles if _role_name_key(role.name) in subgroup_keys and int(role.id) in selected]
+        for extra in picked[1:]:
+            selected.discard(int(extra.id))
+
+    to_add = [role for role in roles if int(role.id) in selected and int(role.id) not in held_ids]
+    to_remove = [role for role in roles if int(role.id) not in selected and int(role.id) in held_ids]
+    return to_add, to_remove
 
 profile_group = app_commands.Group(
     name="profile",
@@ -178,11 +441,42 @@ def _bot_can_create_roles(guild: discord.Guild) -> tuple[bool, str]:
     return True, ""
 
 
-async def _ensure_role(guild: discord.Guild, name: str, *, reason: str) -> discord.Role:
+async def _ensure_role(
+    guild: discord.Guild,
+    name: str,
+    *,
+    reason: str,
+    colour: Optional[discord.Color] = None,
+    hoist: bool = False,
+    mentionable: bool = False,
+) -> discord.Role:
+    """Create-or-lookup a self-role by exact name (idempotent).
+
+    An existing role is returned untouched; the display attributes only
+    apply when the role is first created.
+    """
     existing = _find_role_by_name(guild, name)
     if isinstance(existing, discord.Role):
         return existing
-    return await guild.create_role(name=name[:100], mentionable=False, reason=reason)
+    return await guild.create_role(
+        name=name[:100],
+        colour=colour if colour is not None else discord.Color.default(),
+        hoist=bool(hoist),
+        mentionable=bool(mentionable),
+        reason=reason,
+    )
+
+
+def _profile_role_create_attrs(name: str) -> dict[str, Any]:
+    """Display attributes for a profile role the builder is about to create."""
+    attrs: dict[str, Any] = {}
+    hex_value = PROFILE_COLOR_ROLE_HEX.get(name)
+    if hex_value is not None:
+        attrs["colour"] = discord.Color(int(hex_value))
+        attrs["hoist"] = True
+    if name in PROFILE_PINGABLE_ROLE_NAMES:
+        attrs["mentionable"] = True
+    return attrs
 
 
 async def _ack_profile_action(interaction: discord.Interaction) -> None:
@@ -244,7 +538,7 @@ def _category_roles(guild: discord.Guild, category_key: str) -> list[discord.Rol
 
 def _short_role_label(role_name: str) -> str:
     text = str(role_name or "").strip()
-    for prefix in ("Pronouns: ", "Identity: ", "Interest: "):
+    for prefix in ("Pronouns: ", "Identity: ", "Interest: ", "Game: ", "Region: ", "Schedule: ", "Vibe: ", "Color: "):
         if text.casefold().startswith(prefix.casefold()):
             text = text[len(prefix):]
             break
@@ -1144,24 +1438,139 @@ def _profile_terms_embed() -> discord.Embed:
     embed.add_field(
         name="🪪 Pronouns",
         value=(
-            "**Pronouns** are the words people use when referring to you, like he/him, she/her, they/them, or no pronouns.\n"
-            "Use the option that feels right for this server."
+            "**Pronouns** are the words people use when referring to you. You can pick more than one set, on both pages.\n"
+            "**he/him, she/her, they/them, it/its** — the single sets. Only use it/its for someone who picked it themselves.\n"
+            "**he/they, she/they, they/he, they/she** — two sets are fine; the first one listed is usually the favourite.\n"
+            "**he/she, she/he** — both binary sets are fine, in either preference order.\n"
+            "**any pronouns** — any set works. **no pronouns** — use the person's name instead. **ask me** — ask first.\n"
+            "**custom** — your set is not listed; use **Suggest one** and staff can add it. You can also put the exact set in Discord's own profile Pronouns field."
         ),
         inline=False,
     )
     embed.add_field(
+        name="✨ Neopronouns (Pronouns page 2)",
+        value=(
+            "Newer coined gender-neutral sets, ordered most-used first. They work like he/she/they in a sentence.\n"
+            "**xe/xem** (zee/zem) — the most widely used neopronoun set.\n"
+            "**fae/faer** (fay/fair) — fae/faerie-themed set, in use for over a decade.\n"
+            "**ze/zir** and **ze/hir** (zee/zeer, zee/heer) — one old family, two different second words; they are separate roles because the words are not interchangeable.\n"
+            "**ey/em** and **e/em** — two similar historic sets made by trimming they/them; both listed so you can point at your exact one.\n"
+            "**ae/aer** (ay/air) — an established neutral set that members kept writing in when surveys dropped it.\n"
+            "**ve/ver** and **per/pers** — older, quieter sets; per is short for \u201cperson\u201d.\n"
+            "**star/star** — a \u201cnounself\u201d set built from a noun; it is the one nounself set popular enough to list. Others go through Suggest one.\n"
+            "**thon/thon** — coined in 1858 as a blend of \u201cthat one\u201d, later revived."
+        ),
+        inline=False,
+    )
+    embed.set_footer(text="Dank Shield profile help")
+    return embed
+
+
+def _profile_terms_identity_embed() -> discord.Embed:
+    embed = discord.Embed(
+        title="📘 Profile Terms — Identity",
+        color=discord.Color.blurple(),
+        timestamp=discord.utils.utcnow(),
+    )
+    embed.add_field(
         name="🌈 Identity",
         value=(
-            "**Man** — someone who identifies as a man.\n"
-            "**Woman** — someone who identifies as a woman.\n"
-            "**Non-binary** — someone whose gender identity is not only man or woman.\n"
-            "**Genderfluid** — someone whose gender identity may change over time.\n"
-            "**Agender** — someone who does not identify with a gender, or has little/no gender connection.\n"
-            "**Trans** — someone whose gender identity differs from what they were assigned at birth.\n"
-            "**Questioning** — someone still exploring which label fits best.\n"
+            "**Man** — someone who identifies as a man. **Woman** — someone who identifies as a woman.\n"
+            "**Cisgender** — your gender matches the sex you were assigned at birth. Combine it with man or woman.\n"
+            "**Trans man** — a man who was assigned female at birth. **Trans woman** — a woman who was assigned male at birth.\n"
+            "**Transmasculine** — umbrella for people assigned female at birth whose gender leans masculine, including many non-binary people.\n"
+            "**Transfeminine** — the mirror image: assigned male at birth, gender leans feminine.\n"
+            "**Trans** — your gender differs from what you were assigned at birth.\n"
+            "**Non-binary** — your gender is not only man or woman.\n"
             "**Prefer not to say** — choose this if you do not want to share."
         ),
         inline=False,
+    )
+    embed.add_field(
+        name="🌈 Identity — more labels",
+        value=(
+            "**Demiboy / demigirl / demigender** — partly, not wholly, a boy, a girl, or a given gender; demigender is the umbrella word.\n"
+            "**Bigender** — two genders, at once or alternating. **Pangender** — many genders, or all of them.\n"
+            "**Genderqueer** — a gender that deliberately does not fit the man/woman system, with a proud \u201cqueer on purpose\u201d flavour.\n"
+            "**Gender non-conforming** — you do not follow the expectations attached to a gender, whatever your other labels say.\n"
+            "**Genderfluid** — your gender changes over time. **Genderflux** — your gender changes in strength, like a dimmer switch.\n"
+            "**Agender** — you do not identify with a gender, or have little/no gender connection.\n"
+            "**Queer (gender)** — you have figured it out and deliberately choose a broad label. That is the opposite of **questioning**, which means you are still working it out."
+        ),
+        inline=False,
+    )
+    embed.add_field(
+        name="🌈 Identity — More identities (page 2)",
+        value=(
+            "**Neutrois** — a neutral gender: a gender that is present but neutral, rather than no gender at all.\n"
+            "**Maverique** — a gender that is completely its own thing: not male, female, a mix, neutral, or an absence. Named after \u201cmaverick\u201d.\n"
+            "**Xenogender** — an umbrella for genders best described with concepts outside normal gender language, like nature, space, or aesthetics.\n"
+            "**Enby** — \u201cNB\u201d (non-binary) said out loud as a word; an extra label alongside non-binary, not a replacement.\n"
+            "**Custom / ask staff** — your label is not listed; use **Suggest one**."
+        ),
+        inline=False,
+    )
+    embed.add_field(
+        name="🚫 Deliberately not listed: intersex & Two-Spirit",
+        value=(
+            "**Intersex** describes a body (sex characteristics), not a gender — intersex people can be any gender, so it is not a gender role here.\n"
+            "**Two-Spirit** is a term created by and for Indigenous North American people for specific traditional roles in their own cultures; a general pick-list would invite misuse.\n"
+            "If either describes you, use **Suggest one** and staff can create it for you personally."
+        ),
+        inline=False,
+    )
+    embed.set_footer(text="Dank Shield profile help")
+    return embed
+
+
+def _profile_terms_groups_embed() -> discord.Embed:
+    embed = discord.Embed(
+        title="📘 Profile Terms — Games, Schedule, Vibe & Colors",
+        color=discord.Color.blurple(),
+        timestamp=discord.utils.utcnow(),
+    )
+    embed.add_field(
+        name="🕹️ Games",
+        value=(
+            "Platforms (Xbox, PlayStation, PC, Switch), genres (FPS, MMO, Open World/Survival, Racing, Simulation), "
+            "and specific games. The game title roles (Minecraft, Fortnite, GTA Online, and the rest) can be pinged, "
+            "so only pick titles you actually want pings for."
+        ),
+        inline=False,
+    )
+    embed.add_field(
+        name="🕒 Schedule & Region",
+        value=(
+            "Your region (NA-East, NA-West, EU) and when you are usually around (Wake & Bake, Daytime, Night Owl, "
+            "After Midnight, Weekend Warrior), so people can find sesh and game partners who are awake when you are."
+        ),
+        inline=False,
+    )
+    embed.add_field(
+        name="🌿 Vibe",
+        value=(
+            "**Indica, Sativa, Hybrid** — your strain preference; pick one. "
+            "The rest (Grower, Sipper, Movie Night, Music/DJ, Anime, Munchies/Chef, Art, Cars, Pets) are pick-as-many activity vibes."
+        ),
+        inline=False,
+    )
+    embed.add_field(
+        name="🎨 Colors",
+        value=(
+            "One name color at a time. Picking a new color replaces the old one, and picking none removes it. "
+            "Colors are just for looks and never control access."
+        ),
+        inline=False,
+    )
+    embed.set_footer(text="Dank Shield profile help")
+    return embed
+
+
+def _profile_terms_basics_embed() -> discord.Embed:
+    embed = discord.Embed(
+        title="📘 Profile Terms — Interests & Pings",
+        color=discord.Color.blurple(),
+        timestamp=discord.utils.utcnow(),
     )
     embed.add_field(
         name="🎮 Interests",
@@ -1188,6 +1597,21 @@ def _profile_terms_embed() -> discord.Embed:
     )
     embed.set_footer(text="Dank Shield profile help")
     return embed
+
+
+def _profile_terms_embeds() -> list[discord.Embed]:
+    """The full What-do-these-mean help, partitioned into focused embeds.
+
+    Each builder stays small enough for mobile (the mobile-panel
+    regression guard caps fields per embed builder); Discord renders
+    the list as one stacked help message.
+    """
+    return [
+        _profile_terms_embed(),
+        _profile_terms_identity_embed(),
+        _profile_terms_groups_embed(),
+        _profile_terms_basics_embed(),
+    ]
 
 
 def _profile_role_lines(member: discord.Member, names: tuple[str, ...]) -> str:
@@ -1223,6 +1647,25 @@ def _profile_full_roles_embed(member: discord.Member) -> discord.Embed:
     return embed
 
 
+def _profile_full_roles_groups_embed(member: discord.Member) -> discord.Embed:
+    embed = discord.Embed(
+        title=f"📋 {member.display_name}'s Games, Schedule, Vibe & Color",
+        color=discord.Color.blurple(),
+        timestamp=discord.utils.utcnow(),
+    )
+    embed.add_field(name="🕹️ Game roles", value=_profile_role_lines(member, DEFAULT_GAME_ROLE_NAMES), inline=False)
+    embed.add_field(name="🕒 Schedule & Region roles", value=_profile_role_lines(member, DEFAULT_SCHEDULE_REGION_ROLE_NAMES), inline=False)
+    embed.add_field(name="🌿 Vibe roles", value=_profile_role_lines(member, DEFAULT_VIBE_ROLE_NAMES), inline=False)
+    embed.add_field(name="🎨 Color role", value=_profile_role_lines(member, DEFAULT_COLOR_ROLE_NAMES), inline=False)
+    embed.set_footer(text="Dank Shield profile tags")
+    return embed
+
+
+def _profile_full_roles_embeds(member: discord.Member) -> list[discord.Embed]:
+    """Full profile tags, partitioned into focused embeds for mobile."""
+    return [_profile_full_roles_embed(member), _profile_full_roles_groups_embed(member)]
+
+
 class ProfileCardActionView(discord.ui.View):
     def __init__(self, *, member_id: int) -> None:
         super().__init__(timeout=300)
@@ -1240,7 +1683,7 @@ class ProfileCardActionView(discord.ui.View):
             return await _reply(interaction, "That member is no longer available in this server.", ok=False)
 
         await interaction.response.send_message(
-            embed=_profile_full_roles_embed(member),
+            embeds=_profile_full_roles_embeds(member),
             ephemeral=True,
             allowed_mentions=discord.AllowedMentions.none(),
         )
@@ -1553,6 +1996,10 @@ class ProfilePanelView(discord.ui.View):
         self.add_item(discord.ui.Button(label="Missing Identity?", emoji="✍️", style=discord.ButtonStyle.secondary, custom_id=f"{PROFILE_PREFIX}missing", row=2))
         self.add_item(discord.ui.Button(label="Member Setup / Review", emoji="🪪", style=discord.ButtonStyle.primary, custom_id=f"{PROFILE_PREFIX}member_setup", row=3))
         self.add_item(discord.ui.Button(label="Clear Profile Tags", emoji="🧹", style=discord.ButtonStyle.danger, custom_id=f"{PROFILE_PREFIX}clear", row=3))
+        self.add_item(discord.ui.Button(label="Edit Games", emoji="🕹️", style=discord.ButtonStyle.secondary, custom_id=f"{PROFILE_PREFIX}open:games", row=4))
+        self.add_item(discord.ui.Button(label="Schedule & Region", emoji="🕒", style=discord.ButtonStyle.secondary, custom_id=f"{PROFILE_PREFIX}open:schedule_region", row=4))
+        self.add_item(discord.ui.Button(label="Edit Vibe", emoji="🌿", style=discord.ButtonStyle.secondary, custom_id=f"{PROFILE_PREFIX}open:vibe", row=4))
+        self.add_item(discord.ui.Button(label="Name Color", emoji="🎨", style=discord.ButtonStyle.secondary, custom_id=f"{PROFILE_PREFIX}open:colors", row=4))
 
 
 def _profile_edit_embed(member: discord.Member) -> discord.Embed:
@@ -1580,7 +2027,8 @@ def _profile_edit_embed(member: discord.Member) -> discord.Embed:
     embed.add_field(
         name="How editing works",
         value=(
-            "Use **Edit Pronouns**, **Edit Identity**, or **Edit Interests** for profile labels. "
+            "Use **Edit Pronouns**, **Edit Identity**, or **Edit Interests** for profile labels, "
+            "**Edit Games**, **Schedule & Region**, **Edit Vibe**, and **Name Color** for the rest. "
             "Use **Community & Pings** for Stoner/sesh choices, and **Clear Profile Tags** only for optional profile labels."
         ),
         inline=False,
@@ -1602,6 +2050,10 @@ class ProfileEditView(discord.ui.View):
         self.add_item(discord.ui.Button(label="Missing Identity?", emoji="✍️", style=discord.ButtonStyle.secondary, custom_id=f"{PROFILE_PREFIX}missing", row=2))
         self.add_item(discord.ui.Button(label="Suggest Missing Interest", emoji="➕", style=discord.ButtonStyle.secondary, custom_id=f"{PROFILE_PREFIX}missing_interest", row=2))
         self.add_item(discord.ui.Button(label="Community & Pings", emoji="🌿", style=discord.ButtonStyle.secondary, custom_id=f"{PROFILE_PREFIX}community_pings", row=2))
+        self.add_item(discord.ui.Button(label="Edit Games", emoji="🕹️", style=discord.ButtonStyle.primary, custom_id=f"{PROFILE_PREFIX}open:games", row=3))
+        self.add_item(discord.ui.Button(label="Schedule & Region", emoji="🕒", style=discord.ButtonStyle.primary, custom_id=f"{PROFILE_PREFIX}open:schedule_region", row=3))
+        self.add_item(discord.ui.Button(label="Edit Vibe", emoji="🌿", style=discord.ButtonStyle.primary, custom_id=f"{PROFILE_PREFIX}open:vibe", row=3))
+        self.add_item(discord.ui.Button(label="Name Color", emoji="🎨", style=discord.ButtonStyle.primary, custom_id=f"{PROFILE_PREFIX}open:colors", row=3))
 
 
 # ---------------------------------------------------------------------------
@@ -1873,12 +2325,13 @@ class ProfileCategorySelectView(DankMultiPickerView):
             make_choice(_short_role_label(role.name), str(role.id), default=role in member.roles)
             for role in roles
         ]
-        pages = chunk_choices(all_choices) or [[]]
+        pages = chunk_choices(all_choices, size=_category_page_size(category_key)) or [[]]
         page = max(0, min(int(page), len(pages) - 1))
         self.page = page
         self.pages = len(pages)
         self._all_choices = all_choices
         legacy_id = f"{PROFILE_PREFIX}select:{category_key}"
+        single_pick = PROFILE_CATEGORY_MODES.get(str(category_key).lower()) == "single"
 
         async def on_pick(interaction: discord.Interaction, values: list[str]) -> None:
             # Applied by _handle_profile_interaction's ``select:``
@@ -1890,13 +2343,13 @@ class ProfileCategorySelectView(DankMultiPickerView):
             choices=pages[page],
             on_pick=on_pick,
             custom_id=legacy_id if page == 0 or len(pages) == 1 else f"{legacy_id}:p{page}",
-            placeholder="Pick your choices…",
+            placeholder=f"{_category_page_label(category_key, page)} — pick your choices…",
             title="Profile Roles",
             timeout=300,
             allow_anyone=True,
             include_cancel=False,
             min_values=0,
-            max_values=max(1, len(pages[page])),
+            max_values=1 if single_pick else max(1, len(pages[page])),
         )
         if len(pages) > 1:
             self.add_item(_ProfileCategoryPageButton(category_key=self.category_key, delta=-1, disabled=page <= 0))
@@ -2201,6 +2654,7 @@ async def _create_profile_roles(interaction: discord.Interaction, guild: discord
             guild,
             name,
             reason=f"Dank Shield profile builder setup by {interaction.user} ({interaction.user.id})",
+            **_profile_role_create_attrs(name),
         )
         ok, why = _can_manage(role, guild)
         if not ok:
@@ -2239,7 +2693,7 @@ async def _post_profile_builder(
         timestamp=discord.utils.utcnow(),
     )
     embed.add_field(name="Panel target", value=channel.mention, inline=False)
-    embed.add_field(name="Default profile sections", value="🪪 Pronouns\n🌈 Identity\n🎮 Interests\n🎭 Profile Tags & Cosmetics\n🌿 Community & Pings\n✍️ Missing Identity request\n➕ Missing Interest request", inline=False)
+    embed.add_field(name="Default profile sections", value="🪪 Pronouns\n🌈 Identity\n🎮 Interests\n🕹️ Games\n🕒 Schedule & Region\n🌿 Vibe\n🎨 Colors\n🎭 Profile Tags & Cosmetics\n🌿 Community & Pings\n✍️ Missing Identity request\n➕ Missing Interest request", inline=False)
     embed.add_field(name="Status", value="✅ Ready" if ready else "⚠️ Not ready", inline=False)
     embed.add_field(name="Panel lifetime", value=public_panel_lifecycle_text("Profile Builder result panel", "Private builder actions"), inline=False)
 
@@ -2497,7 +2951,7 @@ async def _handle_profile_interaction(interaction: discord.Interaction) -> bool:
 
     if suffix == "full_roles_self":
         await interaction.response.send_message(
-            embed=_profile_full_roles_embed(member),
+            embeds=_profile_full_roles_embeds(member),
             ephemeral=True,
             allowed_mentions=discord.AllowedMentions.none(),
         )
@@ -2545,7 +2999,7 @@ async def _handle_profile_interaction(interaction: discord.Interaction) -> bool:
 
     if suffix == "learn":
         await interaction.response.send_message(
-            embed=_profile_terms_embed(),
+            embeds=_profile_terms_embeds(),
             ephemeral=True,
             allowed_mentions=discord.AllowedMentions.none(),
         )
@@ -2582,12 +3036,17 @@ async def _handle_profile_interaction(interaction: discord.Interaction) -> bool:
         raw_values = data.get("values") if isinstance(data.get("values"), list) else []
         selected = {int(value) for value in raw_values if str(value).isdigit() and int(value) > 0}
         category_roles = _category_roles(guild, category)
-        if page is not None:
-            _start = page * 25
-            category_roles = category_roles[_start:_start + 25]
+        held_ids = {int(role.id) for role in member.roles}
+        diff_add, diff_remove = _profile_pick_diff(
+            category,
+            category_roles,
+            selected,
+            held_ids,
+            page=page,
+        )
 
-        to_add = [role for role in category_roles if int(role.id) in selected and role not in member.roles and _can_manage(role, guild)[0]]
-        to_remove = [role for role in category_roles if int(role.id) not in selected and role in member.roles and _can_manage(role, guild)[0]]
+        to_add = [role for role in diff_add if _can_manage(role, guild)[0]]
+        to_remove = [role for role in diff_remove if _can_manage(role, guild)[0]]
 
         try:
             if to_add:
