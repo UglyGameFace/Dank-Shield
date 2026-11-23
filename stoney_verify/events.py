@@ -782,6 +782,66 @@ async def _verification_wait_timer_enabled_for_guild(guild_id: int) -> bool:
         return False
 
 
+# Dedicated operational join/leave lifecycle log keys (the router guard's
+# JOIN_LEAVE_KEYS family, minus the welcome/exit *card* keys, which point at
+# the public card channel and say nothing about the staff lifecycle log).
+_LIFECYCLE_JOIN_LOG_KEYS = (
+    "join_leave_log_channel_id",
+    "join_leave_channel_id",
+    "member_join_leave_log_channel_id",
+    "member_lifecycle_log_channel_id",
+    "join_log_channel_id",
+    "joinlog_channel_id",
+    "joinleave_channel_id",
+    "leave_log_channel_id",
+)
+
+
+async def _lifecycle_join_log_configured(guild_id: int) -> bool:
+    """True when the guild runs the operational join/leave lifecycle log.
+
+    When that log exists it is the single staff home for routine join
+    records, so the join handler can skip its duplicate modlog join post.
+    """
+    if get_guild_config is None:
+        return False
+    try:
+        try:
+            cfg = await get_guild_config(int(guild_id), refresh=True)
+        except TypeError:
+            cfg = await get_guild_config(int(guild_id))
+        for key in _LIFECYCLE_JOIN_LOG_KEYS:
+            raw = _timer_cfg_value(cfg, key, None)
+            if raw is None:
+                continue
+            try:
+                text = str(raw).strip().strip("<#@!&>")
+                if text and int(text) > 0:
+                    return True
+            except Exception:
+                continue
+    except Exception:
+        return False
+    return False
+
+
+def _should_post_join_to_modlog(
+    *,
+    review_alert: bool,
+    lifecycle_log_configured: bool,
+) -> bool:
+    """Decide whether a join also earns a modlog post.
+
+    A routine join belongs only in the lifecycle join/leave log when the
+    guild runs one — posting it to the mod log as well is a duplicate
+    staff record. Security-review joins (alt/spam/profile alerts) still
+    post to the mod log: the lifecycle record carries no risk assessment
+    and no staff review controls, so the alert is a separate event, not
+    a duplicate. Guilds without a lifecycle log keep the old behavior.
+    """
+    return bool(review_alert) or not lifecycle_log_configured
+
+
 def _timer_cancel_result(cancelled: bool) -> str:
     return "cancelled" if cancelled else "no_active_timer"
 
@@ -1474,13 +1534,24 @@ async def on_member_join(member: discord.Member):
                     f"{type(exc).__name__}: {exc}"
                 )
 
-            await _post_modlog(
-                guild,
-                embed,
-                view=review_view,
-                event_key=f"member_join:{member.id}",
-                dedupe_window_seconds=20,
-            )
+            if _should_post_join_to_modlog(
+                review_alert=review_alert,
+                lifecycle_log_configured=await _lifecycle_join_log_configured(gid),
+            ):
+                await _post_modlog(
+                    guild,
+                    embed,
+                    view=review_view,
+                    event_key=f"member_join:{member.id}",
+                    dedupe_window_seconds=20,
+                )
+            else:
+                print(
+                    f"ℹ️ Skipped duplicate modlog join post for "
+                    f"member={member.id} guild={gid}: the lifecycle "
+                    "join/leave log is the single staff home for routine "
+                    "join records"
+                )
 
             try:
                 await _new_sync_member_safe(
