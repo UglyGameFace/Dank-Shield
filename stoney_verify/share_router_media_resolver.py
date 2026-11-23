@@ -55,7 +55,6 @@ _INSTAGRAM_MEDIA_RE = re.compile(r"/(?:reel|reels|p|tv)/([^/?#]+)", re.IGNORECAS
 _THREADS_POST_PATH_RE = re.compile(r"^/@[A-Za-z0-9._]+/post/([A-Za-z0-9_-]+)(?:/media)?/?$", re.IGNORECASE)
 _THREADS_SHORT_PATH_RE = re.compile(r"^/(?:t|share)/[A-Za-z0-9_-]+/?$", re.IGNORECASE)
 _REDDIT_POST_RE = re.compile(r"/comments/([^/?#]+)", re.IGNORECASE)
-_DAILYMOTION_VIDEO_RE = re.compile(r"/video/([A-Za-z0-9]+)", re.IGNORECASE)
 _MEDAL_CLIP_RE = re.compile(r"/clips/([A-Za-z0-9_-]+)", re.IGNORECASE)
 _KICK_CLIP_RE = re.compile(r"clip_([A-Za-z0-9]+)", re.IGNORECASE)
 _VK_VIDEO_RE = re.compile(r"video(-?\d+_\d+)", re.IGNORECASE)
@@ -155,7 +154,6 @@ PROVIDERS: tuple[MediaProvider, ...] = (
     MediaProvider("pinterest", "Pinterest", ("pinterest.com", "pin.it")),
     MediaProvider("medal", "Medal.tv", ("medal.tv",)),
     MediaProvider("kick", "Kick", ("kick.com",)),
-    MediaProvider("dailymotion", "Dailymotion", ("dailymotion.com", "dai.ly")),
     MediaProvider("ninegag", "9GAG", ("9gag.com",)),
     MediaProvider("coub", "Coub", ("coub.com",)),
     MediaProvider("vk", "VK Video", ("vk.com", "vkvideo.ru")),
@@ -395,13 +393,6 @@ def canonicalize_media_url(value: str) -> str:
         if video_id:
             return f"https://www.youtube.com/watch?v={video_id}"
 
-    if provider == "dailymotion":
-        # dai.ly/<id> and /video/<id>_<slug> name the same video.
-        match = _DAILYMOTION_VIDEO_RE.search(path)
-        video_id = match.group(1) if match else (path.strip("/") if host == "dai.ly" else "")
-        if video_id:
-            return f"https://www.dailymotion.com/video/{video_id}"
-
     if provider == "googledrive":
         file_id = _google_drive_file_id(parsed)
         if file_id:
@@ -452,11 +443,6 @@ def media_url_identity(value: str) -> str:
         match = _REDDIT_POST_RE.search(str(parsed.path or ""))
         if match:
             return f"reddit:{match.group(1)}"
-
-    if provider == "dailymotion":
-        match = _DAILYMOTION_VIDEO_RE.search(str(parsed.path or ""))
-        if match:
-            return f"dailymotion:{match.group(1)}"
 
     if provider == "medal":
         match = _MEDAL_CLIP_RE.search(str(parsed.path or ""))

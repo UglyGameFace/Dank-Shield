@@ -70,10 +70,10 @@ def _center_embed() -> discord.Embed:
     embed = discord.Embed(
         title="🛡️ Moderation",
         description=(
-            "Choose a member below: timeout, kick, ban, message, verify or roles.\n\n"
+            "Choose a member: timeout, kick, ban, prison, message, verify or roles.\n\n"
             "Picker misses someone? **Find Member by ID** checks Discord live. "
             "Already left? **Ban / Unban by ID** or intelligence.\n\n"
-            "**Cleanup Tools** = channels/messages only. Member cleanup: "
+            "**Cleanup Tools** = channels/messages. Member cleanup: "
             "**Member Command Center**."
         ),
         color=discord.Color.blurple(),
@@ -241,6 +241,14 @@ class ModerationCenterView(_OwnedView):
     async def ban_unban(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         _ = button
         await interaction.response.send_modal(BanUnbanByIdModal(self.owner_id))
+
+    @discord.ui.button(label="Prison", emoji="🔒", style=discord.ButtonStyle.danger, row=2)
+    async def prison(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
+        _ = button
+        if not await _require_staff(interaction):
+            return
+        from .public_prison_center import open_prison_center
+        await open_prison_center(interaction)
 
     @discord.ui.button(label="Gateway Intents", emoji="📡", style=discord.ButtonStyle.secondary, row=1)
     async def intents(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:

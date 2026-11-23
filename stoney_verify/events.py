@@ -38,6 +38,7 @@ from .modlog import (
     maybe_log_recent_ban,
     maybe_log_recent_kick,
     maybe_log_voice_state_update,
+    record_recent_unban,
 )
 
 from .vc_verify import _can_manage_channel, _get_vc_channel, vc_sweeper_loop
@@ -1883,6 +1884,17 @@ async def on_member_ban(guild: discord.Guild, user: discord.User):
             traceback.print_exc()
         except Exception:
             pass
+
+
+@bot.event
+async def on_member_unban(guild: discord.Guild, user: discord.User):
+    # Recording only: unbans accrue into staff_action_logs so the
+    # moderation history stays complete. No modlog post is added —
+    # display behaviour is unchanged. Fail-soft by construction.
+    try:
+        await record_recent_unban(guild, user)
+    except Exception as e:
+        print("⚠️ on_member_unban error:", repr(e))
 
 
 @bot.event
