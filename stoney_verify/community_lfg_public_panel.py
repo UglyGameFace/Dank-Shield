@@ -381,6 +381,30 @@ class PublicLFGBoardView(discord.ui.View):
             await _edit_private_original(interaction,
                 content=_error_text(exc), view=CommunityHubView(owner))
 
+    @discord.ui.button(label="LFG Now", emoji="🟢", style=discord.ButtonStyle.success,
+                       custom_id="dank:lfg:board:lfg-now:v1", row=0)
+    async def lfg_now(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
+        _ = button
+        from . import community_lfg_now as lfg_now
+        await interaction.response.defer(thinking=True, ephemeral=True)
+        member = interaction.user
+        try:
+            lease = await lfg_now.member_lease(int(interaction.guild.id), int(member.id))
+            if lease:
+                await lfg_now.revoke_lfg_now(interaction.guild, member)
+                await interaction.followup.send(
+                    "🟢 **LFG Now off.** The role was removed and its expiry cancelled.",
+                    ephemeral=True, allowed_mentions=discord.AllowedMentions.none())
+                return
+            expires = await lfg_now.grant_lfg_now(interaction.guild, member)
+            await interaction.followup.send(
+                f"🟢 **LFG Now on!** You have the role until {discord.utils.format_dt(expires, 't')} "
+                f"({discord.utils.format_dt(expires, 'R')}). Tap **LFG Now** again to turn it off early.",
+                ephemeral=True, allowed_mentions=discord.AllowedMentions.none())
+        except lfg_now.LFGNowError as exc:
+            await interaction.followup.send(
+                str(exc), ephemeral=True, allowed_mentions=discord.AllowedMentions.none())
+
     @discord.ui.button(label="More Outside Groups", emoji="🌍", style=discord.ButtonStyle.secondary,
                        custom_id="dank:lfg:board:outside:v1", row=1)
     async def outside(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
