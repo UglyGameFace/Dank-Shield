@@ -26,19 +26,28 @@ CONFIG_KEY = "community_lfg_forum_v1"
 # The pingable game-title roles from the personalization program: the
 # original 12 plus GTA VI and MW4 (added 2026-11-23 at Felix's request —
 # upcoming titles, so zero holders at creation is expected; they are NOT
-# cleanup candidates). Keys are normalized with the discovery module's
+# cleanup candidates), with the COD entries refreshed the same day to the
+# current lineup (Warzone, DMZ, Black Ops 7, MW4). Keys are normalized with the discovery module's
 # game_search_key so member spellings ("Call of Duty", "GTA V") resolve.
 GAME_TITLES = (
-    "Minecraft", "COD/Warzone", "MW4", "Fortnite", "GTA Online",
-    "GTA VI", "Apex", "Valorant", "Overwatch 2", "Rocket League",
-    "Roblox", "Helldivers 2", "Marvel Rivals", "Madden/2K",
+    "Minecraft", "Warzone", "DMZ", "Black Ops 7", "MW4", "Fortnite",
+    "GTA Online", "GTA VI", "Apex", "Valorant", "Overwatch 2",
+    "Rocket League", "Roblox", "Helldivers 2", "Marvel Rivals",
+    "Madden/2K",
 )
 
 _GAME_ALIASES = {
-    "call of duty": "COD/Warzone",
-    "call of duty warzone": "COD/Warzone",
-    "warzone": "COD/Warzone",
-    "cod": "COD/Warzone",
+    # COD entries reflect the current lineup (Felix, 2026-11-23): the
+    # current Warzone, DMZ, the current mainline (Black Ops 7) and the
+    # upcoming MW4. The legacy "COD/Warzone" spelling resolves to Warzone;
+    # its role was renamed in place to "Game: Warzone" (same role ID).
+    "call of duty": "Warzone",
+    "call of duty warzone": "Warzone",
+    "cod warzone": "Warzone",
+    "cod": "Warzone",
+    "black ops": "Black Ops 7",
+    "bo7": "Black Ops 7",
+    "call of duty black ops 7": "Black Ops 7",
     "modern warfare 4": "MW4",
     "call of duty modern warfare 4": "MW4",
     "cod mw4": "MW4",

@@ -834,11 +834,11 @@ class StartSessionModal(discord.ui.Modal, title="Start a Gaming Session"):
         warnings = [str(item) for item in (result.get("warnings") or []) if item]
         text = f"✅ {_safe_str(session.get('game_name'), 'Gaming')} session created."
         # The session is the system of record (board embed, Find Players and
-        # My Groups all read it). Surface it in the LFG forum too — that is
+        # My Groups all read it). Surface it in the looking-for-group forum too — that is
         # where members browse — when the guild has one configured.
         forum_thread_id = await _surface_session_in_lfg_forum(interaction, session)
         if forum_thread_id:
-            text += f"\n📣 Also posted in the LFG forum: https://discord.com/channels/{int(guild.id)}/{forum_thread_id}"
+            text += f"\n📣 Also posted in the looking-for-group forum: https://discord.com/channels/{int(guild.id)}/{forum_thread_id}"
         if warnings:
             text += "\n⚠️ " + "\n⚠️ ".join(warnings[:4])
         await _followup(interaction, text)
@@ -852,7 +852,7 @@ class StartSessionModal(discord.ui.Modal, title="Start a Gaming Session"):
 async def _surface_session_in_lfg_forum(
     interaction: discord.Interaction, session: dict[str, Any],
 ) -> int | None:
-    """Post a created session to the guild's LFG forum, if one is configured.
+    """Post a created session to the guild's looking-for-group forum, if one is configured.
 
     Returns the forum thread ID, or None when no forum is configured or the
     post could not be made. Never raises: the session already exists and is

@@ -22,12 +22,16 @@ def _session(**overrides):
 
 def test_game_title_aliases_resolve_to_the_title_roles():
     assert forum_mod.game_title_for("Minecraft") == "Minecraft"
-    assert forum_mod.game_title_for("Call of Duty") == "COD/Warzone"
+    assert forum_mod.game_title_for("Call of Duty") == "Warzone"
+    assert forum_mod.game_title_for("COD/Warzone") == "Warzone"
+    assert forum_mod.game_title_for("DMZ") == "DMZ"
+    assert forum_mod.game_title_for("Black Ops") == "Black Ops 7"
+    assert forum_mod.game_title_for("BO7") == "Black Ops 7"
     assert forum_mod.game_title_for("GTA 6") == "GTA VI"
     assert forum_mod.game_title_for("Grand Theft Auto VI") == "GTA VI"
     assert forum_mod.game_title_for("Modern Warfare 4") == "MW4"
     assert forum_mod.game_title_for("MW4") == "MW4"
-    assert forum_mod.game_title_for("warzone") == "COD/Warzone"
+    assert forum_mod.game_title_for("warzone") == "Warzone"
     assert forum_mod.game_title_for("GTA V") == "GTA Online"
     assert forum_mod.game_title_for("Apex Legends") == "Apex"
     assert forum_mod.game_title_for("Overwatch") == "Overwatch 2"

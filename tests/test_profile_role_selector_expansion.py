@@ -147,8 +147,8 @@ def test_games_schedule_vibe_colors_match_the_spec() -> None:
     assert [profiles._short_role_label(n) for n in profiles.DEFAULT_GAME_ROLE_NAMES] == [
         "Xbox", "PlayStation", "PC", "Switch",
         "FPS", "MMO", "Open World/Survival", "Racing", "Simulation",
-        "Minecraft", "COD/Warzone", "MW4", "Fortnite", "GTA Online",
-        "GTA VI", "Apex",
+        "Minecraft", "Warzone", "DMZ", "Black Ops 7", "MW4", "Fortnite",
+        "GTA Online", "GTA VI", "Apex",
         "Valorant", "Overwatch 2", "Rocket League", "Roblox",
         "Helldivers 2", "Marvel Rivals", "Madden/2K",
     ]
@@ -164,7 +164,8 @@ def test_games_schedule_vibe_colors_match_the_spec() -> None:
     # Every color role carries a hex for the builder to create it with.
     assert set(profiles.PROFILE_COLOR_ROLE_HEX) == set(profiles.DEFAULT_COLOR_ROLE_NAMES)
     assert profiles.PROFILE_CATEGORY_MODES["colors"] == "single"
-    # The game titles (12 originals + GTA VI + MW4) are the pingable ones.
+    # The game titles (12 originals + GTA VI + MW4 + DMZ + Black Ops 7,
+    # with COD/Warzone renamed in place to Warzone) are the pingable ones.
     assert profiles.PROFILE_PINGABLE_ROLE_NAMES == frozenset(profiles.GAME_TITLE_ROLE_NAMES)
 
 
@@ -511,7 +512,7 @@ def test_handler_paged_pronoun_press_accumulates_across_pages(monkeypatch) -> No
     assert calls["remove"] == []
 
 
-def test_games_picker_shows_all_23_roles_on_one_page() -> None:
+def test_games_picker_shows_all_25_roles_on_one_page() -> None:
     roles = roles_for(profiles.DEFAULT_GAME_ROLE_NAMES)
     member = SimpleNamespace(id=42, roles=[])
     original = profiles._category_roles
@@ -521,5 +522,5 @@ def test_games_picker_shows_all_23_roles_on_one_page() -> None:
     finally:
         profiles._category_roles = original  # type: ignore[assignment]
     assert view.pages == 1
-    assert len(view.choices) == 23
-    assert view.children[0].max_values == 23
+    assert len(view.choices) == 25
+    assert view.children[0].max_values == 25
