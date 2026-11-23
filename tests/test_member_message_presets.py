@@ -70,6 +70,37 @@ def test_generic_render_has_no_server_specific_wording():
     assert "Some Other Server" in text and "420" not in text
 
 
+def test_generic_nsfw_preset_covers_sexual_talk():
+    preset = next(p for p in GENERIC_PRESETS if p.key == "nsfw_channel")
+    assert "sexual" in preset.label.lower()
+    body = (preset.rule_text + " " + preset.guidance).lower()
+    for phrase in ("masturbat", "sexual talk", "sexual acts", "fetish", "soliciting nudes", "hookups", "voice", "nsfw"):
+        assert phrase in body, phrase
+    text = render_preset(preset, server_name="Any Server", member_name="Jo")
+    assert "masturbat" in text.lower() and "voice" in text.lower()
+
+
+def test_rule7_shaped_preset_includes_sexual_talk_bullet():
+    bullet = (
+        "No explicit sexual talk anywhere outside an NSFW channel. That includes talking about "
+        "masturbating or your own sexual activity, describing sexual acts in detail, fetish/kink talk, "
+        "sexual stories, soliciting nudes or hookups, and sexual comments/jokes aimed at other members. "
+        "No NSFW photos, GIFs, links, or audio either, and no sex talk in voice chat."
+    )
+    rules = (
+        "Server Rules\n"
+        "7. Keep Content in the Right Channels\n"
+        "- Post in the channel that matches your topic\n"
+        f"- {bullet}"
+    )
+    presets = build_presets(rules, server_name="Lobby")
+    match = next(p for p in presets if "sexual talk" in p.rule_text)
+    # The full bullet survives (no mid-bullet truncation) and reaches the DM.
+    assert bullet in match.rule_text
+    text = render_preset(match, server_name="Lobby", member_name="Sam")
+    assert "masturbating" in text and "no sex talk in voice chat" in text
+
+
 def test_actions_use_house_picker_and_no_new_raw_select():
     src = ACTIONS.read_text(encoding="utf-8")
     ast.parse(src)
