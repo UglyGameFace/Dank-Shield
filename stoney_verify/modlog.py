@@ -2058,10 +2058,15 @@ async def _member_exit_classification_text(
     )
 
 
-def _member_roles_at_exit_field(
+def _member_roles_field(
     member: discord.Member,
+    field_name: str,
 ) -> Tuple[str, str, bool]:
-    """Build the Roles At Exit field (up to 15 roles, highest first)."""
+    """Build a member roles field (up to 15 roles, highest first).
+
+    Shared by the leave record (Roles At Exit) and the join record
+    (Roles At Join) so both render a member's roles identically.
+    """
     roles = [
         role
         for role in list(getattr(member, "roles", []) or [])
@@ -2084,7 +2089,7 @@ def _member_roles_at_exit_field(
             f"(`{_safe_int(getattr(role, 'id', 0), 0)}`)"
         )
     return (
-        "Roles At Exit",
+        field_name,
         (
             _chunk_lines(role_lines, 1000)
             if role_lines
@@ -2092,6 +2097,13 @@ def _member_roles_at_exit_field(
         ),
         False,
     )
+
+
+def _member_roles_at_exit_field(
+    member: discord.Member,
+) -> Tuple[str, str, bool]:
+    """Build the Roles At Exit field (up to 15 roles, highest first)."""
+    return _member_roles_field(member, "Roles At Exit")
 
 
 async def build_member_leave_detail_fields(
@@ -2116,6 +2128,46 @@ async def build_member_leave_detail_fields(
     ]
     try:
         fields.append(_member_roles_at_exit_field(member))
+    except Exception:
+        pass
+    try:
+        for name, value, inline in await _build_member_context_fields(guild, member):
+            fields.append((name, _truncate(value, 1024), inline))
+    except Exception:
+        pass
+    return fields
+
+
+async def build_member_join_detail_fields(
+    guild: discord.Guild,
+    member: discord.Member,
+) -> List[Tuple[str, str, bool]]:
+    """Build the detail fields that make a join record complete.
+
+    Returns, in order: Roles At Join, and the stored member context
+    fields (risk assessment, entry method/source, prior warnings,
+    identity links when present) from the same
+    ``_build_member_context_fields`` the leave record uses — one shared
+    implementation, so the join post carries at least as much actionable
+    information as the leave post. The risk picture matters most when a
+    member arrives, not when they leave.
+
+    Join-time honesty: the context fields render whatever evidence
+    exists when the join post is built. The live risk profile is
+    computed from the member at event time, so Assessment always
+    renders. Entry method / source / invite lines render only once join
+    attribution has been recorded: the lifecycle join post is built
+    independently of the attribution writer (a separate listener
+    persists the member_joins row), and some joins — vanity or unknown
+    sources — never resolve beyond a partial-confidence note. In those
+    cases the join post shows the partial-confidence form, exactly as
+    the leave record does for the same stored data; nothing is invented
+    to fill the gap. Prior warnings and identity links likewise render
+    only when stored history exists (returning members).
+    """
+    fields: List[Tuple[str, str, bool]] = []
+    try:
+        fields.append(_member_roles_field(member, "Roles At Join"))
     except Exception:
         pass
     try:
