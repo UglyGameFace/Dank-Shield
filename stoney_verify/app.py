@@ -1111,6 +1111,14 @@ async def _start_workers_once() -> None:
         print("⚠️ LFG Now lease worker unavailable:", type(exc).__name__)
 
     try:
+        from .community_prison import start_prison_worker
+        task = start_prison_worker(bot)
+        if task is not None:
+            print("🔒 Prison reconcile worker started (record-driven segregation)")
+    except Exception as exc:
+        print("⚠️ Prison worker unavailable:", type(exc).__name__)
+
+    try:
         from .community_lfg_atlas_publisher import start_atlas_publisher
         task = start_atlas_publisher(bot)
         if task is not None:

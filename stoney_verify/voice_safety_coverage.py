@@ -38,6 +38,12 @@ def channel_in_scope(guild: Any, config: Mapping[str, Any], channel: Any) -> boo
         cid = int(channel.id)
         if cid <= 0 or guild.get_channel(cid) is None:
             return False
+        # The prison voice channel is a deliberate staff segregation room,
+        # not a social VC: voice-safety monitoring never treats it as in
+        # scope, so an imprisonment can't generate routine safety alerts.
+        prison_cfg = config.get("community_prison_v1")
+        if isinstance(prison_cfg, Mapping) and cid == int(prison_cfg.get("channel_id") or 0):
+            return False
         if coverage_mode(config) == SINGLE and cid != int(
             config.get("voice_safety_voice_channel_id") or 0
         ):
