@@ -202,6 +202,13 @@ def build_exit_card_embed(member: discord.Member, cfg: Any) -> discord.Embed:
 
 
 async def send_live_exit_card(member: discord.Member) -> ExitCardDelivery:
+    if getattr(member, "bot", False):
+        _log(
+            f"delivery skipped guild={member.guild.id} member={member.id} "
+            "reason=bot member"
+        )
+        return ExitCardDelivery(False, "bot_skipped")
+
     key = _delivery_key(member)
     lock = _delivery_lock(member)
     if lock.locked():

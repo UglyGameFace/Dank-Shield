@@ -250,3 +250,52 @@ def test_duplicate_join_delivery_is_suppressed(monkeypatch: pytest.MonkeyPatch) 
     assert second.sent is False
     assert second.code == "duplicate_suppressed"
     assert len(channel.sent) == 1
+
+
+def test_bot_member_gets_no_welcome_card(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _guild, channel, member = _world()
+    member.bot = True  # type: ignore[attr-defined]
+
+    async def fake_config(_guild_id: int, *, refresh: bool = False) -> dict[str, object]:
+        return {
+            "welcome_card_enabled": True,
+            "join_welcome_channel_id": str(channel.id),
+        }
+
+    async def fake_card(_member: object, _cfg: object) -> discord.File:
+        raise AssertionError("bot members must never reach card rendering")
+
+    monkeypatch.setattr(runtime, "get_guild_config", fake_config)
+    monkeypatch.setattr(runtime, "welcome_card_file", fake_card)
+
+    result = asyncio.run(runtime.send_live_welcome_card(member))
+
+    assert result.sent is False
+    assert result.code == "bot_skipped"
+    assert channel.sent == []
+
+
+def test_human_member_still_gets_welcome_card_after_bot_skip(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _guild, channel, member = _world()
+    member.bot = False  # type: ignore[attr-defined]
+
+    async def fake_config(_guild_id: int, *, refresh: bool = False) -> dict[str, object]:
+        return {
+            "welcome_card_enabled": True,
+            "join_welcome_channel_id": str(channel.id),
+        }
+
+    async def fake_card(_member: object, _cfg: object) -> discord.File:
+        return discord.File(BytesIO(b"card"), filename="welcome.png")
+
+    monkeypatch.setattr(runtime, "get_guild_config", fake_config)
+    monkeypatch.setattr(runtime, "welcome_card_file", fake_card)
+
+    result = asyncio.run(runtime.send_live_welcome_card(member))
+
+    assert result.sent is True
+    assert len(channel.sent) == 1

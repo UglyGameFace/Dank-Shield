@@ -202,6 +202,13 @@ def build_join_card_embed(member: discord.Member, cfg: Any) -> discord.Embed:
 async def send_live_welcome_card(member: discord.Member) -> WelcomeCardDelivery:
     """Render and send one canonical Studio-owned live join card."""
 
+    if getattr(member, "bot", False):
+        _log(
+            f"delivery skipped guild={member.guild.id} member={member.id} "
+            "reason=bot member"
+        )
+        return WelcomeCardDelivery(False, "bot_skipped")
+
     key = _delivery_key(member)
     lock = _delivery_lock(member)
     if lock.locked():

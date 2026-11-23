@@ -275,3 +275,28 @@ def test_duplicate_exit_delivery_is_suppressed(monkeypatch: pytest.MonkeyPatch) 
     assert second.sent is False
     assert second.code == "duplicate_suppressed"
     assert len(channel.sent) == 1
+
+
+def test_bot_member_gets_no_exit_card(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _guild, channel, member = _world()
+    member.bot = True  # type: ignore[attr-defined]
+
+    async def config(_guild_id: int, *, refresh: bool = False) -> dict[str, object]:
+        return {
+            "exit_card_enabled": True,
+            "exit_card_channel_id": str(channel.id),
+        }
+
+    async def card(_member: object, _cfg: object) -> discord.File:
+        raise AssertionError("bot members must never reach card rendering")
+
+    monkeypatch.setattr(runtime, "get_guild_config", config)
+    monkeypatch.setattr(runtime, "exit_card_file", card)
+
+    result = asyncio.run(runtime.send_live_exit_card(member))
+
+    assert result.sent is False
+    assert result.code == "bot_skipped"
+    assert channel.sent == []
