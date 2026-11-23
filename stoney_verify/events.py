@@ -842,6 +842,23 @@ def _should_post_join_to_modlog(
     return bool(review_alert) or not lifecycle_log_configured
 
 
+def _should_post_leave_to_modlog(
+    *,
+    lifecycle_log_configured: bool,
+) -> bool:
+    """Decide whether a leave also earns a modlog post.
+
+    When the guild runs the lifecycle join/leave log, that log is the
+    single staff home for leave records: the lifecycle leave post now
+    carries the exit classification, roles at exit, and stored member
+    context that used to live only in the modlog leave embed, so the
+    modlog post would be a duplicate record of the same event. Kick and
+    ban removals never reach this decision — they keep their dedicated
+    modlog records. Guilds without a lifecycle log keep the old behavior.
+    """
+    return not lifecycle_log_configured
+
+
 def _timer_cancel_result(cancelled: bool) -> str:
     return "cancelled" if cancelled else "no_active_timer"
 
@@ -1723,14 +1740,25 @@ async def on_member_remove(member: discord.Member):
         # Public/operational leave routing is owned by the canonical lifecycle
         # router. This is the separate staff Modlog record. Restore the detailed
         # member context here without adding another on_member_remove owner.
-        embed = await build_member_leave_embed(guild, member)
-        await _post_modlog(
-            guild,
-            embed,
-            view=None,
-            event_key=f"member_leave:{member.id}",
-            dedupe_window_seconds=20,
-        )
+        # When the guild runs the lifecycle log, its leave post carries the
+        # same detail fields, so it is the single staff home for the leave.
+        if _should_post_leave_to_modlog(
+            lifecycle_log_configured=await _lifecycle_join_log_configured(gid),
+        ):
+            embed = await build_member_leave_embed(guild, member)
+            await _post_modlog(
+                guild,
+                embed,
+                view=None,
+                event_key=f"member_leave:{member.id}",
+                dedupe_window_seconds=20,
+            )
+        else:
+            print(
+                f"ℹ️ Skipped duplicate modlog leave post for "
+                f"member={member.id} guild={gid}: the lifecycle "
+                "join/leave log is the single staff home for leave records"
+            )
 
         try:
             await _new_mark_member_left_safe(member)

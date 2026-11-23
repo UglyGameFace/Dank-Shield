@@ -285,7 +285,8 @@ def _member_lifecycle_embed(
         embed.add_field(
             name="Server Membership",
             value=(
-                f"Joined: {_discord_time(joined_at, 'F')}\n"
+                f"Joined: {_discord_time(joined_at, 'F')} "
+                f"({_discord_time(joined_at, 'R')})\n"
                 f"Time in server: `{_membership_days(member)}` day(s)"
             ),
             inline=False,
@@ -331,6 +332,46 @@ def _member_lifecycle_embed(
     return embed
 
 
+async def _enrich_leave_embed(
+    member: discord.Member,
+    embed: discord.Embed,
+) -> None:
+    """Fold the detailed staff leave record into the lifecycle leave post.
+
+    The lifecycle log is the single staff home for leave records, so its
+    leave post also carries the exit classification, roles at exit, and
+    stored member context (risk assessment, entry method/source, prior
+    warnings) that used to live only in the separate mod log leave post.
+    Best-effort: a detail failure never blocks the operational post.
+    """
+    try:
+        from stoney_verify.modlog import build_member_leave_detail_fields
+
+        detail_fields = await build_member_leave_detail_fields(
+            member.guild,
+            member,
+        )
+    except Exception as exc:
+        _log(
+            f"member leave detail enrichment failed "
+            f"guild={getattr(member.guild, 'id', 'unknown')} "
+            f"member={getattr(member, 'id', 'unknown')}: "
+            f"{type(exc).__name__}: {exc}"
+        )
+        return
+    for name, value, inline in detail_fields:
+        try:
+            if len(embed.fields) >= 25:
+                break
+            embed.add_field(
+                name=str(name),
+                value=str(value)[:1024],
+                inline=bool(inline),
+            )
+        except Exception:
+            continue
+
+
 async def _send_member_log_event(
     member: discord.Member,
     channel: Optional[discord.TextChannel],
@@ -369,6 +410,8 @@ async def _send_member_log_event(
             return False
 
         embed = _member_lifecycle_embed(member, joined=joined)
+        if not joined:
+            await _enrich_leave_embed(member, embed)
         await channel.send(
             embed=embed,
             allowed_mentions=discord.AllowedMentions.none(),

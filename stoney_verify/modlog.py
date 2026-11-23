@@ -2024,6 +2024,108 @@ async def _build_member_context_fields(
 
 
 
+async def _member_exit_classification_text(
+    guild: discord.Guild,
+    member: discord.Member,
+) -> str:
+    """Classify a member exit from recent audit evidence.
+
+    A matching recent kick or ban audit entry means staff removed the
+    member; the dedicated kick/ban records in the mod log carry the
+    moderator and reason. Anything else is a voluntary/ordinary leave.
+    The lookups are best-effort and use the same short recency windows
+    as the kick/ban loggers.
+    """
+    try:
+        if await _audit_find_recent_kick(guild, int(member.id)) is not None:
+            return (
+                "Removed by staff (kick). The kick record with the "
+                "moderator and reason is posted separately in the mod log."
+            )
+    except Exception:
+        pass
+    try:
+        if await _audit_find_recent_ban(guild, int(member.id)) is not None:
+            return (
+                "Removed by staff (ban). The ban record with the "
+                "moderator and reason is posted separately in the mod log."
+            )
+    except Exception:
+        pass
+    return (
+        "Voluntary/ordinary leave. No matching recent kick or ban audit "
+        "entry was found before this record was built."
+    )
+
+
+def _member_roles_at_exit_field(
+    member: discord.Member,
+) -> Tuple[str, str, bool]:
+    """Build the Roles At Exit field (up to 15 roles, highest first)."""
+    roles = [
+        role
+        for role in list(getattr(member, "roles", []) or [])
+        if not bool(getattr(role, "is_default", lambda: False)())
+    ]
+    roles = sorted(
+        roles,
+        key=lambda role: int(getattr(role, "position", 0) or 0),
+        reverse=True,
+    )
+    role_lines: List[str] = []
+    for role in roles[:15]:
+        role_name = _safe_str(getattr(role, "name", None), "unknown")
+        role_mention = _safe_str(
+            getattr(role, "mention", None),
+            f"@{role_name}",
+        )
+        role_lines.append(
+            f"{role_mention} • **{role_name}** "
+            f"(`{_safe_int(getattr(role, 'id', 0), 0)}`)"
+        )
+    return (
+        "Roles At Exit",
+        (
+            _chunk_lines(role_lines, 1000)
+            if role_lines
+            else "No non-default roles."
+        ),
+        False,
+    )
+
+
+async def build_member_leave_detail_fields(
+    guild: discord.Guild,
+    member: discord.Member,
+) -> List[Tuple[str, str, bool]]:
+    """Build the detail fields that make a leave record complete.
+
+    Returns, in order: Exit Classification, Roles At Exit, and the stored
+    member context fields (risk assessment, entry method/source, prior
+    warnings, identity links when present). This is the single source for
+    the detail that used to live only in the mod log leave embed, so the
+    lifecycle join/leave post can carry it too and stay the one staff
+    home for leave records.
+    """
+    fields: List[Tuple[str, str, bool]] = [
+        (
+            "Exit Classification",
+            await _member_exit_classification_text(guild, member),
+            False,
+        )
+    ]
+    try:
+        fields.append(_member_roles_at_exit_field(member))
+    except Exception:
+        pass
+    try:
+        for name, value, inline in await _build_member_context_fields(guild, member):
+            fields.append((name, _truncate(value, 1024), inline))
+    except Exception:
+        pass
+    return fields
+
+
 async def build_member_leave_embed(
     guild: discord.Guild,
     member: discord.Member,
@@ -2045,14 +2147,11 @@ async def build_member_leave_embed(
         value=f"{member.mention} (`{member}` | `{member.id}`)",
         inline=False,
     )
-    embed.add_field(
-        name="Exit Classification",
-        value=(
-            "Voluntary/ordinary leave. No matching recent kick or ban audit "
-            "entry was found before this record was built."
-        ),
-        inline=False,
-    )
+    detail_fields = await build_member_leave_detail_fields(guild, member)
+    remaining_details = list(detail_fields)
+    if remaining_details and remaining_details[0][0] == "Exit Classification":
+        _name, _value, _inline = remaining_details.pop(0)
+        embed.add_field(name=_name, value=_value, inline=_inline)
 
     created_at = _safe_dt_utc(getattr(member, "created_at", None))
     joined_at = _safe_dt_utc(getattr(member, "joined_at", None))
@@ -2085,49 +2184,8 @@ async def build_member_leave_embed(
             inline=False,
         )
 
-    try:
-        roles = [
-            role
-            for role in list(getattr(member, "roles", []) or [])
-            if not bool(getattr(role, "is_default", lambda: False)())
-        ]
-        roles = sorted(
-            roles,
-            key=lambda role: int(getattr(role, "position", 0) or 0),
-            reverse=True,
-        )
-        role_lines: List[str] = []
-        for role in roles[:15]:
-            role_name = _safe_str(getattr(role, "name", None), "unknown")
-            role_mention = _safe_str(
-                getattr(role, "mention", None),
-                f"@{role_name}",
-            )
-            role_lines.append(
-                f"{role_mention} • **{role_name}** "
-                f"(`{_safe_int(getattr(role, 'id', 0), 0)}`)"
-            )
-        embed.add_field(
-            name="Roles At Exit",
-            value=(
-                _chunk_lines(role_lines, 1000)
-                if role_lines
-                else "No non-default roles."
-            ),
-            inline=False,
-        )
-    except Exception:
-        pass
-
-    try:
-        for name, value, inline in await _build_member_context_fields(guild, member):
-            embed.add_field(
-                name=name,
-                value=_truncate(value, 1024),
-                inline=inline,
-            )
-    except Exception:
-        pass
+    for name, value, inline in remaining_details:
+        embed.add_field(name=name, value=value, inline=inline)
 
     try:
         embed.set_thumbnail(url=str(member.display_avatar.url))
@@ -2624,6 +2682,7 @@ __all__ = [
     "_audit_find_best_member_update_match",
     "build_quick_mod_view",
     "build_member_leave_embed",
+    "build_member_leave_detail_fields",
     "maybe_log_recent_ban",
     "maybe_log_recent_kick",
     "maybe_log_member_update_diff",
