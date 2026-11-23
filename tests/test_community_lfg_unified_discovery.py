@@ -197,9 +197,9 @@ def test_atlas_provider_failure_degrades_to_website_not_error_wall(monkeypatch) 
     assert enabled_labels == ["Back to Find Players", "Browse Atlas Gaming"]
 
 
-def test_created_session_surfaces_on_board_my_groups_and_forum(monkeypatch) -> None:
-    """One session record, three surfaces: board embed, My Groups, forum post."""
-    from stoney_verify import community_lfg_forum as forum_mod
+def test_created_session_surfaces_on_board_my_groups_and_announcement(monkeypatch) -> None:
+    """One session record, three surfaces: board embed, My Groups, text-channel announcement."""
+    from stoney_verify import community_lfg_announce as announce_mod
     from stoney_verify import community_lfg_public_panel as panel
 
     session = {
@@ -217,12 +217,14 @@ def test_created_session_surfaces_on_board_my_groups_and_forum(monkeypatch) -> N
     mine_text = repr(ui._my_groups_embed([session]).to_dict())
     assert "Minecraft" in mine_text
 
-    published = AsyncMock(return_value=999888)
-    monkeypatch.setattr(forum_mod, "publish_session_to_forum", published)
+    fake_message = SimpleNamespace(
+        id=999888, channel=SimpleNamespace(id=1553562496328273961))
+    published = AsyncMock(return_value=fake_message)
+    monkeypatch.setattr(announce_mod, "publish_session_announcement", published)
     interaction = SimpleNamespace(
         guild=SimpleNamespace(id=1514374173517152418),
         user=SimpleNamespace(id=777),
     )
-    thread_id = asyncio.run(ui._surface_session_in_lfg_forum(interaction, session))
-    assert thread_id == 999888
+    message = asyncio.run(ui._surface_session_announcement(interaction, session))
+    assert message is fake_message
     assert published.await_args.args[1] is session
