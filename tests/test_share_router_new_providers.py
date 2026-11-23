@@ -20,8 +20,6 @@ def _reset_media_state():
         ("https://medal.tv/games/valorant/clips/jTBFnLKdLy15K", "medal"),
         ("https://kick.com/spreen/clips/clip_01J8RGZRKHXHXXKJEHGRM932A5", "kick"),
         ("https://kick.com/xqc/videos/01a0251f-ef48-702d-9289-d66922da0e84", "kick"),
-        ("https://www.dailymotion.com/video/x3o1ff3", "dailymotion"),
-        ("https://dai.ly/x3o1ff3", "dailymotion"),
         ("https://9gag.com/gag/ae5Ag7B", "ninegag"),
         ("https://coub.com/view/5u5n1", "coub"),
         ("https://vk.com/video205387401_165548505", "vk"),
@@ -37,17 +35,12 @@ def test_new_provider_matrix(url: str, provider: str) -> None:
     assert media.provider_allowed(provider)
 
 
-def test_dailymotion_short_link_canonicalizes_to_video_permalink() -> None:
-    short = media.canonicalize_media_url("https://dai.ly/x3o1ff3")
-    slugged = media.canonicalize_media_url(
-        "https://www.dailymotion.com/video/x3o1ff3_some-title-slug?utm_source=copy"
-    )
-    assert short == "https://www.dailymotion.com/video/x3o1ff3"
-    assert slugged == short
-    assert media.media_url_identity(short) == "dailymotion:x3o1ff3"
-    assert media.media_url_identity("https://dai.ly/x3o1ff3") == "dailymotion:x3o1ff3"
-    # Like youtu.be, the canonical form needs no redirect expansion.
-    assert not media._short_share_provider(short)
+def test_dailymotion_is_deliberately_not_a_provider() -> None:
+    # Live-tested 2026-11-23 from the production container: most extraction
+    # attempts die on Dailymotion's impersonation challenge (curl_cffi is
+    # not installed), so it stays out until that dependency lands.
+    assert media.provider_for_url("https://www.dailymotion.com/video/x3o1ff3") == ""
+    assert media.provider_for_url("https://dai.ly/x3o1ff3") == ""
 
 
 def test_new_provider_identities_ignore_share_decoration() -> None:
@@ -82,7 +75,6 @@ def test_new_provider_identities_ignore_share_decoration() -> None:
     (
         "https://medal.tv/games/valorant/clips/jTBFnLKdLy15K",
         "https://kick.com/spreen/clips/clip_01J8RGZRKHXHXXKJEHGRM932A5",
-        "https://www.dailymotion.com/video/x3o1ff3",
         "https://9gag.com/gag/ae5Ag7B",
         "https://coub.com/view/5u5n1",
         "https://vk.com/video205387401_165548505",
