@@ -662,18 +662,29 @@ class MemberMessageModal(discord.ui.Modal, title="Message member"):
         await deliver_staff_message(self.parent, interaction, str(self.message.value or ""), preset_key=self.preset_key)
 
 
-def _timeout_duration_select() -> discord.ui.Select:
+def build_duration_select(
+    options: list[tuple[str, str]], *, default_value: str,
+) -> discord.ui.Select:
+    """Shared modal duration select (timeout, prison).
+
+    Lives here because a modal select is the picker census's D-class
+    exception: a house View cannot live inside a Modal, so modal selects
+    are built raw in this one file.
+    """
     return discord.ui.Select(
         options=[
-            discord.SelectOption(
-                label=label,
-                value=str(minutes),
-                default=minutes == TIMEOUT_DEFAULT_MINUTES,
-            )
-            for label, minutes in TIMEOUT_PRESETS
+            discord.SelectOption(label=label, value=value, default=value == default_value)
+            for label, value in options
         ],
         min_values=1,
         max_values=1,
+    )
+
+
+def _timeout_duration_select() -> discord.ui.Select:
+    return build_duration_select(
+        [(label, str(minutes)) for label, minutes in TIMEOUT_PRESETS],
+        default_value=str(TIMEOUT_DEFAULT_MINUTES),
     )
 
 

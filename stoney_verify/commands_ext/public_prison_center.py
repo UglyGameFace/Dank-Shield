@@ -17,6 +17,7 @@ import discord
 
 from .. import community_prison as prison
 from ..ui.picker import DankUserSelect
+from .member_role_browser_actions import build_duration_select
 from .member_role_browser_common import (
     action_blockers,
     action_lock,
@@ -253,24 +254,13 @@ class PrisonMemberView(_OwnedView):
         )
 
 
-def _prison_duration_select() -> discord.ui.Select:
-    return discord.ui.Select(
-        options=[
-            discord.SelectOption(label=label, value=key, default=key == PRISON_DEFAULT_KEY)
-            for label, key in PRISON_PRESETS
-        ],
-        min_values=1,
-        max_values=1,
-    )
-
-
 class MemberPrisonModal(discord.ui.Modal, title="Imprison member"):
     """One step: pick a length, give a reason. Exact minutes stay available."""
 
     duration = discord.ui.Label(
         text="How long",
         description="They will see only the prison voice channel until release.",
-        component=_prison_duration_select(),
+        component=build_duration_select(list(PRISON_PRESETS), default_value=PRISON_DEFAULT_KEY),
     )
     exact_minutes = discord.ui.Label(
         text="Or exact minutes (optional)",
