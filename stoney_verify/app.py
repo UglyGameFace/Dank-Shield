@@ -1103,6 +1103,14 @@ async def _start_workers_once() -> None:
         print("⚠️ Public LFG panel worker unavailable:", type(exc).__name__)
 
     try:
+        from .community_lfg_now import start_lfg_now_worker
+        task = start_lfg_now_worker(bot)
+        if task is not None:
+            print("🟢 LFG Now lease worker started (4-hour role expiry)")
+    except Exception as exc:
+        print("⚠️ LFG Now lease worker unavailable:", type(exc).__name__)
+
+    try:
         from .community_lfg_atlas_publisher import start_atlas_publisher
         task = start_atlas_publisher(bot)
         if task is not None:
