@@ -1462,6 +1462,16 @@ def _profile_terms_embed() -> discord.Embed:
         ),
         inline=False,
     )
+    embed.set_footer(text="Dank Shield profile help")
+    return embed
+
+
+def _profile_terms_identity_embed() -> discord.Embed:
+    embed = discord.Embed(
+        title="📘 Profile Terms — Identity",
+        color=discord.Color.blurple(),
+        timestamp=discord.utils.utcnow(),
+    )
     embed.add_field(
         name="🌈 Identity",
         value=(
@@ -1509,6 +1519,16 @@ def _profile_terms_embed() -> discord.Embed:
         ),
         inline=False,
     )
+    embed.set_footer(text="Dank Shield profile help")
+    return embed
+
+
+def _profile_terms_groups_embed() -> discord.Embed:
+    embed = discord.Embed(
+        title="📘 Profile Terms — Games, Schedule, Vibe & Colors",
+        color=discord.Color.blurple(),
+        timestamp=discord.utils.utcnow(),
+    )
     embed.add_field(
         name="🕹️ Games",
         value=(
@@ -1542,6 +1562,16 @@ def _profile_terms_embed() -> discord.Embed:
         ),
         inline=False,
     )
+    embed.set_footer(text="Dank Shield profile help")
+    return embed
+
+
+def _profile_terms_basics_embed() -> discord.Embed:
+    embed = discord.Embed(
+        title="📘 Profile Terms — Interests & Pings",
+        color=discord.Color.blurple(),
+        timestamp=discord.utils.utcnow(),
+    )
     embed.add_field(
         name="🎮 Interests",
         value=(
@@ -1569,6 +1599,21 @@ def _profile_terms_embed() -> discord.Embed:
     return embed
 
 
+def _profile_terms_embeds() -> list[discord.Embed]:
+    """The full What-do-these-mean help, partitioned into focused embeds.
+
+    Each builder stays small enough for mobile (the mobile-panel
+    regression guard caps fields per embed builder); Discord renders
+    the list as one stacked help message.
+    """
+    return [
+        _profile_terms_embed(),
+        _profile_terms_identity_embed(),
+        _profile_terms_groups_embed(),
+        _profile_terms_basics_embed(),
+    ]
+
+
 def _profile_role_lines(member: discord.Member, names: tuple[str, ...]) -> str:
     roles = _member_profile_roles(member, names)
     if not roles:
@@ -1593,11 +1638,6 @@ def _profile_full_roles_embed(member: discord.Member) -> discord.Embed:
     if interest_names:
         embed.add_field(name="🎮 Interest roles", value=_profile_role_lines(member, interest_names), inline=False)
 
-    embed.add_field(name="🕹️ Game roles", value=_profile_role_lines(member, DEFAULT_GAME_ROLE_NAMES), inline=False)
-    embed.add_field(name="🕒 Schedule & Region roles", value=_profile_role_lines(member, DEFAULT_SCHEDULE_REGION_ROLE_NAMES), inline=False)
-    embed.add_field(name="🌿 Vibe roles", value=_profile_role_lines(member, DEFAULT_VIBE_ROLE_NAMES), inline=False)
-    embed.add_field(name="🎨 Color role", value=_profile_role_lines(member, DEFAULT_COLOR_ROLE_NAMES), inline=False)
-
     try:
         embed.set_thumbnail(url=member.display_avatar.url)
     except Exception:
@@ -1605,6 +1645,25 @@ def _profile_full_roles_embed(member: discord.Member) -> discord.Embed:
 
     embed.set_footer(text="Dank Shield profile tags")
     return embed
+
+
+def _profile_full_roles_groups_embed(member: discord.Member) -> discord.Embed:
+    embed = discord.Embed(
+        title=f"📋 {member.display_name}'s Games, Schedule, Vibe & Color",
+        color=discord.Color.blurple(),
+        timestamp=discord.utils.utcnow(),
+    )
+    embed.add_field(name="🕹️ Game roles", value=_profile_role_lines(member, DEFAULT_GAME_ROLE_NAMES), inline=False)
+    embed.add_field(name="🕒 Schedule & Region roles", value=_profile_role_lines(member, DEFAULT_SCHEDULE_REGION_ROLE_NAMES), inline=False)
+    embed.add_field(name="🌿 Vibe roles", value=_profile_role_lines(member, DEFAULT_VIBE_ROLE_NAMES), inline=False)
+    embed.add_field(name="🎨 Color role", value=_profile_role_lines(member, DEFAULT_COLOR_ROLE_NAMES), inline=False)
+    embed.set_footer(text="Dank Shield profile tags")
+    return embed
+
+
+def _profile_full_roles_embeds(member: discord.Member) -> list[discord.Embed]:
+    """Full profile tags, partitioned into focused embeds for mobile."""
+    return [_profile_full_roles_embed(member), _profile_full_roles_groups_embed(member)]
 
 
 class ProfileCardActionView(discord.ui.View):
@@ -1624,7 +1683,7 @@ class ProfileCardActionView(discord.ui.View):
             return await _reply(interaction, "That member is no longer available in this server.", ok=False)
 
         await interaction.response.send_message(
-            embed=_profile_full_roles_embed(member),
+            embeds=_profile_full_roles_embeds(member),
             ephemeral=True,
             allowed_mentions=discord.AllowedMentions.none(),
         )
@@ -2892,7 +2951,7 @@ async def _handle_profile_interaction(interaction: discord.Interaction) -> bool:
 
     if suffix == "full_roles_self":
         await interaction.response.send_message(
-            embed=_profile_full_roles_embed(member),
+            embeds=_profile_full_roles_embeds(member),
             ephemeral=True,
             allowed_mentions=discord.AllowedMentions.none(),
         )
@@ -2940,7 +2999,7 @@ async def _handle_profile_interaction(interaction: discord.Interaction) -> bool:
 
     if suffix == "learn":
         await interaction.response.send_message(
-            embed=_profile_terms_embed(),
+            embeds=_profile_terms_embeds(),
             ephemeral=True,
             allowed_mentions=discord.AllowedMentions.none(),
         )

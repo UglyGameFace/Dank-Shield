@@ -385,8 +385,13 @@ def test_create_profile_roles_provisions_everything_idempotently(monkeypatch) ->
 
 
 def test_terms_embed_explains_every_new_term() -> None:
-    embed = profiles._profile_terms_embed()
-    text = "\n".join(f"{field.name}\n{field.value}" for field in embed.fields)
+    embeds = profiles._profile_terms_embeds()
+    # Partitioned for mobile: each builder stays within the field cap
+    # the mobile-panel regression guard enforces.
+    assert all(len(embed.fields) <= 4 for embed in embeds)
+    text = "\n".join(
+        f"{field.name}\n{field.value}" for embed in embeds for field in embed.fields
+    )
     for term in (
         "they/he", "he/she", "xe/xem", "fae/faer", "ze/zir", "ze/hir",
         "ey/em", "e/em", "ae/aer", "ve/ver", "per/pers", "star/star",
@@ -398,8 +403,9 @@ def test_terms_embed_explains_every_new_term() -> None:
         "intersex", "Two-Spirit", "Suggest one",
     ):
         assert term.casefold() in text.casefold(), f"missing explainer: {term}"
-    for field in embed.fields:
-        assert len(field.value) <= 1024
+    for embed in embeds:
+        for field in embed.fields:
+            assert len(field.value) <= 1024
 
 
 def test_new_sections_reachable_from_panel_and_editor() -> None:
