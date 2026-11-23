@@ -143,9 +143,13 @@ GAME_GENRE_ROLE_NAMES: tuple[str, ...] = (
 
 GAME_TITLE_ROLE_NAMES: tuple[str, ...] = (
     "Game: Minecraft",
-    "Game: COD/Warzone",
+    "Game: Warzone",
+    "Game: DMZ",
+    "Game: Black Ops 7",
+    "Game: MW4",
     "Game: Fortnite",
     "Game: GTA Online",
+    "Game: GTA VI",
     "Game: Apex",
     "Game: Valorant",
     "Game: Overwatch 2",

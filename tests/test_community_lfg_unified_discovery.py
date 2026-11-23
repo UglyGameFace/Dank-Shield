@@ -145,3 +145,84 @@ def test_local_and_partner_reads_stay_isolated_from_the100_native_join() -> None
     assert "hub.get_settings(int(interaction.guild_id or 0))" in external_source
     assert "filter_discovery_games(sessions, game_query, external=True, limit=25)" in external_source
     assert "hub.quick_match" not in external_source
+
+
+def test_unified_embed_orders_local_then_partner_then_outside() -> None:
+    embed = ui._unified_discovery_embed(
+        [{"title": "Atlas Squad", "game": "Valorant", "region": "EU", "url": ui.atlas.SITE}],
+        [{"community": "Partner Guild", "game": "Minecraft", "capacity": 6}],
+        [{"game_name": "Minecraft"}],
+    )
+    names = [f.name for f in embed.fields]
+    assert names.index("🏠 Groups in this server") < names.index("🤝 Partner Servers")
+    assert names.index("🤝 Partner Servers") < names.index("🌍 Outside gaming groups (Atlas Gaming)")
+    assert "outside gaming communities appear here first" not in (embed.description or "").lower()
+
+
+def test_unified_view_has_one_search_path_and_atlas_link() -> None:
+    view = ui.UnifiedPlayerDiscoveryView(54, [], game="", region="")
+    labels = [str(getattr(c, "label", "")) for c in view.children]
+    assert labels.count("Search by Game") == 1
+    for gone in ("More Outside Groups", "More Sources", "Minecraft Players",
+                 "Search Any Game", "Choose an Outside Group"):
+        assert gone not in labels
+    assert "Choose a Partner Group" in labels
+    assert "Partner Servers" in labels and "This Server" in labels
+    link = [c for c in view.children if getattr(c, "url", None)]
+    assert len(link) == 1 and link[0].label == "Atlas Gaming Website"
+
+
+def test_atlas_provider_failure_degrades_to_website_not_error_wall(monkeypatch) -> None:
+    edited = AsyncMock()
+    monkeypatch.setattr(ui, "_edit_private_original", edited)
+    monkeypatch.setattr(ui.hub, "get_settings", AsyncMock(return_value={"enabled": True}))
+    monkeypatch.setattr(
+        ui.atlas, "list_atlas_posts",
+        AsyncMock(side_effect=ui.external.ExternalDiscoveryError("Couldn't reach LFG Atlas.")),
+    )
+    interaction = SimpleNamespace(guild_id=1514374173517152418)
+    asyncio.run(ui._open_atlas_groups(interaction, 54))
+    kwargs = edited.await_args.kwargs
+    embed = kwargs["embed"]
+    text = repr(embed.to_dict())
+    assert "down right now" in text
+    assert "Browse Atlas Gaming" in text
+    view = kwargs["view"]
+    assert view.provider_down is True
+    enabled_labels = [
+        str(getattr(c, "label", "")) for c in view.children
+        if not getattr(c, "disabled", False)
+    ]
+    # Only the working exits stay enabled: the website link and the way back.
+    assert enabled_labels == ["Back to Find Players", "Browse Atlas Gaming"]
+
+
+def test_created_session_surfaces_on_board_my_groups_and_forum(monkeypatch) -> None:
+    """One session record, three surfaces: board embed, My Groups, forum post."""
+    from stoney_verify import community_lfg_forum as forum_mod
+    from stoney_verify import community_lfg_public_panel as panel
+
+    session = {
+        "id": "11111111-1111-1111-1111-111111111111",
+        "game_name": "Minecraft", "capacity": 6, "mic_preference": "required",
+        "play_style": "casual", "privacy": "public", "state": "open",
+        "notes": "", "guild_id": "1514374173517152418",
+        "created_at": "2999-01-01T00:00:00+00:00",
+        "last_activity_at": "2999-01-01T00:00:00+00:00",
+        "panel_channel_id": "1553562683847082054", "panel_message_id": "123",
+    }
+    board_text = repr(panel.board_embed(
+        "The 420 Lobby", [session], {"enabled": True}).to_dict())
+    assert "Minecraft" in board_text
+    mine_text = repr(ui._my_groups_embed([session]).to_dict())
+    assert "Minecraft" in mine_text
+
+    published = AsyncMock(return_value=999888)
+    monkeypatch.setattr(forum_mod, "publish_session_to_forum", published)
+    interaction = SimpleNamespace(
+        guild=SimpleNamespace(id=1514374173517152418),
+        user=SimpleNamespace(id=777),
+    )
+    thread_id = asyncio.run(ui._surface_session_in_lfg_forum(interaction, session))
+    assert thread_id == 999888
+    assert published.await_args.args[1] is session
