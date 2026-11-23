@@ -2496,6 +2496,13 @@ async def maybe_log_voice_state_update(
             return False
 
         entry = await _audit_find_recent_voice_action(guild, int(member.id))
+        if entry is None:
+            # Routine voice movement (join/leave/move channels, self mute,
+            # self deafen, streaming, video) is the noisiest event class in
+            # the mod log and carries no staff action. Only voice changes a
+            # staff member imposed — disconnect, move, server mute/deafen —
+            # leave a matching audit entry, and only those are logged.
+            return False
         actor, audit_reason = _format_actor_from_audit(entry)
 
         embed = discord.Embed(
