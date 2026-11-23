@@ -1637,6 +1637,13 @@ async def on_member_join(member: discord.Member):
             except Exception as exc:
                 print(f"⚠️ ban connection join check failed: {type(exc).__name__}")
 
+        try:
+            from .community_prison import handle_member_join
+
+            await handle_member_join(member)
+        except Exception as exc:
+            print("⚠️ prison rejoin check failed:", repr(exc))
+
     except Exception as exc:
         print("⚠️ on_member_join error:", exc)
         try:
@@ -2002,6 +2009,13 @@ async def on_voice_state_update(
             await maybe_log_voice_state_update(member.guild, member, before, after)
         except Exception as e:
             print("⚠️ maybe_log_voice_state_update error:", repr(e))
+
+        try:
+            from .community_prison import enforce_voice_state
+
+            await enforce_voice_state(member, before, after)
+        except Exception as e:
+            print("⚠️ prison voice enforcement error:", repr(e))
 
         try:
             await _new_sync_member_safe(member, in_guild=True)
