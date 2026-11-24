@@ -2704,6 +2704,21 @@ async def guild_single_door_state(guild_id: int) -> dict[str, Any]:
         return _single_door_bucket_state(bucket)
 
 
+def guild_single_door_state_snapshot(guild_id: int) -> dict[str, Any]:
+    """Sync, lock-free snapshot of one guild's single-door configuration.
+
+    For the interaction paths that must answer Discord inside its ~3s ack
+    window (a panel view's ``interaction_check`` before a modal response, a
+    modal's ``on_submit``): awaiting :func:`guild_single_door_state` there
+    queues behind ``_DATA_LOCK`` and any loop stall burns the whole window.
+    This reads only the existing read-only route-state cache via
+    :func:`_read_route_state_unlocked` and never acquires ``_DATA_LOCK``.
+    The returned shape is identical to :func:`guild_single_door_state`.
+    """
+    bucket = _read_route_state_unlocked().get(str(int(guild_id))) or {}
+    return _single_door_bucket_state(bucket)
+
+
 async def save_single_door_state(
     guild_id: int,
     *,

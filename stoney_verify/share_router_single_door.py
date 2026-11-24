@@ -31,6 +31,7 @@ channel of an enabled guild.
 """
 
 import re
+import time
 from typing import Any, Optional
 
 import discord
@@ -42,6 +43,7 @@ from .share_router_runtime import (
     _message_share_text,
     deliver_routed_share,
     guild_single_door_state,
+    guild_single_door_state_snapshot,
     save_single_door_last_pick,
     save_single_door_state,
 )
@@ -429,7 +431,10 @@ class ShareLinkModal(discord.ui.Modal, title="Share a Link"):
         if guild is None or not isinstance(member, discord.Member):
             return
         url = str(self.link.value or "").strip()
-        state = await guild_single_door_state(int(guild.id))
+        # Snapshot, not the awaited locked read: on_submit must reach its
+        # response inside Discord's ack window (same defect as the panel's
+        # interaction_check — see SingleDoorPanelView below).
+        state = guild_single_door_state_snapshot(int(guild.id))
         destinations = _valid_destinations(guild, state)
         target_names = {
             int(d["target_channel_id"]): d["target"].name for d in destinations
@@ -484,13 +489,20 @@ class SingleDoorPanelView(discord.ui.View):
         super().__init__(timeout=None)
 
     async def interaction_check(self, interaction: discord.Interaction) -> bool:
+        # NO await before the callback's modal response: discord.py awaits
+        # this check first, and a modal cannot be deferred, so awaiting the
+        # _DATA_LOCK-guarded state read here burned Discord's ~3s ack window
+        # under lock contention (component_unacknowledged, 2026-11-23). The
+        # lock-free snapshot keeps the same stale-panel checks, synchronously.
+        started = time.monotonic()
         if interaction.guild is None or bool(getattr(interaction.user, "bot", False)):
             await interaction.response.send_message(
                 "Use this panel inside its Discord server.", ephemeral=True,
             )
             return False
+        guild_id = int(interaction.guild.id)
         try:
-            state = await guild_single_door_state(int(interaction.guild.id))
+            state = guild_single_door_state_snapshot(guild_id)
             channel_id = int(getattr(interaction, "channel_id", 0) or 0)
             message_id = int(getattr(getattr(interaction, "message", None), "id", 0) or 0)
             if (
@@ -499,17 +511,32 @@ class SingleDoorPanelView(discord.ui.View):
                 or not state["panel_message_id"]
                 or state["panel_message_id"] != message_id
             ):
+                print(
+                    "share_router single-door interaction_check "
+                    f"guild={guild_id} result=stale_panel "
+                    f"elapsed_ms={(time.monotonic() - started) * 1000.0:.0f}"
+                )
                 await interaction.response.send_message(
                     "This panel was replaced. Use the current Share panel in the share channel.",
                     ephemeral=True,
                 )
                 return False
         except Exception:
+            print(
+                "share_router single-door interaction_check "
+                f"guild={guild_id} result=error "
+                f"elapsed_ms={(time.monotonic() - started) * 1000.0:.0f}"
+            )
             await interaction.response.send_message(
                 "Panel verification is unavailable. Try again shortly.",
                 ephemeral=True,
             )
             return False
+        print(
+            "share_router single-door interaction_check "
+            f"guild={guild_id} result=ok "
+            f"elapsed_ms={(time.monotonic() - started) * 1000.0:.0f}"
+        )
         return True
 
     @discord.ui.button(

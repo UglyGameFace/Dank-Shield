@@ -487,6 +487,164 @@ def test_dm_request_respects_cooldown(monkeypatch) -> None:
     downloads.reset_download_state_for_tests()
 
 
+# ---------------------------------------------------------------------------
+# Lock-free snapshot + panel ack window (2026-11-23 timeout fix)
+# ---------------------------------------------------------------------------
+
+
+def test_snapshot_reads_existing_saved_file_shape(routes_file) -> None:
+    """Replay: a share_routes.json written in the current on-disk shape must
+    read identically through the new snapshot path and the awaited path."""
+    import json
+
+    routes_file.write_text(json.dumps({
+        "101": {
+            "download_channel_id": "55",
+            "routes": [],
+            "single_door": {
+                "enabled": True,
+                "channel_id": "11",
+                "panel_message_id": "999",
+                "destinations": _destinations(),
+                "last_pick": {"444": "33"},
+            },
+        },
+    }), encoding="utf-8")
+
+    snapshot = runtime.guild_single_door_state_snapshot(101)
+    assert snapshot["enabled"] is True
+    assert snapshot["channel_id"] == 11
+    assert snapshot["panel_message_id"] == 999
+    assert [d["target_channel_id"] for d in snapshot["destinations"]] == [22, 33, 44]
+    assert snapshot["last_pick"] == {"444": 33}
+    assert run(runtime.guild_single_door_state(101)) == snapshot
+
+
+def test_snapshot_returns_while_data_lock_is_held(routes_file) -> None:
+    """The snapshot must not queue behind _DATA_LOCK: with the lock held by
+    another holder it still returns the saved state, synchronously."""
+
+    async def main() -> None:
+        await runtime.save_single_door_state(
+            101, enabled=True, channel_id=11, panel_message_id=999,
+            destinations=_destinations(),
+        )
+        await runtime._DATA_LOCK.acquire()
+        try:
+            snapshot = runtime.guild_single_door_state_snapshot(101)
+        finally:
+            runtime._DATA_LOCK.release()
+        assert snapshot["enabled"] is True
+        assert snapshot["panel_message_id"] == 999
+
+    run(main())
+
+
+class FakePanelInteraction:
+    def __init__(self, *, channel_id: int = 11, message_id: int = 999) -> None:
+        self.guild = SimpleNamespace(id=101)
+        self.user = FakeMember()
+        self.channel_id = channel_id
+        self.message = SimpleNamespace(id=message_id)
+        self.sent: list[str] = []
+        self.response = SimpleNamespace(send_message=self._send_message)
+
+    async def _send_message(self, content: str = "", **_kwargs):
+        self.sent.append(content)
+        return SimpleNamespace(id=1)
+
+
+def _panel_state(**overrides):
+    state = {
+        "enabled": True, "channel_id": 11, "panel_message_id": 999,
+        "destinations": _destinations(), "last_pick": {},
+    }
+    state.update(overrides)
+    return state
+
+
+def _forbid_awaited_state(monkeypatch) -> list[int]:
+    calls: list[int] = []
+
+    async def forbidden(_guild_id: int):
+        calls.append(1)
+        raise AssertionError("interaction path awaited the locked state read")
+
+    monkeypatch.setattr(door, "guild_single_door_state", forbidden)
+    return calls
+
+
+def test_panel_interaction_check_ok_from_snapshot(monkeypatch) -> None:
+    calls = _forbid_awaited_state(monkeypatch)
+    monkeypatch.setattr(
+        door, "guild_single_door_state_snapshot", lambda _gid: _panel_state(),
+    )
+    view = door.SingleDoorPanelView()
+    interaction = FakePanelInteraction()
+    assert run(view.interaction_check(interaction)) is True
+    assert interaction.sent == []
+    assert calls == []
+
+
+def test_panel_interaction_check_rejects_stale_panel(monkeypatch) -> None:
+    calls = _forbid_awaited_state(monkeypatch)
+    monkeypatch.setattr(
+        door, "guild_single_door_state_snapshot", lambda _gid: _panel_state(),
+    )
+    view = door.SingleDoorPanelView()
+    interaction = FakePanelInteraction(message_id=1234)  # not the live panel
+    assert run(view.interaction_check(interaction)) is False
+    assert any("replaced" in text for text in interaction.sent)
+    assert calls == []
+
+
+def test_panel_interaction_check_rejects_when_disabled(monkeypatch) -> None:
+    _forbid_awaited_state(monkeypatch)
+    monkeypatch.setattr(
+        door, "guild_single_door_state_snapshot",
+        lambda _gid: _panel_state(enabled=False),
+    )
+    view = door.SingleDoorPanelView()
+    interaction = FakePanelInteraction()
+    assert run(view.interaction_check(interaction)) is False
+    assert any("replaced" in text for text in interaction.sent)
+
+
+def test_share_link_modal_on_submit_uses_snapshot(monkeypatch) -> None:
+    calls = _forbid_awaited_state(monkeypatch)
+    monkeypatch.setattr(
+        door, "guild_single_door_state_snapshot", lambda _gid: _panel_state(),
+    )
+    monkeypatch.setattr(door.discord, "TextChannel", FakeTextChannel)
+    monkeypatch.setattr(door.discord, "Member", FakeMember)
+
+    member = FakeMember()
+    door_channel = FakeTextChannel(11, "share-hub")
+    targets = {cid: FakeTextChannel(cid, name) for cid, name in (
+        (22, "gaming-clips"), (33, "memes"), (44, "video-wallpapers"),
+    )}
+    guild = SimpleNamespace(
+        id=101, me=member, get_channel=lambda cid: targets.get(cid),
+    )
+    sent: list[dict] = []
+
+    async def send_message(content: str = "", **kwargs):
+        sent.append({"content": content, **kwargs})
+
+    interaction = SimpleNamespace(
+        guild=guild, user=member,
+        response=SimpleNamespace(send_message=send_message),
+    )
+    modal = door.ShareLinkModal(door_channel=door_channel)
+    modal.link._value = "https://www.youtube.com/watch?v=abc"
+    run(modal.on_submit(interaction))
+    assert calls == []
+    assert len(sent) == 1
+    assert sent[0]["content"] == "Where should this go?"
+    view = sent[0]["view"]
+    assert ("22", True) in [(c.value, c.default) for c in view.choices]
+
+
 def test_register_single_door_never_touches_command_tree() -> None:
     """The pinned command contract forbids a second context-menu root."""
     added: list = []
