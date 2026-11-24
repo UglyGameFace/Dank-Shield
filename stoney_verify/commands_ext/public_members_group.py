@@ -1188,8 +1188,14 @@ def _start_member_notice_worker(bot: Any) -> None:
     """Attach the member notice worker and keep DM-view registration retryable."""
     global _NOTICE_WORKER_LISTENER_ATTACHED
 
-    _register_member_notice_dm_view(bot)
-
+    # The DM view must NOT be registered here: this runs at import time
+    # with no running event loop, and a discord.py view built outside a
+    # loop gets no stopped-future, so ViewStore silently discards every
+    # press (the 2026-11-23 share-hub panel timeout). Worse, the sync
+    # pass set _NOTICE_DM_VIEW_REGISTERED, defeating the on_ready
+    # re-registration below. Registration happens only inside the
+    # on_ready handler, which runs in the bot's loop; the flag there
+    # keeps it idempotent and retryable across reconnects.
     if _NOTICE_WORKER_LISTENER_ATTACHED:
         return
 

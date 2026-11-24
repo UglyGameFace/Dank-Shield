@@ -533,10 +533,39 @@ def test_toke_runtime_registers_global_persistent_button_fallback(isolated_sessi
             self.views.append((view, message_id))
         def add_listener(self, callback, event):
             self.listeners.append((callback, event))
+        def is_closed(self):
+            return False
 
     bot = Bot()
     live.register_toke_runtime(bot)
     live.register_toke_runtime(bot)
+    # Registration is import-time/sync: the catch-all view must NOT be
+    # built or added here (built outside a loop it gets no stopped-future
+    # and can never dispatch — the 2026-11-23 panel timeout). It is
+    # constructed inside the on_ready listener instead.
+    assert bot.views == []
+    assert [event for _callback, event in bot.listeners] == [
+        "on_message", "on_voice_state_update", "on_ready",
+    ]
+
+    async def fire_ready():
+        for callback, event in bot.listeners:
+            if event == "on_ready":
+                await callback()
+        # A reconnect refire must not register a second catch-all view.
+        for callback, event in bot.listeners:
+            if event == "on_ready":
+                await callback()
+        task = live._LOOP_TASK
+        if task is not None:
+            task.cancel()
+            try:
+                await task
+            except asyncio.CancelledError:
+                pass
+            live._LOOP_TASK = None
+
+    asyncio.run(fire_ready())
     assert len(bot.views) == 1
     view, message_id = bot.views[0]
     assert message_id is None

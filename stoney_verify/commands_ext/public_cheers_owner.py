@@ -329,5 +329,27 @@ def register_public_cheers_owner_commands(_bot, tree) -> None:
     if _registered:
         return
     dank_group.add_command(cheers_group)
-    _bot.add_view(CheersCallView())
     _registered = True
+    # The view must NOT be constructed here: registration runs at import
+    # time with no running event loop, and a discord.py view built outside
+    # a loop gets no stopped-future, so ViewStore silently discards every
+    # press (the 2026-11-23 share-hub panel timeout). Construction is
+    # deferred to an on_ready listener, which runs inside the bot's loop;
+    # the bot-attribute flag keeps view registration idempotent across
+    # reconnects (a failed add_view is retried on the next ready).
+    if bool(getattr(_bot, "_cheers_call_view_registered", False)):
+        return
+
+    async def _register_call_view_on_ready() -> None:
+        # If add_view raises, the flag stays unset (discord.py logs the
+        # listener error) and the next on_ready refire retries.
+        if bool(getattr(_bot, "_cheers_call_view_registered", False)):
+            return
+        _bot.add_view(CheersCallView())
+        _bot._cheers_call_view_registered = True
+
+    adder = getattr(_bot, "add_listener", None)
+    if not callable(adder):
+        print("⚠️ cheers call view listener failed: bot has no add_listener")
+        return
+    adder(_register_call_view_on_ready, "on_ready")
