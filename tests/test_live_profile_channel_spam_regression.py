@@ -47,11 +47,27 @@ class Sent:
         self.attachments = []
         self.deleted = False
         self.fail_delete = False
+        self.fail_edit = False
+        self.edits: list[dict] = []
 
     async def delete(self) -> None:
         if self.fail_delete:
             raise RuntimeError("delete blocked")
         self.deleted = True
+
+    async def edit(self, **payload):
+        if self.fail_edit:
+            raise RuntimeError("edit blocked")
+        if self.deleted:
+            raise discord.NotFound(
+                SimpleNamespace(status=404, reason="missing"), "missing"
+            )
+        self.edits.append(dict(payload))
+        if "embed" in payload:
+            self.embeds = [payload["embed"]]
+        if "attachments" in payload:
+            self.attachments = list(payload["attachments"])
+        return self
 
 
 class Channel:
@@ -291,18 +307,22 @@ def test_existing_member_stack_is_collapsed_before_replacement(monkeypatch):
         await runtime.on_message(Incoming(12, guild, channel, latest))
         await drain(runtime)
 
+        # The legacy stack still collapses to the newest card, but the
+        # replacement itself now edits that card in place instead of
+        # deleting it and posting a new message.
         assert old_a.deleted is True
-        assert old_b.deleted is True
-        assert len(channel.sent) == 1
-        assert channel.sent[0].deleted is False
+        assert old_b.deleted is False
+        assert len(old_b.edits) == 1
+        assert len(channel.sent) == 0
         assert runtime._current_cards[(guild.id, channel.id)].user_id == latest.id
         assert len(states) == 1
         assert states[0]["user_id"] == latest.id
+        assert states[0]["message_id"] == old_b.id
 
     asyncio.run(scenario())
 
 
-def test_failed_old_card_delete_blocks_new_public_post(monkeypatch):
+def test_failed_old_card_edit_blocks_new_public_post(monkeypatch):
     async def scenario() -> None:
         patch_types(monkeypatch)
         guild = Guild(4)
@@ -311,7 +331,7 @@ def test_failed_old_card_delete_blocks_new_public_post(monkeypatch):
         new_member = guild.add_member(602)
         patch_storage(monkeypatch, channel)
         old = Sent(900, guild.bot_user, rendered(old_member, 1).embed)
-        old.fail_delete = True
+        old.fail_edit = True
 
         async def renderer(member, _allowed, *, trigger_message_id, require_live_enabled=True):
             return rendered(member, trigger_message_id)

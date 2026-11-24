@@ -52,9 +52,27 @@ class FakeSentMessage:
         self.embeds = list(embeds)
         self.attachments = []
         self.deleted = False
+        self.edits = []
+        self.fail_edit = False
 
     async def delete(self):
         self.deleted = True
+
+    async def edit(self, **payload):
+        if self.fail_edit:
+            raise discord.HTTPException(
+                SimpleNamespace(status=500, reason="edit failed"), "edit failed"
+            )
+        if self.deleted:
+            raise discord.NotFound(
+                SimpleNamespace(status=404, reason="missing"), "missing"
+            )
+        self.edits.append(dict(payload))
+        if "embed" in payload:
+            self.embeds = [payload["embed"]]
+        if "attachments" in payload:
+            self.attachments = list(payload["attachments"])
+        return self
 
 
 class FakeChannel:
@@ -274,11 +292,87 @@ def test_same_speaker_replacement_leaves_one_visible_card(monkeypatch):
         await _drain(runtime)
 
         assert [item[2] for item in seen] == [1, 3]
-        assert len(channel.sent) == 2
-        assert channel.sent[0].deleted is True
-        assert channel.sent[1].deleted is False
+        # Replacement edits the one visible card in place: no second message
+        # is ever posted, so channel watchers get no new notification.
+        assert len(channel.sent) == 1
+        assert channel.sent[0].deleted is False
+        assert len(channel.sent[0].edits) == 1
         assert sum(not message.deleted for message in channel.sent) == 1
         assert states[0]["trigger_message_id"] == 3
+
+    asyncio.run(scenario())
+
+
+def test_new_speaker_edits_existing_card_instead_of_reposting(monkeypatch):
+    async def scenario():
+        _patch_discord_types(monkeypatch)
+        bot = FakeBot()
+        guild = FakeGuild(21, bot.user)
+        bot.guilds = [guild]
+        channel = guild.add_channel(210)
+        first = guild.add_member(2121)
+        second = guild.add_member(2222)
+        states = _install_storage(monkeypatch, channel)
+        seen = []
+
+        async def get_config(_guild_id):
+            return _config(channel.id)
+
+        async def no_wait(_seconds):
+            return None
+
+        monkeypatch.setattr(runtime_module, "get_guild_config", get_config)
+        runtime = LiveProfileCardRuntime(bot, renderer=_fake_renderer(seen), sleep=no_wait)
+        await runtime.on_message(FakeIncomingMessage(1, guild, channel, first))
+        await _drain(runtime)
+        await runtime.on_message(FakeIncomingMessage(2, guild, channel, second))
+        await _drain(runtime)
+
+        assert [item[0] for item in seen] == [first.id, second.id]
+        assert len(channel.sent) == 1
+        card = channel.sent[0]
+        assert card.deleted is False
+        assert len(card.edits) == 1
+        assert card.embeds[0].url == live_card_marker_url(second.id, 2)
+        assert states[0]["message_id"] == card.id
+        assert states[0]["user_id"] == second.id
+        assert states[0]["trigger_message_id"] == 2
+
+    asyncio.run(scenario())
+
+
+def test_failed_edit_never_falls_back_to_a_new_post(monkeypatch):
+    async def scenario():
+        _patch_discord_types(monkeypatch)
+        bot = FakeBot()
+        guild = FakeGuild(22, bot.user)
+        bot.guilds = [guild]
+        channel = guild.add_channel(220)
+        first = guild.add_member(2323)
+        second = guild.add_member(2424)
+        states = _install_storage(monkeypatch, channel)
+
+        async def get_config(_guild_id):
+            return _config(channel.id)
+
+        async def no_wait(_seconds):
+            return None
+
+        monkeypatch.setattr(runtime_module, "get_guild_config", get_config)
+        runtime = LiveProfileCardRuntime(bot, renderer=_fake_renderer([]), sleep=no_wait)
+        await runtime.on_message(FakeIncomingMessage(1, guild, channel, first))
+        await _drain(runtime)
+        assert len(channel.sent) == 1
+
+        channel.sent[0].fail_edit = True
+        await runtime.on_message(FakeIncomingMessage(2, guild, channel, second))
+        await _drain(runtime)
+
+        # The edit failed, so the cycle ends quietly: no replacement message
+        # is posted and the existing card is left untouched.
+        assert len(channel.sent) == 1
+        assert channel.sent[0].deleted is False
+        assert states[0]["user_id"] == first.id
 
     asyncio.run(scenario())
 

@@ -48,9 +48,22 @@ class Sent:
         self.embeds = [embed]
         self.attachments = []
         self.deleted = False
+        self.edits: list[dict] = []
 
     async def delete(self) -> None:
         self.deleted = True
+
+    async def edit(self, **payload):
+        if self.deleted:
+            raise discord.NotFound(
+                SimpleNamespace(status=404, reason="missing"), "missing"
+            )
+        self.edits.append(dict(payload))
+        if "embed" in payload:
+            self.embeds = [payload["embed"]]
+        if "attachments" in payload:
+            self.attachments = list(payload["attachments"])
+        return self
 
 
 class Channel:
@@ -244,9 +257,10 @@ def test_warm_channel_replacement_does_not_reread_durable_state(monkeypatch):
         await drain(runtime)
 
         assert reads["count"] == 1
-        assert len(channel.sent) == 2
-        assert channel.sent[0].deleted is True
-        assert channel.sent[1].deleted is False
+        # Warm replacement edits the cached card in place: no new post.
+        assert len(channel.sent) == 1
+        assert channel.sent[0].deleted is False
+        assert len(channel.sent[0].edits) == 1
         assert runtime._current_cards[(guild.id, channel.id)].user_id == second.id
 
     asyncio.run(scenario())
