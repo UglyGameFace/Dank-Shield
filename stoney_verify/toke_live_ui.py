@@ -1621,9 +1621,14 @@ def register_toke_runtime(bot: Any) -> None:
     # catch valid older cards when their message-specific ViewStore entry is
     # missing after reconnect/restart. All callbacks resolve the actual guild
     # and message ID against the durable sesh store before any mutation.
-    # Register before marking the runtime started: failure must not suppress
-    # future attempts or pretend that the button handler is available.
-    bot.add_view(TokeCheersView(starter_id=0, stoner_role_id=0))
+    # The catch-all view must NOT be constructed here: registration runs at
+    # import time with no running event loop, and a discord.py view built
+    # outside a loop gets no stopped-future, so ViewStore silently discards
+    # every press (the 2026-11-23 share-hub panel timeout). Construction is
+    # deferred to the on_ready listener below, which runs inside the bot's
+    # loop; the bot-attribute flag keeps it idempotent across reconnects and
+    # a failed add_view is retried on the next ready. Per-message instances
+    # restored by restore_active_views are unaffected.
     _STARTED_BOTS.add(ident)
 
     async def on_ready() -> None:
@@ -1635,6 +1640,13 @@ def register_toke_runtime(bot: Any) -> None:
             print(f"[toke] persistence failed: {type(exc).__name__}: {exc}")
         if _LOOP_TASK is None or _LOOP_TASK.done():
             _LOOP_TASK = asyncio.create_task(_expire_and_refresh(bot))
+        # Catch-all registration runs last so a failure can never block
+        # the restore or the maintenance loop; if add_view raises, the
+        # flag stays unset (discord.py logs the listener error) and the
+        # next on_ready refire retries.
+        if not bool(getattr(bot, "_toke_catchall_view_registered", False)):
+            bot.add_view(TokeCheersView(starter_id=0, stoner_role_id=0))
+            bot._toke_catchall_view_registered = True
 
     async def voice_update(member: discord.Member, before: discord.VoiceState, after: discord.VoiceState) -> None:
         await _on_toke_voice_state(member, before, after, bot=bot)

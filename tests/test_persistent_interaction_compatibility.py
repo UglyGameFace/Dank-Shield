@@ -207,6 +207,11 @@ def test_member_notice_runtime_does_not_mark_failed_registrations_successful(
     monkeypatch.setattr(members, "_NOTICE_DM_VIEW_REGISTERED", False)
     monkeypatch.setattr(members, "_NOTICE_WORKER_LISTENER_ATTACHED", False)
 
+    async def _no_process(_bot, **_kwargs) -> None:
+        return None
+
+    monkeypatch.setattr(members, "_process_due_member_notices", _no_process)
+
     fake = _FailOnceBot(fail_view_once=True, fail_listener_once=True)
     with pytest.raises(RuntimeError, match="on_ready listener"):
         members._start_member_notice_worker(fake)
@@ -215,6 +220,19 @@ def test_member_notice_runtime_does_not_mark_failed_registrations_successful(
     assert members._NOTICE_WORKER_LISTENER_ATTACHED is False
 
     members._start_member_notice_worker(fake)
-    assert members._NOTICE_DM_VIEW_REGISTERED is True
     assert members._NOTICE_WORKER_LISTENER_ATTACHED is True
     assert len(fake.listeners) == 1
+    # The DM view is NOT registered by the sync start: a view built with
+    # no running loop can never dispatch (2026-11-23 panel timeout). It
+    # registers inside the on_ready handler, and a failed add_view there
+    # stays retryable on the next ready instead of being marked done.
+    assert members._NOTICE_DM_VIEW_REGISTERED is False
+
+    async def fire_ready() -> None:
+        for callback, _name in fake.listeners:
+            await callback()
+
+    asyncio.run(fire_ready())
+    assert members._NOTICE_DM_VIEW_REGISTERED is False  # add_view failed once
+    asyncio.run(fire_ready())
+    assert members._NOTICE_DM_VIEW_REGISTERED is True

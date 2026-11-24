@@ -818,10 +818,21 @@ def register_voice_safety_consent(bot: object) -> None:
     global _REGISTERED
     if _REGISTERED:
         return
-    bot.add_view(VoiceSafetyConsentView())
 
     async def on_ready_voice_safety() -> None:
         await _restore_voice_safety_when_ready(bot)
+        # Construct the persistent consent view inside the loop: a view
+        # built at import time (no running loop) gets no stopped-future,
+        # so ViewStore silently discards every press (the 2026-11-23
+        # share-hub panel timeout). The bot-attribute flag keeps view
+        # registration idempotent across reconnects; if add_view raises,
+        # the flag stays unset (discord.py logs the listener error) and
+        # the next ready retries. Registration timing only — the consent
+        # behavior itself is unchanged. This runs after the restore call
+        # so a registration failure can never block it.
+        if not bool(getattr(bot, "_voice_safety_consent_view_registered", False)):
+            bot.add_view(VoiceSafetyConsentView())
+            bot._voice_safety_consent_view_registered = True  # type: ignore[attr-defined]
 
     bot.add_listener(on_ready_voice_safety, "on_ready")
     _REGISTERED = True
