@@ -644,13 +644,37 @@ def register_single_door(bot: Any, tree: Any) -> None:
 
     The context menu is intentionally not attached to the tree — see the
     module docstring's deviation note about the pinned command contract.
+
+    The view must NOT be constructed here: registration runs at import time
+    with no running event loop, and a discord.py view built outside a loop
+    gets no stopped-future, so ViewStore silently discards every press
+    (``_dispatch_item`` returns None — the 2026-11-23 panel timeout).
+    Construction is deferred to a one-shot ``on_ready`` listener, which
+    runs inside the bot's own loop; the bot-attribute flags keep both the
+    listener attach and the view registration idempotent across reconnects.
     """
     _ = tree
-    if bot is not None:
+    if bot is None:
+        return
+    if bool(getattr(bot, "_share_single_door_ready_listener_attached", False)):
+        return
+
+    async def _register_panel_view_on_ready() -> None:
+        if bool(getattr(bot, "_share_single_door_panel_view_registered", False)):
+            return
         try:
             bot.add_view(SingleDoorPanelView())
         except Exception as exc:
             print(f"⚠️ share_router single-door panel view failed: {type(exc).__name__}: {exc}")
+            return
+        bot._share_single_door_panel_view_registered = True
+
+    adder = getattr(bot, "add_listener", None)
+    if not callable(adder):
+        print("⚠️ share_router single-door panel listener failed: bot has no add_listener")
+        return
+    adder(_register_panel_view_on_ready, "on_ready")
+    bot._share_single_door_ready_listener_attached = True
 
 
 __all__ = [
