@@ -466,6 +466,20 @@ def _live_card_send_payload(rendered: LiveCardRender) -> dict[str, Any]:
     return payload
 
 
+def _live_card_edit_payload(rendered: LiveCardRender) -> dict[str, Any]:
+    # Message.edit semantics differ from send: the view is always passed so a
+    # stale platform-button view is cleared when the new render has none, and
+    # the rendered image replaces the old attachment instead of stacking.
+    payload: dict[str, Any] = {
+        "embed": rendered.embed,
+        "allowed_mentions": discord.AllowedMentions.none(),
+        "view": rendered.view,
+    }
+    if rendered.file is not None:
+        payload["attachments"] = [rendered.file]
+    return payload
+
+
 class LiveProfileCardRuntime(_core.LiveProfileCardRuntime):
     def __init__(
         self,
@@ -823,7 +837,67 @@ class LiveProfileCardRuntime(_core.LiveProfileCardRuntime):
         if not self._is_latest(key, trigger):
             return
 
-        # Delete before send. Briefly showing no card is preferable to ever
+        # Edit the existing card in place whenever we hold it. An edit raises
+        # no new channel notification, while delete+repost notified everyone
+        # watching the channel on every speaker change. The tradeoff is the
+        # card keeps its original position instead of moving beneath the
+        # latest speaker; that is the behavior Felix asked for (2026-11-24).
+        if current is not None and current.message is not None:
+            try:
+                await current.message.edit(**_live_card_edit_payload(rendered))
+            except discord.NotFound:
+                # The card vanished mid-cycle; fall through and post fresh.
+                current = None
+            except Exception as exc:
+                # Never fall back to a fresh post here: that would recreate
+                # the extra notification this path exists to avoid.
+                print(
+                    "⚠️ live_profile_card edit failed "
+                    f"guild={key[0]} channel={key[1]} user={trigger.user_id} "
+                    f"error={type(exc).__name__}: {exc}"
+                )
+                return
+            if current is not None:
+                if self._is_latest(key, trigger):
+                    try:
+                        await upsert_live_card_state(
+                            key[0],
+                            key[1],
+                            message_id=int(current.message_id),
+                            user_id=int(trigger.user_id),
+                            trigger_message_id=int(trigger.message_id),
+                        )
+                    except Exception as exc:
+                        # The visible card is already correct; the stale row
+                        # reconciles from the card's own marker next pass.
+                        print(
+                            "⚠️ live_profile_card state write failed after edit "
+                            f"guild={key[0]} channel={key[1]} user={trigger.user_id} "
+                            f"error={type(exc).__name__}: {exc}"
+                        )
+                    self._current_cards[key] = _CurrentCard(
+                        message_id=int(current.message_id),
+                        user_id=int(trigger.user_id),
+                        trigger_message_id=int(trigger.message_id),
+                        message=current.message,
+                    )
+                    self._last_posted[key] = (int(trigger.user_id), monotonic())
+                    render_ms = int((monotonic() - render_started) * 1000)
+                    received_at = self._trigger_received_at.pop(
+                        (key[0], key[1], trigger.message_id),
+                        render_started,
+                    )
+                    total_ms = int((monotonic() - received_at) * 1000)
+                    print(
+                        "✅ live_profile_card edited_in_place one_per_channel "
+                        f"guild={key[0]} channel={key[1]} user={trigger.user_id} "
+                        f"message={current.message_id} trigger={trigger.message_id} "
+                        f"source={source} render_ms={render_ms} total_ms={total_ms}"
+                    )
+                return
+
+        # No editable card (first card in the channel, or it vanished above):
+        # delete before send. Briefly showing no card is preferable to ever
         # showing two cards or a card beneath the wrong speaker.
         if current is not None:
             removed = (

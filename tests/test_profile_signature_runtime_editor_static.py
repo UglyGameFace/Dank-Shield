@@ -8,9 +8,20 @@ def test_profile_channel_fallback_requires_image_attachment_permission():
 
 def test_live_runtime_does_not_send_explicit_null_view():
     source = Path("stoney_verify/profile_card_runtime.py").read_text(encoding="utf-8")
-    assert 'if rendered.view is not None:' in source
-    assert 'payload["view"] = rendered.view' in source
-    assert '"view": rendered.view' not in source
+    send_payload = source.split("def _live_card_send_payload", 1)[1].split("\n\n\n", 1)[0]
+    assert 'if rendered.view is not None:' in send_payload
+    assert 'payload["view"] = rendered.view' in send_payload
+    assert '"view": rendered.view' not in send_payload
+
+
+def test_live_runtime_edit_payload_always_sets_view():
+    # Edits are the opposite of sends: the view must be passed explicitly
+    # (None included) so a stale platform-button view is cleared when the
+    # new render has none, and the image replaces the old attachment.
+    source = Path("stoney_verify/profile_card_runtime.py").read_text(encoding="utf-8")
+    edit_payload = source.split("def _live_card_edit_payload", 1)[1].split("\n\n\n", 1)[0]
+    assert '"view": rendered.view' in edit_payload
+    assert 'payload["attachments"] = [rendered.file]' in edit_payload
 
 
 def test_live_runtime_logs_send_failures_instead_of_swallowing_them():
