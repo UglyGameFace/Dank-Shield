@@ -1013,6 +1013,7 @@ _SHORT_SHARE_CASES = (
     ("https://vt.tiktok.com/Short1/", "https://www.tiktok.com/@creator/video/7555555555555555555", "tiktok"),
     ("https://fb.watch/ABCabc123/", "https://www.facebook.com/watch/?v=123456789", "facebook"),
     ("https://www.facebook.com/share/r/ABCabc123/", "https://www.facebook.com/reel/123456789", "facebook"),
+    ("https://www.facebook.com/share/1AbC2dEfG/", "https://www.facebook.com/reel/123456789", "facebook"),
     ("https://redd.it/abc123", "https://www.reddit.com/r/test/comments/abc123/post/", "reddit"),
     ("https://www.reddit.com/r/test/s/ABC123", "https://www.reddit.com/r/test/comments/abc123/post/", "reddit"),
     ("https://www.instagram.com/share/reel/ABC123/", "https://www.instagram.com/reel/XYZ123/", "instagram"),
@@ -1252,6 +1253,75 @@ def test_supported_short_share_redirect_uses_same_provider_and_preserves_origina
     assert asyncio.run(media._expand_short_share_url("https://fb.watch/ABCabc123/")) == (
         "https://www.facebook.com/watch/?v=123456789"
     )
+    assert response.released
+
+
+@pytest.mark.parametrize(
+    "typed_share_url",
+    (
+        "https://www.facebook.com/share/r/ABCabc123/",
+        "https://www.facebook.com/share/v/ABCabc123/",
+        "https://www.facebook.com/share/p/ABCabc123/",
+        "https://www.facebook.com/share/reel/ABCabc123/",
+        "https://www.facebook.com/share/video/ABCabc123/",
+        "https://www.facebook.com/share/post/ABCabc123/",
+    ),
+)
+def test_facebook_typed_share_paths_still_resolve_as_share_links(typed_share_url: str) -> None:
+    assert media._short_share_provider(typed_share_url) == "facebook"
+
+
+@pytest.mark.parametrize(
+    "non_share_url",
+    (
+        "https://www.facebook.com/profile.php?id=123",
+        "https://www.facebook.com/groups/123/permalink/456/",
+        "https://www.facebook.com/watch/?v=123",
+        "https://www.facebook.com/someuser/posts/123",
+        "https://www.facebook.com/share/",
+        "https://www.facebook.com/share/r/",
+        "https://www.facebook.com/share/1AbC2dEfG/extra",
+        # The generic single-token form is Facebook-only; Instagram keeps
+        # requiring a typed share path.
+        "https://www.instagram.com/share/1AbC2dEfG/",
+    ),
+)
+def test_non_share_paths_are_not_treated_as_share_links(non_share_url: str) -> None:
+    assert not media._short_share_provider(non_share_url)
+
+
+def test_facebook_generic_share_token_expands_to_same_provider_permalink(monkeypatch) -> None:
+    class Response:
+        def __init__(self):
+            self.released = False
+
+        def release(self):
+            self.released = True
+
+    class Session:
+        def __init__(self, **_kwargs):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *_args):
+            return None
+
+    response = Response()
+    received: list[str] = []
+
+    async def fake_public_get(_session, url, **kwargs):
+        received.append(url)
+        return response, "https://www.facebook.com/watch/?v=123456789"
+
+    monkeypatch.setattr(media.aiohttp, "ClientSession", Session)
+    monkeypatch.setattr(media, "public_tcp_connector", lambda **_kwargs: object())
+    monkeypatch.setattr(media, "public_get", fake_public_get)
+    assert asyncio.run(media._expand_short_share_url("https://www.facebook.com/share/1AbC2dEfG/")) == (
+        "https://www.facebook.com/watch/?v=123456789"
+    )
+    assert received == ["https://www.facebook.com/share/1AbC2dEfG/"]
     assert response.released
 
 

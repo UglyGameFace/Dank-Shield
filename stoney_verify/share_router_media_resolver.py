@@ -478,6 +478,12 @@ def media_url_identity(value: str) -> str:
 _TIKTOK_SHORT_PATH_RE = re.compile(r"^/t/[A-Za-z0-9_-]+/?$", re.IGNORECASE)
 _SHARE_TOKEN_PATH_RE = re.compile(r"^/[A-Za-z0-9_-]+/?$")
 _SHARE_PATH_RE = re.compile(r"^/share/(?:r|v|p|reel|video|post)/[A-Za-z0-9_-]+/?$", re.IGNORECASE)
+# Facebook also issues generic share links with a single opaque token and no
+# type segment (e.g. /share/1AbC2dEfG/). A lone type segment (/share/r/) is an
+# incomplete typed link, not a token, so the reserved names are excluded.
+_FACEBOOK_GENERIC_SHARE_PATH_RE = re.compile(
+    r"^/share/(?!(?:r|v|p|reel|video|post)/?$)[A-Za-z0-9_-]+/?$", re.IGNORECASE
+)
 _REDDIT_SHARE_PATH_RE = re.compile(r"^/r/[^/]+/s/[A-Za-z0-9_-]+/?$", re.IGNORECASE)
 _SHORT_SHARE_TIMEOUT_SECONDS = 6.0
 
@@ -497,7 +503,9 @@ def _short_share_provider(value: str) -> str:
     elif provider == "facebook":
         if host == "fb.watch" and _SHARE_TOKEN_PATH_RE.fullmatch(path):
             return provider
-        if _host_matches(host, "facebook.com") and _SHARE_PATH_RE.fullmatch(path):
+        if _host_matches(host, "facebook.com") and (
+            _SHARE_PATH_RE.fullmatch(path) or _FACEBOOK_GENERIC_SHARE_PATH_RE.fullmatch(path)
+        ):
             return provider
     elif provider == "reddit":
         if host == "redd.it" and _SHARE_TOKEN_PATH_RE.fullmatch(path):
