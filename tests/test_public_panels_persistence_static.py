@@ -49,13 +49,23 @@ def test_private_builders_can_expire_but_public_panels_cannot():
 def test_slow_profile_role_actions_ack_before_work():
     assert "async def _ack_profile_action" in PROFILE
 
+    # Picks and clears ack through _ack_profile_update: presses on the
+    # ephemeral v2 editor/picker get a deferred message update (so the
+    # same message can be replaced with the refreshed editor), and every
+    # other press falls back to the classic _ack_profile_action. Either
+    # way the ack still happens before any role work.
+    update_start = PROFILE.index("async def _ack_profile_update")
+    update_end = PROFILE.index("async def _replace_profile_message_with_editor", update_start)
+    assert "await _ack_profile_action(interaction)" in PROFILE[update_start:update_end]
+    assert "await interaction.response.defer()" in PROFILE[update_start:update_end]
+
     select_start = PROFILE.index('if suffix.startswith("select:")')
     select_end = PROFILE.index('if suffix == "clear"', select_start)
-    assert "await _ack_profile_action(interaction)" in PROFILE[select_start:select_end]
+    assert "await _ack_profile_update(interaction)" in PROFILE[select_start:select_end]
 
     clear_start = PROFILE.index('if suffix == "clear"')
     clear_end = PROFILE.index('if suffix == "missing"', clear_start)
-    assert "await _ack_profile_action(interaction)" in PROFILE[clear_start:clear_end]
+    assert "await _ack_profile_update(interaction)" in PROFILE[clear_start:clear_end]
 
     self_role_start = PROFILE.index("async def _handle_self_role")
     self_role_end = PROFILE.index("def _panel_guard_custom_id", self_role_start)
