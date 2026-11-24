@@ -463,9 +463,21 @@ jobs:
                 eligible.push({name: branch.name, sha: branch.commit.sha, pr: pr.number});
               }
               eligible.sort((a,b) => a.name.localeCompare(b.name));
-              const batch = eligible.slice(0, 12);
+              // Reviewed cleanup must page the same stable candidate ordering
+              // in both preview and delete. Previously it always selected
+              // the first 12, leaving later eligible refs unreachable.
+              const requestedReviewedBatch = String(process.env.CLEANUP_BATCH_INDEX || '0');
+              if (!/^(0|[1-9][0-9]{0,3})$/.test(requestedReviewedBatch)) {
+                throw new Error('Reviewed batch_index must be an integer from 0 to 9999');
+              }
+              const reviewedBatchIndex = Number(requestedReviewedBatch);
+              const reviewedBatchCount = Math.ceil(eligible.length / 12);
+              if (reviewedBatchIndex > 0 && reviewedBatchIndex >= reviewedBatchCount) {
+                throw new Error('Reviewed batch_index exceeds current eligible batches');
+              }
+              const batch = eligible.slice(reviewedBatchIndex * 12, (reviewedBatchIndex + 1) * 12);
               const fingerprint = require('crypto').createHash('sha256')
-                .update(JSON.stringify({mainSha,batch,effectiveDeployBranch})).digest('hex')
+                .update(JSON.stringify({mainSha,batch,reviewedBatchIndex,effectiveDeployBranch})).digest('hex')
                 .slice(0, 16).toUpperCase();
               const token = 'DELETE_REVIEWED_' + fingerprint;
               // The action run summary is not accessible to all authorized
@@ -475,7 +487,7 @@ jobs:
               // authenticated actor, live ref, current main and branch leases.
               if (!deleteReviewed) {
                 core.info('Reviewed retirement preview: ' + JSON.stringify({
-                  mainSha, effectiveDeployBranch, eligible: eligible.length,
+                  mainSha, effectiveDeployBranch, reviewedBatchIndex, reviewedBatchCount, eligible: eligible.length,
                   before: branches.length, batch
                 }));
                 core.info('Reviewed retirement confirmation token: ' + token);
