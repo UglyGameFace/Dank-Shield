@@ -3776,7 +3776,7 @@ class ExternalAtlasPublishModal(discord.ui.Modal, title="Advertise This Gaming G
         min_length=1, max_length=2,
     )
     adult = discord.ui.TextInput(
-        label="18+ players only? YES or NO",
+        label="21+ players only? YES or NO",
         placeholder="YES if your community is age-restricted",
         min_length=2, max_length=3,
     )
@@ -3806,7 +3806,7 @@ class ExternalAtlasPublishModal(discord.ui.Modal, title="Advertise This Gaming G
             return await _followup(interaction, "Choose 1, 2, 4, 12 or 24 hours.")
         adult_text = str(self.adult.value or "").strip().upper()
         if adult_text not in {"YES", "NO"}:
-            return await _followup(interaction, "Choose YES or NO for the 18+ audience.")
+            return await _followup(interaction, "Choose YES or NO for the 21+ audience.")
         guild_age_level = getattr(getattr(interaction.guild, "nsfw_level", None), "name", "")
         adult_only = adult_text == "YES" or guild_age_level == "explicit"
         from ..community_lfg_atlas_publishing import (
@@ -3831,7 +3831,7 @@ class ExternalAtlasPublishModal(discord.ui.Modal, title="Advertise This Gaming G
             "✅ External gaming advertisement **queued**, not yet published. "
             "Your guild's staff-approved invite, game and region will be public on Atlas Gaming "
             "when the provider confirms it. No member IDs or session notes are shared. " +
-            ("Audience: 18+ only. " if adult_only else "Audience: general gaming. ") +
+            ("Audience: 21+ only. " if adult_only else "Audience: general gaming. ") +
             "Use **External Ad Status** to check confirmation and **Remove External Ad** to revoke.",
         )
 
