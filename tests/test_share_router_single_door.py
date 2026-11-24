@@ -645,26 +645,84 @@ def test_share_link_modal_on_submit_uses_snapshot(monkeypatch) -> None:
     assert ("22", True) in [(c.value, c.default) for c in view.choices]
 
 
+class FakeReadyBot:
+    """Bot double whose add_view feeds a real discord.py ViewStore."""
+
+    def __init__(self) -> None:
+        from discord.ui.view import ViewStore
+
+        self.store = ViewStore(SimpleNamespace())
+        self.views: list = []
+        self.listeners: dict[str, list] = {}
+
+    def add_view(self, view, message_id=None) -> None:
+        self.views.append(view)
+        self.store.add_view(view, message_id=message_id)
+
+    def add_listener(self, coro_fn, name: str) -> None:
+        self.listeners.setdefault(name, []).append(coro_fn)
+
+
+class FakeTree:
+    def __init__(self) -> None:
+        self.added: list = []
+
+    def add_command(self, command) -> None:
+        self.added.append(command)
+
+    def get_command(self, *_args, **_kwargs):
+        return None
+
+
 def test_register_single_door_never_touches_command_tree() -> None:
     """The pinned command contract forbids a second context-menu root."""
-    added: list = []
+    tree = FakeTree()
+    bot = FakeReadyBot()
+    door.register_single_door(bot, tree)
+    assert tree.added == []
+    # Registration is import-time/sync: the view must NOT be built or added
+    # here (see the dispatch regression test below) — only the on_ready
+    # listener is attached, exactly once even if registration repeats.
+    assert bot.views == []
+    assert len(bot.listeners.get("on_ready", [])) == 1
+    door.register_single_door(bot, tree)
+    assert len(bot.listeners.get("on_ready", [])) == 1
 
-    class FakeTree:
-        def add_command(self, command) -> None:
-            added.append(command)
 
-        def get_command(self, *_args, **_kwargs):
-            return None
+def test_registered_panel_view_actually_dispatches() -> None:
+    """Regression: a view constructed with no running loop is undispatchable.
 
-    class FakeBot:
-        def __init__(self) -> None:
-            self.views: list = []
-
-        def add_view(self, view) -> None:
-            self.views.append(view)
-
-    bot = FakeBot()
+    discord.py's BaseView only creates its stopped-future when a loop is
+    running at construction; ViewStore.add_view never creates it for a
+    timeout=None view, and _dispatch_item silently returns None when it is
+    missing — every panel press timed out (2026-11-23). Production
+    registration is sync (import time), so the view must be constructed
+    inside the on_ready listener instead.
+    """
+    bot = FakeReadyBot()
     door.register_single_door(bot, FakeTree())
-    assert added == []
-    assert len(bot.views) == 1
-    assert isinstance(bot.views[0], door.SingleDoorPanelView)
+    assert bot.views == []
+
+    async def main() -> None:
+        for listener in bot.listeners["on_ready"]:
+            await listener()
+        # A reconnect refire must not register a second view.
+        for listener in bot.listeners["on_ready"]:
+            await listener()
+        assert len(bot.views) == 1
+        view = bot.views[0]
+        assert isinstance(view, door.SingleDoorPanelView)
+        stopped = view._BaseView__stopped
+        assert stopped is not None
+        assert not stopped.done()
+        key = (door.discord.ComponentType.button.value, door.PANEL_SHARE_CUSTOM_ID)
+        item = bot.store._views[None][key]
+        task = view._dispatch_item(item, FakePanelInteraction())
+        assert task is not None
+        task.cancel()
+        try:
+            await task
+        except asyncio.CancelledError:
+            pass
+
+    run(main())
