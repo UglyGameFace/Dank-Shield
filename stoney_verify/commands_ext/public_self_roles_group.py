@@ -516,6 +516,80 @@ async def _reply(interaction: discord.Interaction, content: str, *, ok: bool = T
         pass
 
 
+def _profile_press_can_update_in_place(interaction: discord.Interaction) -> bool:
+    """True when a press sits on one of our own ephemeral v2 profile surfaces.
+
+    The refreshed profile editor and its category picker are components-v2
+    ephemerals owned by the pressing member, so the message behind the
+    press may be replaced in place once roles are applied. Presses on the
+    legacy posted panels (public messages) or on classic-embed ephemerals
+    (the Member Setup interests picker, the cosmetics picker) must never
+    be edited in place — they keep the followup-reply flow.
+    """
+
+    message = getattr(interaction, "message", None)
+    flags = getattr(message, "flags", None)
+    return bool(
+        message is not None
+        and getattr(flags, "ephemeral", False)
+        and getattr(flags, "components_v2", False)
+    )
+
+
+async def _ack_profile_update(interaction: discord.Interaction) -> bool:
+    """Acknowledge a profile mutation press (pick / clear).
+
+    Returns True when the press can update its own message in place: the
+    press is acknowledged with a deferred message update (no ephemeral
+    "thinking" response), so :func:`_replace_profile_message_with_editor`
+    can later swap that exact message for the refreshed editor. Every
+    other press keeps the classic thinking ack from
+    :func:`_ack_profile_action` and reports through a followup reply.
+    """
+
+    if not _profile_press_can_update_in_place(interaction):
+        await _ack_profile_action(interaction)
+        return False
+
+    try:
+        if not interaction.response.is_done():
+            await interaction.response.defer()
+    except Exception:
+        pass
+    return True
+
+
+async def _replace_profile_message_with_editor(
+    interaction: discord.Interaction,
+    member: discord.Member,
+    notice: str,
+) -> bool:
+    """Swap the pressed ephemeral message for a freshly built profile editor.
+
+    The editor is rebuilt from the member's roles *after* the mutation was
+    applied, so what the member ends up looking at can never be the stale
+    pre-pick snapshot. Returns False (leaving the caller to fall back to a
+    plain reply) when the edit is unavailable for any reason.
+    """
+
+    try:
+        setup_review = await _profile_setup_review_notice(member)
+        layout = ProfileEditorLayout(member, setup_review=setup_review, notice=notice)
+        if interaction.response.is_done():
+            await interaction.edit_original_response(
+                view=layout,
+                allowed_mentions=discord.AllowedMentions.none(),
+            )
+        else:
+            await interaction.response.edit_message(
+                view=layout,
+                allowed_mentions=discord.AllowedMentions.none(),
+            )
+        return True
+    except Exception:
+        return False
+
+
 def _all_profile_role_names() -> tuple[str, ...]:
     seen: set[str] = set()
     out: list[str] = []
@@ -2117,11 +2191,18 @@ def _profile_section_summary(member: discord.Member, names: tuple[str, ...]) -> 
 class ProfileEditorLayout(discord.ui.LayoutView):
     """Private profile editor: every section shows its value with the action beside it."""
 
-    def __init__(self, member: discord.Member, *, setup_review: str = "") -> None:
+    def __init__(self, member: discord.Member, *, setup_review: str = "", notice: str = "") -> None:
         super().__init__(timeout=300)
         items: list[discord.ui.Item] = [
             cards.heading("Your profile", "Tap **Change** on anything you want to update."),
         ]
+        if notice:
+            # What just changed, shown by the refreshed editor that replaced
+            # the picker / previous editor after a pick or a clear. The
+            # notice takes the divider's slot below the heading: the editor
+            # already sits at Discord's 40-component ceiling when a setup
+            # review is also shown, so it cannot cost an extra component.
+            items.append(cards.text(notice))
         if setup_review:
             items.append(
                 cards.line_with_action(
@@ -2129,7 +2210,8 @@ class ProfileEditorLayout(discord.ui.LayoutView):
                     cards.button("Review", f"{PROFILE_PREFIX}member_setup", style="primary"),
                 )
             )
-        items.append(cards.divider())
+        if not notice:
+            items.append(cards.divider())
 
         for key, (_emoji, label, names, _desc) in PROFILE_CATEGORIES.items():
             value, has_value = _profile_section_summary(member, names)
@@ -2379,10 +2461,69 @@ class _ProfileCategoryPageButton(discord.ui.Button):
 
     async def callback(self, interaction: discord.Interaction) -> None:  # type: ignore[override]
         view = self.view
+        if isinstance(view, ProfileCategoryPickerLayout):
+            page = max(0, min(view.page + self.delta, view.pages - 1))
+            await interaction.response.edit_message(view=view._for_page(page))
+            return
         if not isinstance(view, ProfileCategorySelectView):
             return
         page = max(0, min(view.page + self.delta, view.pages - 1))
         await interaction.response.edit_message(view=view._for_page(page))
+
+
+class ProfileCategoryPickerLayout(discord.ui.LayoutView):
+    """Components-v2 shell for one profile category picker.
+
+    The category picker used to be a classic embed + ``ProfileCategorySelectView``
+    ephemeral. That made it a dead end for the refresh flow: a classic
+    message cannot become the components-v2 :class:`ProfileEditorLayout`,
+    so after a pick the member was left looking at stale surfaces. This
+    layout hosts the *same* house picker — same legacy select custom_id,
+    same choices, same page buttons — inside a v2 card, so once
+    ``_handle_profile_interaction`` applies a pick it can replace this
+    message with the refreshed editor in place.
+
+    The picker's own items are transferred out of a throwaway
+    :class:`ProfileCategorySelectView`; the select keeps pointing at that
+    instance as its logical owner (its ``on_pick`` stays a deliberate
+    no-op — the canonical listener applies picks, exactly as before).
+    """
+
+    def __init__(self, guild: discord.Guild, member: discord.Member, category_key: str, *, page: int = 0) -> None:
+        super().__init__(timeout=300)
+        self._guild = guild
+        self._member = member
+        self.category_key = str(category_key)
+        self.member_id = int(member.id)
+        picker = ProfileCategorySelectView(guild, member, category_key, page=page)
+        self.picker = picker
+        self.page = picker.page
+        self.pages = picker.pages
+
+        emoji, label, _names, desc = PROFILE_CATEGORIES.get(
+            self.category_key,
+            ("🎭", "Profile Roles", (), ""),
+        )
+        selects: list[discord.ui.Item] = []
+        buttons: list[discord.ui.Item] = []
+        for child in list(picker.children):
+            picker.remove_item(child)
+            if isinstance(child, discord.ui.Select):
+                selects.append(child)
+            else:
+                buttons.append(child)
+
+        items: list[discord.ui.Item] = [
+            cards.heading(f"{emoji} {label}", desc),
+            cards.divider(),
+        ]
+        items.extend(cards.row(select) for select in selects)
+        if buttons:
+            items.append(cards.row(*buttons))
+        self.add_item(cards.card(*items))
+
+    def _for_page(self, page: int) -> "ProfileCategoryPickerLayout":
+        return ProfileCategoryPickerLayout(self._guild, self._member, self.category_key, page=page)
 
 
 class MissingIdentityModal(discord.ui.Modal, title="Missing Identity?"):
@@ -3015,17 +3156,19 @@ async def _handle_profile_interaction(interaction: discord.Interaction) -> bool:
         if not payload:
             await _reply(interaction, "That profile section no longer exists.", ok=False)
             return True
-        emoji, label, _names, desc = payload
+        # The picker is a components-v2 ephemeral so a pick can replace
+        # this very message with the refreshed profile editor (see
+        # ProfileCategoryPickerLayout); the classic embed picker could
+        # never become the v2 editor and left members on stale surfaces.
         await interaction.response.send_message(
-            embed=discord.Embed(title=f"{emoji} {label}", description=desc, color=discord.Color.blurple()),
-            view=ProfileCategorySelectView(guild, member, category),
+            view=ProfileCategoryPickerLayout(guild, member, category),
             ephemeral=True,
             allowed_mentions=discord.AllowedMentions.none(),
         )
         return True
 
     if suffix.startswith("select:"):
-        await _ack_profile_action(interaction)
+        in_place = await _ack_profile_update(interaction)
         category = suffix.split(":", 1)[1]
         # Paged category pickers suffix extra pages as ``:p{page}`` on
         # the legacy id; the ``select:`` prefix match above is what
@@ -3071,11 +3214,18 @@ async def _handle_profile_interaction(interaction: discord.Interaction) -> bool:
             from .public_profile_cards import invalidate_member_live_cards
 
             await invalidate_member_live_cards(interaction.client, guild, member.id)
-        await _reply(interaction, "\n".join(changes) if changes else "No profile changes needed.", ok=True)
+        summary = "\n".join(changes) if changes else "No profile changes needed."
+        # When the pick happened on the v2 picker, the member ends up
+        # looking at a refreshed editor (built from their post-pick
+        # roles) instead of a bare confirmation stacked over the stale
+        # editor they started from.
+        if in_place and await _replace_profile_message_with_editor(interaction, member, f"✅ {summary}"):
+            return True
+        await _reply(interaction, summary, ok=True)
         return True
 
     if suffix == "clear":
-        await _ack_profile_action(interaction)
+        in_place = await _ack_profile_update(interaction)
         roles: list[discord.Role] = []
         for category in PROFILE_CATEGORIES:
             roles.extend(
@@ -3089,11 +3239,15 @@ async def _handle_profile_interaction(interaction: discord.Interaction) -> bool:
                 from .public_profile_cards import invalidate_member_live_cards
 
                 await invalidate_member_live_cards(interaction.client, guild, member.id)
-                await _reply(interaction, "Removed your optional profile tags.", ok=True)
             except Exception as exc:
                 await _reply(interaction, f"Could not clear your profile tags: {type(exc).__name__}.", ok=False)
+                return True
+            summary = "Removed your optional profile tags."
         else:
-            await _reply(interaction, "You do not have any optional profile tags from this panel.", ok=True)
+            summary = "You do not have any optional profile tags from this panel."
+        if in_place and await _replace_profile_message_with_editor(interaction, member, f"✅ {summary}"):
+            return True
+        await _reply(interaction, summary, ok=True)
         return True
 
     if suffix == "missing":
