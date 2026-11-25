@@ -227,6 +227,35 @@ async def _run_dm_download(
     )
 
 
+async def _delete_quietly(message: Any) -> None:
+    """Best-effort delete: cleanup must never fail the share itself."""
+    if message is None:
+        return
+    try:
+        await message.delete()
+    except Exception:
+        pass
+
+
+async def _dm_link_back(author: Any, url: str, *, what: str) -> bool:
+    """DM the author their link so deleting the door post loses nothing.
+
+    Returns True only when the DM actually landed; callers must keep the
+    original post when this returns False (closed DMs, no URL to return).
+    """
+    if author is None or not url:
+        return False
+    try:
+        await author.send(
+            f"🔗 Your Share Router link ({what}) — here it is so nothing "
+            f"is lost:\n{url}",
+            allowed_mentions=discord.AllowedMentions.none(),
+        )
+        return True
+    except Exception:
+        return False
+
+
 async def _picker_pick(
     interaction: discord.Interaction,
     value: str,
@@ -237,6 +266,7 @@ async def _picker_pick(
     member = interaction.user
     if guild is None or not isinstance(member, discord.Member):
         return
+    ctx["resolved"] = True  # A pick settles the prompt: no timeout cleanup.
     await interaction.response.defer(ephemeral=True, thinking=True)
     url = str(ctx.get("url") or "")
     if value == DM_VALUE:
@@ -247,6 +277,11 @@ async def _picker_pick(
             )
             return
         await _run_dm_download(interaction, guild=guild, member=member, url=url)
+        if ctx.get("cleanup_source"):
+            # Door drop: the file is on its way to the member's DMs, so the
+            # hub keeps nothing — delete the original post and the prompt.
+            await _delete_quietly(ctx.get("message"))
+            await _delete_quietly(ctx.get("prompt_message"))
         return
     target_id = int(value or 0)
     target = guild.get_channel(target_id)
@@ -268,12 +303,9 @@ async def _picker_pick(
             f"✅ Shared to {target.mention}.",
             ephemeral=True, allowed_mentions=discord.AllowedMentions.none(),
         )
-        prompt = ctx.get("prompt_message")
-        if prompt is not None:
-            try:
-                await prompt.edit(content="✅ Shared — thanks!", view=None)
-            except Exception:
-                pass
+        # The ephemeral confirmation above is the receipt; the public
+        # prompt is deleted so the door channel stays clean.
+        await _delete_quietly(ctx.get("prompt_message"))
     else:
         await interaction.followup.send(
             "⚠️ That share could not be delivered there. You should have a DM "
@@ -313,15 +345,65 @@ def build_picker_view(
 
     async def on_cancel(interaction: discord.Interaction) -> None:
         prompt = ctx.get("prompt_message")
-        if prompt is not None:
+        if not ctx.get("cleanup_source") or prompt is None:
+            # Panel/context flows: nothing in the door channel to clean.
+            if prompt is not None:
+                try:
+                    await prompt.edit(content="Share cancelled — your post was kept.", view=None)
+                    return
+                except Exception:
+                    pass
+            await interaction.response.edit_message(
+                content="Share cancelled.", embed=None, view=None,
+            )
+            return
+        ctx["resolved"] = True
+        url = str(ctx.get("url") or "")
+        if await _dm_link_back(interaction.user, url, what="share cancelled"):
             try:
-                await prompt.edit(content="Share cancelled — your post was kept.", view=None)
-                return
+                await interaction.response.send_message(
+                    "Share cancelled — I sent your link to your DMs and "
+                    "cleaned up the channel.",
+                    ephemeral=True,
+                    allowed_mentions=discord.AllowedMentions.none(),
+                )
             except Exception:
                 pass
-        await interaction.response.edit_message(
-            content="Share cancelled.", embed=None, view=None,
-        )
+            await _delete_quietly(ctx.get("message"))
+            await _delete_quietly(prompt)
+            return
+        # The DM did not land: keep the original post so the link is not
+        # lost, and say so on the prompt itself.
+        try:
+            await prompt.edit(
+                content="Share cancelled — I couldn't DM you the link, "
+                        "so your post was kept.",
+                view=None,
+            )
+        except Exception:
+            try:
+                await interaction.response.edit_message(
+                    content="Share cancelled — I couldn't DM you the link, "
+                            "so your post was kept.",
+                    embed=None, view=None,
+                )
+            except Exception:
+                pass
+
+    async def on_timeout() -> None:
+        # No interaction exists here, so the receipt is the DM itself.
+        # Door drops only: DM the link back first; delete the original
+        # only when that DM landed, but always remove the prompt.
+        if ctx.get("resolved") or not ctx.get("cleanup_source"):
+            return
+        ctx["resolved"] = True
+        prompt = ctx.get("prompt_message")
+        source = ctx.get("message")
+        url = str(ctx.get("url") or "")
+        author = getattr(source, "author", None)
+        if await _dm_link_back(author, url, what="share timed out"):
+            await _delete_quietly(source)
+        await _delete_quietly(prompt)
 
     return DankPickerView(
         author_id=int(author_id),
@@ -332,6 +414,7 @@ def build_picker_view(
         title="Share Router",
         cancel_label="Cancel",
         on_cancel=on_cancel,
+        on_timeout=on_timeout,
     )
 
 
