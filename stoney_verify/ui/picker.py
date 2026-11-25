@@ -164,6 +164,7 @@ class DankPickerView(discord.ui.View):
         include_cancel: bool = True,
         on_home: Optional[Callable[[discord.Interaction], Awaitable[None]]] = None,
         on_cancel: Optional[Callable[[discord.Interaction], Awaitable[None]]] = None,
+        on_timeout: Optional[Callable[[], Awaitable[None]]] = None,
     ) -> None:
         super().__init__(timeout=timeout)
         self.author_id = int(author_id or 0)
@@ -175,6 +176,7 @@ class DankPickerView(discord.ui.View):
         self.allow_anyone = bool(allow_anyone)
         self.on_home = on_home
         self.on_cancel = on_cancel
+        self._timeout_callback = on_timeout
         self.add_item(_DankPickerSelect(self))
         if on_home is not None:
             self.add_item(_PickerHomeButton(label=home_label))
@@ -183,6 +185,15 @@ class DankPickerView(discord.ui.View):
 
     async def interaction_check(self, interaction: discord.Interaction) -> bool:
         return await _owner_check(interaction, author_id=self.author_id, allow_anyone=self.allow_anyone)
+
+    async def on_timeout(self) -> None:
+        """Run the optional timeout callback (default: nothing changes)."""
+        callback = self._timeout_callback
+        if callback is not None:
+            try:
+                await callback()
+            except Exception:
+                pass
 
     @property
     def options(self) -> list[discord.SelectOption]:

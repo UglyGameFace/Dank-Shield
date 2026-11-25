@@ -348,13 +348,24 @@ class FakeInteraction:
         self.user = member
         self.client = None
         self.followups: list[str] = []
+        self.response_sends: list[str] = []
+        self.response_edits: list[str] = []
         self.response = SimpleNamespace(
             defer=self._defer, is_done=lambda: True,
+            send_message=self._response_send, edit_message=self._response_edit,
         )
         self.followup = SimpleNamespace(send=self._followup)
 
     async def _defer(self, **_kwargs):
         return None
+
+    async def _response_send(self, content: str = "", **_kwargs):
+        self.response_sends.append(content)
+        return SimpleNamespace(id=1)
+
+    async def _response_edit(self, content: str = "", **_kwargs):
+        self.response_edits.append(content)
+        return SimpleNamespace(id=1)
 
     async def _followup(self, content: str = "", **_kwargs):
         self.followups.append(content)
@@ -406,6 +417,160 @@ def test_picker_dm_pick_runs_gated_download_core(monkeypatch) -> None:
     assert len(calls) == 1
     assert calls[0]["url"] == "https://youtu.be/x"
     assert calls[0]["member"] is member
+
+
+# ---------------------------------------------------------------------------
+# Picker cleanup: the door channel must stay clean
+# ---------------------------------------------------------------------------
+
+
+class FakeDeletableMessage:
+    def __init__(self, message_id: int = 555, author=None) -> None:
+        self.id = message_id
+        self.author = author
+        self.deleted = False
+        self.edits: list[dict] = []
+
+    async def delete(self):
+        self.deleted = True
+
+    async def edit(self, **kwargs):
+        self.edits.append(kwargs)
+        return self
+
+
+class FailDM(FakeMember):
+    async def send(self, content: str, **_kwargs):
+        raise RuntimeError("Cannot send messages to this user")
+
+
+def _picker_destinations():
+    return [{
+        "target_channel_id": 22, "label": "Gaming Clips", "keywords": "",
+        "target": FakeTextChannel(22, "gaming-clips"),
+    }]
+
+
+def _patch_download_core(monkeypatch) -> list[dict]:
+    calls: list[dict] = []
+
+    async def fake_dm(**kwargs):
+        calls.append(kwargs)
+        return True
+
+    monkeypatch.setattr(downloads, "handle_download_dm_request", fake_dm)
+    return calls
+
+
+def test_picker_destination_pick_deletes_prompt_instead_of_thanks_edit(monkeypatch) -> None:
+    member = FakeMember()
+    target = FakeTextChannel(22, "gaming-clips")
+    guild = SimpleNamespace(id=101, me=member, get_channel=lambda cid: target)
+    monkeypatch.setattr(door.discord, "TextChannel", FakeTextChannel)
+    monkeypatch.setattr(door.discord, "Member", FakeMember)
+
+    async def fake_deliver(message, target_channel, *, author, cleanup_source):
+        return True, "sent"
+
+    async def fake_save(guild_id, member_id, target_id):
+        return None
+
+    monkeypatch.setattr(door, "deliver_routed_share", fake_deliver)
+    monkeypatch.setattr(door, "save_single_door_last_pick", fake_save)
+    prompt = FakeDeletableMessage()
+    interaction = FakeInteraction(guild, member)
+    ctx = {"message": SimpleNamespace(id=7), "url": "https://youtu.be/x",
+           "cleanup_source": True, "prompt_message": prompt}
+    run(door._picker_pick(interaction, "22", ctx=ctx))
+    assert prompt.deleted is True
+    assert prompt.edits == []  # No leftover "Shared — thanks!" message.
+    assert any("Shared to" in text for text in interaction.followups)
+
+
+def test_picker_dm_pick_deletes_source_and_prompt(monkeypatch) -> None:
+    member = FakeMember()
+    guild = SimpleNamespace(id=101, me=member, get_channel=lambda cid: None)
+    monkeypatch.setattr(door.discord, "Member", FakeMember)
+    calls = _patch_download_core(monkeypatch)
+    source = FakeDeletableMessage(message_id=7)
+    prompt = FakeDeletableMessage()
+    interaction = FakeInteraction(guild, member)
+    ctx = {"message": source, "url": "https://youtu.be/x",
+           "cleanup_source": True, "prompt_message": prompt}
+    run(door._picker_pick(interaction, door.DM_VALUE, ctx=ctx))
+    assert len(calls) == 1
+    assert source.deleted is True
+    assert prompt.deleted is True
+
+
+def test_picker_dm_pick_without_cleanup_keeps_messages(monkeypatch) -> None:
+    """Modal/context flows pass a stub (cleanup_source=False): never delete."""
+    member = FakeMember()
+    guild = SimpleNamespace(id=101, me=member, get_channel=lambda cid: None)
+    monkeypatch.setattr(door.discord, "Member", FakeMember)
+    _patch_download_core(monkeypatch)
+    source = FakeDeletableMessage(message_id=7)
+    prompt = FakeDeletableMessage()
+    interaction = FakeInteraction(guild, member)
+    ctx = {"message": source, "url": "https://youtu.be/x",
+           "cleanup_source": False, "prompt_message": prompt}
+    run(door._picker_pick(interaction, door.DM_VALUE, ctx=ctx))
+    assert source.deleted is False
+    assert prompt.deleted is False
+
+
+def _cancel_ctx(member, *, dm_member=None):
+    source = FakeDeletableMessage(message_id=7, author=dm_member or member)
+    prompt = FakeDeletableMessage()
+    ctx = {"message": source, "url": "https://youtu.be/x",
+           "cleanup_source": True, "prompt_message": prompt}
+    view = door.build_picker_view(
+        author_id=int(member.id), destinations=_picker_destinations(),
+        default_target_id=22, ctx=ctx,
+    )
+    return view, source, prompt
+
+
+def test_picker_cancel_dms_link_back_then_deletes_both() -> None:
+    member = FakeMember()
+    guild = SimpleNamespace(id=101, me=member, get_channel=lambda cid: None)
+    view, source, prompt = _cancel_ctx(member)
+    interaction = FakeInteraction(guild, member)
+    run(view.on_cancel(interaction))
+    assert member.sent and "https://youtu.be/x" in member.sent[0]
+    assert source.deleted is True
+    assert prompt.deleted is True
+
+
+def test_picker_cancel_dm_failure_keeps_original() -> None:
+    member = FailDM()
+    guild = SimpleNamespace(id=101, me=member, get_channel=lambda cid: None)
+    view, source, prompt = _cancel_ctx(member)
+    interaction = FakeInteraction(guild, member)
+    run(view.on_cancel(interaction))
+    assert source.deleted is False  # No data loss when the DM can't land.
+    assert prompt.deleted is False
+    told = prompt.edits + [
+        {"content": c} for c in interaction.response_edits + interaction.response_sends
+    ]
+    assert any("kept" in str(edit.get("content", "")) for edit in told)
+
+
+def test_picker_timeout_dms_link_back_and_deletes_both() -> None:
+    member = FakeMember()
+    view, source, prompt = _cancel_ctx(member)
+    run(view.on_timeout())
+    assert member.sent and "https://youtu.be/x" in member.sent[0]
+    assert source.deleted is True
+    assert prompt.deleted is True
+
+
+def test_picker_timeout_dm_failure_keeps_original_deletes_prompt() -> None:
+    member = FailDM()
+    view, source, prompt = _cancel_ctx(member)
+    run(view.on_timeout())
+    assert source.deleted is False
+    assert prompt.deleted is True
 
 
 # ---------------------------------------------------------------------------
