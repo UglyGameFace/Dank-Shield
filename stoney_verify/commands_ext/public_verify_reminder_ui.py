@@ -9,7 +9,7 @@ from typing import Any, Mapping
 import discord
 
 from ..guild_config import compare_and_swap_guild_config_key, get_guild_config
-from ..setup_engine.verification_modes import basic_verify_allowed_for_guild
+from ..setup_engine.verification_modes import reminder_path_available_for_guild
 from ..verification_reminders import (
     REMINDER_CONFIG_KEY,
     ReminderPolicy,
@@ -53,8 +53,8 @@ def _role_id(cfg: Mapping[str, Any], key: str) -> int:
 def _can_enable(guild: discord.Guild, cfg: Mapping[str, Any]) -> str:
     if str(cfg.get("source") or "").startswith(("unavailable:", "unconfigured:")):
         return "The server's saved configuration is unavailable."
-    if not basic_verify_allowed_for_guild(guild, cfg):
-        return "This server does not currently have Simple Verify enabled."
+    if not reminder_path_available_for_guild(guild, cfg):
+        return "This server does not currently have a working verification path (Simple Verify or ID Verify) enabled."
     if not guild.get_role(_role_id(cfg, "unverified_role_id")):
         return "Map the Unverified role in Verification Center first."
     if not guild.get_role(_role_id(cfg, "verified_role_id")):

@@ -89,7 +89,7 @@ def setup(monkeypatch, *, count=24, delivery="channel"):
 
     monkeypatch.setattr(manual, "get_guild_config", get_cfg)
     monkeypatch.setattr(manual, "collect_membership_snapshot", roster)
-    monkeypatch.setattr(manual, "basic_verify_allowed_for_guild", lambda *a: True)
+    monkeypatch.setattr(manual, "reminder_path_available_for_guild", lambda *a: True)
     monkeypatch.setattr(manual, "verification_channel", lambda *a: verify)
     monkeypatch.setattr(manual, "delivery_channel", lambda *a: notice if delivery == "channel" else None)
     monkeypatch.setattr(manual, "pending_for_reminder", lambda m, cfg: m.pending)

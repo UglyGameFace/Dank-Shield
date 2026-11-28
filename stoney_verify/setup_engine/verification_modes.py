@@ -289,6 +289,22 @@ def basic_verify_allowed_for_guild(guild: Any, cfg: Any = None) -> bool:
     return _legacy_basic_mode_requested(cfg, state)
 
 
+def reminder_path_available_for_guild(guild: Any, cfg: Any = None) -> bool:
+    """Return whether unverified reminders may run in this guild.
+
+    Reminders exist to move pending members through whatever verification
+    path the guild actually offers: Basic Verify, or ID Verify when the
+    guild both requests it and is on the ID-verify allowlist. An ID request
+    without allowlist access leaves no working path, so reminders stay off
+    there instead of pointing members at a flow that cannot complete.
+    """
+    if basic_verify_allowed_for_guild(guild, cfg):
+        return True
+    return bool(
+        config_requests_id_verify(cfg) and id_verify_allowed_for_guild(guild, cfg)
+    )
+
+
 def effective_verification_mode(guild: Any, cfg: Any = None) -> str:
     """Resolve the primary access-verification mode for policy consumers.
 

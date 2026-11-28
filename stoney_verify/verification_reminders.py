@@ -17,7 +17,11 @@ import discord
 from .guild_config import get_guild_config
 from .role_truth import clear_cache as clear_role_truth_cache
 from .role_truth import member_is_pending_verification
-from .setup_engine.verification_modes import basic_verify_allowed_for_guild
+from .setup_engine.verification_modes import (
+    basic_verify_allowed_for_guild,
+    config_requests_id_verify,
+    reminder_path_available_for_guild,
+)
 from .verification_reminder_postgres import (
     claim_sync as _pg_claim_sync,
     ready_sync as _pg_ready_sync,
@@ -129,11 +133,22 @@ def reminder_text(
     # Channel link remains valid if staff remove/repost the Verify panel.
     # Never direct a member to an old saved message ID that may be deleted.
     destination = f"https://discord.com/channels/{guild.id}/{channel.id}"
-    greeting = policy.message or (
-        "Friendly reminder: you haven't finished verifying yet. "
-        "To unlock your server access, open the verification channel and tap **Verify**."
-    )
-    return f"**{guild.name}** verification reminder\n\n{greeting}\n\n✅ Verify here: {destination}\n\nIf you've already verified, you can ignore this message."
+    id_path = config_requests_id_verify(cfg) and not basic_verify_allowed_for_guild(guild, cfg)
+    if policy.message:
+        greeting = policy.message
+    elif id_path:
+        greeting = (
+            "Friendly reminder: you haven't finished verifying yet. "
+            "To unlock your server access, open the verification channel and tap "
+            "**Create Ticket** to start your ID check, then use the personal link in your ticket."
+        )
+    else:
+        greeting = (
+            "Friendly reminder: you haven't finished verifying yet. "
+            "To unlock your server access, open the verification channel and tap **Verify**."
+        )
+    action = "Start your ID check here" if id_path else "Verify here"
+    return f"**{guild.name}** verification reminder\n\n{greeting}\n\n✅ {action}: {destination}\n\nIf you've already verified, you can ignore this message."
 
 
 async def send_channel_reminder_message(
@@ -236,8 +251,8 @@ class ReminderWorker:
                 raise ManualReminderUnavailable(
                     "Select the designated reminder channel with Use This Channel or Choose Other Channel first."
                 )
-            if not basic_verify_allowed_for_guild(guild, cfg):
-                raise ManualReminderUnavailable("Simple Verify is not configured for this server.")
+            if not reminder_path_available_for_guild(guild, cfg):
+                raise ManualReminderUnavailable("No working verification path (Simple Verify or ID Verify) is configured for this server.")
             verify = verification_channel(guild, cfg)
             notice = delivery_channel(guild, policy)
             if verify is None or notice is None or int(notice.id) != int(channel_id):
@@ -281,7 +296,7 @@ class ReminderWorker:
                 or policy.reminder_channel_id != required_channel_id
             ):
                 return 0
-            if not basic_verify_allowed_for_guild(guild, cfg):
+            if not reminder_path_available_for_guild(guild, cfg):
                 return 0
             channel = verification_channel(guild, cfg)
             if channel is None:
