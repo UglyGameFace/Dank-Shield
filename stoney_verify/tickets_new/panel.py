@@ -161,7 +161,7 @@ _DEFAULT_BOOTSTRAP_CATEGORIES: Tuple[Dict[str, Any], ...] = (
     {
         "name": "Verification",
         "slug": "verification_issue",
-        "description": "Verification help, secure upload, VC verify, selfie, or approval issues.",
+        "description": "Verification help, ID check, VC verify, selfie, or approval issues.",
         "intake_type": "verification",
         "match_keywords": [
             "verification", "verify", "unverified", "verified", "id verification",
@@ -1510,7 +1510,7 @@ def _opening_message_for_category(
         return (
             f"{ghost_prefix}{user.mention} Welcome\n\n"
             "Please complete verification using the panel below.\n"
-            "You can use **Get Secure Upload** or **Verify in VC**."
+            "You can use **Get Verification Link** or **Verify in VC**."
         )
 
     lines = [

@@ -2679,7 +2679,7 @@ def build_verify_ui_view(*, token: str | None = None) -> discord.ui.View:
 
     view.add_item(
         discord.ui.Button(
-            label="Get Secure Upload",
+            label="Get Verification Link",
             style=discord.ButtonStyle.primary,
             custom_id="sv:verify:get",
             emoji="🔐",

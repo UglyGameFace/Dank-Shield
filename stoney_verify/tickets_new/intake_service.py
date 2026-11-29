@@ -491,7 +491,7 @@ def _default_questions_for_intake_type(intake_type: str) -> List[Dict[str, Any]]
             _make_question(
                 key="issue_summary",
                 label="What do you need help with?",
-                placeholder="Example: my secure upload expired, VC verify issue, wrong role after approval",
+                placeholder="Example: my verification link expired, VC verify issue, wrong role after approval",
                 style="paragraph",
                 max_length=600,
                 row=0,
