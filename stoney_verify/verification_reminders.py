@@ -7,6 +7,7 @@ reminder. Delivery claims are atomic in Discloud PostgreSQL and fail closed on e
 """
 
 import asyncio
+import bisect
 import time
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
@@ -32,7 +33,9 @@ from .verification_reminder_postgres import (
 )
 
 REMINDER_CONFIG_KEY = "unverified_reminders_v1"
-SCAN_SIZE = 100
+# One fetch returns the whole roster for any guild up to Discord's per-call
+# member limit; the scan then walks that roster in ID order itself.
+ROSTER_LIMIT = 1000
 GUILDS_PER_PASS = 25
 MAX_DELIVERIES_PER_PASS = 10
 MAX_PER_GUILD_PER_PASS = 3
@@ -320,13 +323,23 @@ class ReminderWorker:
             if not await ledger_ready():
                 return 0
             clear_role_truth_cache(guild.id)
-            cursor = self.member_cursors.get(guild.id, 0)
-            after = discord.Object(id=cursor) if cursor else None
-            # Fresh guild member API page, not an incomplete client cache.
-            fetched = [m async for m in guild.fetch_members(limit=SCAN_SIZE, after=after)]
+            # Fetch the whole roster in one call and walk it in ID order.
+            # Discord does not return members in ID order, so the old
+            # after=<last member seen> paging kept re-scanning the same
+            # slice of any guild with more members than one page and never
+            # reached the rest of the roster.
+            fetched = [m async for m in guild.fetch_members(limit=ROSTER_LIMIT, after=None)]
             if not fetched:
                 self.member_cursors[guild.id] = 0
                 return 0
+            fetched.sort(key=lambda m: int(m.id))
+            cursor = self.member_cursors.get(guild.id, 0)
+            if cursor:
+                start = bisect.bisect_right([int(m.id) for m in fetched], cursor)
+                fetched = fetched[start:]
+                if not fetched:
+                    self.member_cursors[guild.id] = 0
+                    return 0
             claims = 0
             remaining = min(remaining, MAX_PER_GUILD_PER_PASS)
             now = datetime.now(timezone.utc)
@@ -390,12 +403,10 @@ class ReminderWorker:
                     print(f"ℹ️ verify reminder delivery unavailable guild={guild.id} kind={type(exc).__name__}")
                 await asyncio.sleep(0.5)
             # Never advance past members not yet processed when the delivery
-            # budget runs out halfway through a page.
-            page_exhausted = last_processed == int(fetched[-1].id)
-            self.member_cursors[guild.id] = (
-                0 if page_exhausted and len(fetched) < SCAN_SIZE
-                else last_processed
-            )
+            # budget runs out halfway through the roster. Reaching the end
+            # completes the cycle and the next pass starts from the top.
+            completed_cycle = last_processed == int(fetched[-1].id)
+            self.member_cursors[guild.id] = 0 if completed_cycle else last_processed
             return claims
         except asyncio.CancelledError:
             raise
