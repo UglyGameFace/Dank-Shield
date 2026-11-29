@@ -634,3 +634,35 @@ def test_scan_skips_id_mode_guild_without_allowlist(monkeypatch):
     assert run(worker.scan_guild(guild, remaining=10)) == 0
     assert worker.member_cursors == {}
     assert all(not member.sent for member in guild.members)
+
+
+def test_scan_covers_full_roster_when_discord_returns_members_unordered(monkeypatch):
+    _setup(monkeypatch)
+    guild = _guild(count=6)
+    # Discord does not return members in ID order: a fetched page can end on
+    # the smallest ID in the guild. Paging with after=<last ID seen> then
+    # re-scans the same slice forever and never reaches most of the roster,
+    # which is exactly what happened live once a guild passed one page.
+    shuffled = [guild.members[i] for i in (2, 5, 0, 4, 1, 3)]
+
+    async def fetch_members_unordered(*, limit, after):
+        for m in shuffled[:limit]:
+            yield m
+
+    guild.fetch_members = fetch_members_unordered
+    worker = reminders.ReminderWorker(SimpleNamespace())
+    claimed = []
+
+    async def claim(*args):
+        claimed.append(args[1].id)
+        return True
+
+    monkeypatch.setattr(reminders, "_claim_delivery", claim)
+
+    async def no_sleep(*args):
+        return None
+
+    monkeypatch.setattr(reminders.asyncio, "sleep", no_sleep)
+    assert run(worker.scan_guild(guild, remaining=10)) == 3
+    assert run(worker.scan_guild(guild, remaining=10)) == 3
+    assert sorted(claimed) == [m.id for m in guild.members]
