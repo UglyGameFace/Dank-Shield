@@ -321,7 +321,7 @@ def build_verify_embed(
         pass
 
     e.description = (
-        "Press **Upload ID** for your private upload link.\n"
+        "Press **Verify with ID** for your private verification link.\n"
         "The website won’t work without a token (use the button first)."
     )
 
@@ -333,10 +333,10 @@ def build_verify_embed(
         user_value = "Unknown"
 
     e.add_field(name="👤 User", value=user_value, inline=False)
-    e.add_field(name="⏳ Upload Link Expiration", value=f"Generated links expire in **{int(ttl_minutes)} minutes**. This panel stays active.", inline=True)
-    e.add_field(name="Panel lifetime", value=public_panel_lifecycle_text("Verify panel", "Private upload links"), inline=False)
+    e.add_field(name="⏳ Link Expiration", value=f"Generated links expire in **{int(ttl_minutes)} minutes**. This panel stays active.", inline=True)
+    e.add_field(name="Panel lifetime", value=public_panel_lifecycle_text("Verify panel", "Private verification links"), inline=False)
     e.add_field(name="🔒 Privacy", value="Link is sent **ephemeral** (owner only).", inline=True)
-    e.add_field(name="🧾 Review", value="Staff approves / denies inside this ticket.", inline=False)
+    e.add_field(name="🧾 How it works", value="Your check is run by **Didit** (backed by Robinhood Ventures and Y Combinator, used by 4,000+ companies), or by Shufti if Didit can't complete it. **Do not cover anything on your ID** — covering details fails the check. We only receive pass/fail; staff never see your ID. Staff step in only if you appeal after a failed check.", inline=False)
 
     if show_domain and site_url:
         e.add_field(name="🌐 Verified Domain", value=_safe_domain(site_url), inline=False)
@@ -366,7 +366,7 @@ class VerifyView(discord.ui.View):
 
         self.add_item(
             discord.ui.Button(
-                label="Upload ID",
+                label="Verify with ID",
                 style=discord.ButtonStyle.primary,
                 emoji="🔐",
                 custom_id="sv:verify:get",
@@ -847,7 +847,7 @@ async def maybe_handle_verify_ui_interaction(interaction: discord.Interaction, *
             view = discord.ui.View(timeout=120)
             view.add_item(
                 discord.ui.Button(
-                    label="Open Secure Upload",
+                    label="Open Verification",
                     style=discord.ButtonStyle.link,
                     url=url,
                     emoji="🔐",
@@ -855,7 +855,7 @@ async def maybe_handle_verify_ui_interaction(interaction: discord.Interaction, *
             )
 
             msg = (
-                "🔒 Here’s your secure upload link (private):\n"
+                "🔒 Here’s your private verification link:\n"
                 f"||<{url}>||\n\n"
                 f"⏳ Expires in **{ttl} minutes**."
             )
@@ -868,7 +868,7 @@ async def maybe_handle_verify_ui_interaction(interaction: discord.Interaction, *
         if action == "vc":
             if not guild:
                 await _reply_verify_ui(interaction, 
-                    "🎙️ VC verification is currently unavailable here. Please use secure upload in this ticket.",
+                    "🎙️ VC verification is currently unavailable here. Please use the verification link in this ticket.",
                     ephemeral=True,
                 )
                 return True
@@ -883,7 +883,7 @@ async def maybe_handle_verify_ui_interaction(interaction: discord.Interaction, *
             vc_id = _vc_channel_id()
             if vc_id <= 0:
                 await _reply_verify_ui(interaction, 
-                    "🎙️ VC verification is currently unavailable. Please use secure upload in this ticket.",
+                    "🎙️ VC verification is currently unavailable. Please use the verification link in this ticket.",
                     ephemeral=True,
                 )
                 return True

@@ -1268,12 +1268,12 @@ async def request_upload_instead(
         if isinstance(owner, discord.Member):
             await _safe_send(
                 ticket_channel,
-                f"🔁 {owner.mention} Staff requested **secure upload** instead. Use the **Get Secure Upload** button above.",
+                f"🔁 {owner.mention} Staff requested **verification by link** instead. Use the **Get Verification Link** button above.",
             )
         else:
             await _safe_send(
                 ticket_channel,
-                "🔁 Staff requested **secure upload** instead. Use the **Get Secure Upload** button above.",
+                "🔁 Staff requested **verification by link** instead. Use the **Get Verification Link** button above.",
             )
 
         return _result(

@@ -876,11 +876,11 @@ async def _legacy_request_resubmission(
     try:
         if isinstance(owner, discord.Member):
             await channel.send(
-                f"🔁 {owner.mention} Please **resubmit** your ID using the new secure upload button above."
+                f"🔁 {owner.mention} Please **resubmit** your ID using the new verification button above."
             )
         else:
             await channel.send(
-                "🔁 Please **resubmit** your ID using the new secure upload button above."
+                "🔁 Please **resubmit** your ID using the new verification button above."
             )
     except Exception:
         pass

@@ -18,7 +18,7 @@ def test_shared_lifecycle_helper_exists():
 def test_verify_panel_explains_public_panel_vs_private_links():
     assert "public_panel_lifecycle_text" in VERIFY
     assert "Verify panel" in VERIFY
-    assert "Private upload links" in VERIFY
+    assert "Private verification links" in VERIFY
 
 
 def test_profile_panels_explain_public_panel_vs_private_menus():

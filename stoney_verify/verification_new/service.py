@@ -1192,12 +1192,12 @@ async def request_resubmission(
             try:
                 if isinstance(resolved_owner, discord.Member):
                     await resolved_channel.send(
-                        f"🔁 {resolved_owner.mention} Please **resubmit** your ID using the secure upload button above.",
+                        f"🔁 {resolved_owner.mention} Please **resubmit** your ID using the verification button above.",
                         allowed_mentions=discord.AllowedMentions.none(),
                     )
                 else:
                     await resolved_channel.send(
-                        "🔁 Please **resubmit** your ID using the secure upload button above.",
+                        "🔁 Please **resubmit** your ID using the verification button above.",
                         allowed_mentions=discord.AllowedMentions.none(),
                     )
             except Exception:

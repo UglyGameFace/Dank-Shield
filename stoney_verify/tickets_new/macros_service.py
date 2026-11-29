@@ -169,7 +169,7 @@ DEFAULT_MACROS: List[Dict[str, Any]] = [
         "name": "Verification Reminder",
         "category": "verification_issue",
         "body": (
-            "{user_mention} Please complete verification using the secure upload / VC options in this ticket.\n\n"
+            "{user_mention} Please complete verification using the verification link / VC options in this ticket.\n\n"
             "If something is blocking you, explain it clearly so staff can help."
         ),
         "aliases": ["verify-reminder", "verify"],
@@ -181,7 +181,7 @@ DEFAULT_MACROS: List[Dict[str, Any]] = [
         "name": "Verification Resubmit",
         "category": "verification_issue",
         "body": (
-            "{user_mention} Staff needs you to **resubmit** your verification using the updated secure upload option.\n\n"
+            "{user_mention} Staff needs you to **resubmit** your verification using the updated verification link option.\n\n"
             "Make sure the images are clear and complete."
         ),
         "aliases": ["resubmit", "verify-resubmit"],
@@ -218,7 +218,7 @@ DEFAULT_MACROS: List[Dict[str, Any]] = [
         "category": "verification_issue",
         "body": (
             "{user_mention} Your submission was denied.\n\n"
-            "If staff asked for a resubmission, use the updated secure upload option in this ticket."
+            "If staff asked for a resubmission, use the updated verification link option in this ticket."
         ),
         "aliases": ["reject"],
         "sort_order": 100,
