@@ -1216,7 +1216,7 @@ async def request_resubmission(
 # Decision helpers
 # ============================================================
 
-async def approve_verification(
+async def _approve_verification_core(
     *,
     guild: discord.Guild,
     channel: Optional[discord.TextChannel],
@@ -1225,10 +1225,12 @@ async def approve_verification(
     decision_text: str = "APPROVED",
     close_after: bool = True,
     owner: Optional[discord.Member] = None,
+    enforce_staff: bool = True,
 ) -> Dict[str, Any]:
-    ok_staff, staff_err = _ensure_staff_member(staff_member)
-    if not ok_staff:
-        return _result(False, staff_err)
+    if enforce_staff:
+        ok_staff, staff_err = _ensure_staff_member(staff_member)
+        if not ok_staff:
+            return _result(False, staff_err)
 
     ctx = await resolve_verification_context(
         guild=guild,
@@ -1461,6 +1463,86 @@ async def approve_verification(
             channel=resolved_channel,
             roles=grant_roles,
         )
+
+
+async def approve_verification(
+    *,
+    guild: discord.Guild,
+    channel: Optional[discord.TextChannel],
+    token: str,
+    staff_member: discord.Member,
+    decision_text: str = "APPROVED",
+    close_after: bool = True,
+    owner: Optional[discord.Member] = None,
+) -> Dict[str, Any]:
+    """Staff approval path (unchanged behavior): a staff Member is required."""
+    return await _approve_verification_core(
+        guild=guild,
+        channel=channel,
+        token=token,
+        staff_member=staff_member,
+        decision_text=decision_text,
+        close_after=close_after,
+        owner=owner,
+        enforce_staff=True,
+    )
+
+
+class _ProviderVerificationActor:
+    """Stand-in actor for provider-driven approvals.
+
+    The approval internals only need an ``id`` and a printable name from the
+    acting member (decision recording, role-edit reasons, member-context
+    sync). A provider result has no staff member, so this actor records the
+    provenance as ``system:provider:<provider>`` with id 0 instead of
+    borrowing a human's identity.
+    """
+
+    def __init__(self, provider: str) -> None:
+        self.provider = _safe_str(provider).lower() or "unknown"
+        self.id = 0
+        self.name = f"system:provider:{self.provider}"
+        self.display_name = self.name
+
+    def __str__(self) -> str:
+        return self.name
+
+
+async def approve_verification_from_provider(
+    *,
+    guild: discord.Guild,
+    channel: Optional[discord.TextChannel],
+    token: Optional[str] = None,
+    provider: str,
+    session_ref: str,
+    owner: Optional[discord.Member] = None,
+    close_after: bool = False,
+) -> Dict[str, Any]:
+    """Approve a verification from a provider webhook result (Didit/Shufti).
+
+    Sibling of :func:`approve_verification` that does NOT require a staff
+    Member: it reuses the exact same approval core (context resolution,
+    already-finalized / already-verified guards, role application, token
+    finalization, ticket metadata, member-context sync) with a
+    :class:`_ProviderVerificationActor` recorded as the actor. Callers must
+    only invoke this for a provider result of approved + over_21 True; the
+    finalized-token guard makes repeat deliveries idempotent.
+    """
+    actor = _ProviderVerificationActor(provider)
+    result = await _approve_verification_core(
+        guild=guild,
+        channel=channel,
+        token=token or "",
+        staff_member=actor,  # type: ignore[arg-type]  # actor protocol: id + name only
+        decision_text="APPROVED",
+        close_after=close_after,
+        owner=owner,
+        enforce_staff=False,
+    )
+    result["provider"] = actor.provider
+    result["session_ref"] = _safe_str(session_ref)
+    result["actor"] = str(actor)
+    return result
 
 
 async def deny_verification(

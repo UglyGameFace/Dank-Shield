@@ -1833,6 +1833,255 @@ async def post_or_replace_verification_staff_panel(
 
 
 # ============================================================
+# Provider verification result panel (Didit / Shufti Pro)
+# ============================================================
+
+_PROVIDER_RESULT_PANEL_MARKER = "Provider verification result"
+_PROVIDER_RESULT_PANEL_LOCKS: Dict[int, asyncio.Lock] = {}
+
+
+def build_provider_result_embed(
+    *,
+    member_mention: str = "",
+    provider: str = "",
+    result: str = "",
+    over_21: Optional[bool] = None,
+    decline_category: Optional[str] = None,
+    decided_at: str = "",
+    session_ref: str = "",
+) -> discord.Embed:
+    """Result-only embed: ONLY the allowlisted provider result fields.
+
+    Never pass document data, names beyond the member mention, dates of
+    birth, or image URLs into this builder — it has no field that could
+    carry them, by design.
+    """
+    from .verification_new.provider_result import provider_display_name
+
+    provider_name = provider_display_name(provider)
+    approved = result == "approved" and over_21 is True
+
+    if approved:
+        description = (
+            f"✅ Verified by **{provider_name}** · over 21 · {decided_at or 'today'}"
+            + (f" · ref `{session_ref}`" if session_ref else "")
+            + "\n\nNo ID was sent to staff. The provider ran the check on its own "
+            "pages and sent us only this result."
+        )
+        color = discord.Color.green()
+        title = "✅ ID Verification — Approved"
+    else:
+        description = (
+            f"The provider check did not pass. Provider: **{provider_name}** · "
+            f"Result: **declined** · Over 21: "
+            f"{'yes' if over_21 is True else 'no' if over_21 is False else 'not confirmed'}"
+            + (f" · Reason category: `{decline_category}`" if decline_category else "")
+            + (f" · {decided_at}" if decided_at else "")
+            + (f" · ref `{session_ref}`" if session_ref else "")
+            + "\n\n**Retry verification** runs the check again — if the first "
+            "provider could not complete it, the other provider is used.\n"
+            "**Appeal to staff** is the disclosed last resort: it is your "
+            "choice, and it is the one exception where staff review a "
+            "redacted ID in this ticket (see the appeal message for exactly "
+            "what to cover)."
+        )
+        color = discord.Color.red()
+        title = "🛡️ ID Verification — Not Approved"
+
+    embed = discord.Embed(title=title, description=description, color=color, timestamp=now_utc())
+    if member_mention:
+        embed.add_field(name="Member", value=member_mention, inline=False)
+    embed.set_footer(text=_PROVIDER_RESULT_PANEL_MARKER)
+    return embed
+
+
+class ProviderVerificationResultView(discord.ui.View):
+    """Retry / Appeal buttons on a provider decline panel.
+
+    Static custom_ids + ticket-context resolution (same pattern as
+    VerificationStaffReviewView) so the view works after restarts.
+    """
+
+    def __init__(self):
+        super().__init__(timeout=None)
+
+    async def _resolve_member_id(self, interaction: discord.Interaction) -> Optional[int]:
+        channel = interaction.channel
+        if not isinstance(channel, discord.TextChannel):
+            return None
+        try:
+            row = await _ticket_row(channel.id)
+            if row:
+                member_id = _safe_int(
+                    row.get("user_id") or row.get("owner_id") or row.get("requester_id"), 0
+                )
+                if member_id:
+                    return member_id
+        except Exception:
+            pass
+        try:
+            owner = await _resolve_ticket_owner(channel)
+            if owner:
+                return int(owner.id)
+        except Exception:
+            pass
+        return None
+
+    async def _ensure_owner_or_staff(self, interaction: discord.Interaction) -> bool:
+        if not isinstance(interaction.user, discord.Member):
+            await _reply_ephemeral(interaction, "❌ Member context is invalid.")
+            return False
+        if _is_staff_member(interaction.user):
+            return True
+        member_id = await self._resolve_member_id(interaction)
+        if member_id is not None and int(interaction.user.id) == member_id:
+            return True
+        await _reply_ephemeral(interaction, "❌ Only the ticket owner or staff can use this.")
+        return False
+
+    @discord.ui.button(
+        label="Retry verification",
+        style=discord.ButtonStyle.primary,
+        emoji="🔁",
+        custom_id="sv:verify:provider:retry",
+        row=0,
+    )
+    async def retry(
+        self,
+        interaction: discord.Interaction,
+        button: discord.ui.Button,
+    ):
+        _ = button
+        if not await self._ensure_owner_or_staff(interaction):
+            return
+        channel = interaction.channel
+        if not isinstance(channel, discord.TextChannel):
+            return await _reply_ephemeral(interaction, "❌ Invalid channel.")
+        member_id = await self._resolve_member_id(interaction)
+        try:
+            from .verification_new.service import reissue_verify_ui
+
+            result = await reissue_verify_ui(
+                channel=channel,
+                requester_id=member_id,
+                actor_id=int(interaction.user.id),
+                reason="provider_retry",
+            )
+            ok = bool(result.get("ok")) if isinstance(result, dict) else False
+        except Exception:
+            ok = False
+        await _reply_ephemeral(
+            interaction,
+            "🔁 Your verification link has been refreshed above — run the check again. "
+            "If the first provider could not complete it, the other provider is used."
+            if ok
+            else "❌ I could not refresh your verification link. Please ask staff in this ticket.",
+        )
+
+    @discord.ui.button(
+        label="Appeal to staff",
+        style=discord.ButtonStyle.secondary,
+        emoji="📩",
+        custom_id="sv:verify:provider:appeal",
+        row=0,
+    )
+    async def appeal(
+        self,
+        interaction: discord.Interaction,
+        button: discord.ui.Button,
+    ):
+        _ = button
+        # The appeal is the member's own choice — staff cannot start it for them.
+        member_id = await self._resolve_member_id(interaction)
+        if (
+            not isinstance(interaction.user, discord.Member)
+            or member_id is None
+            or int(interaction.user.id) != member_id
+        ):
+            return await _reply_ephemeral(
+                interaction, "❌ Only the member can start their own appeal."
+            )
+        channel = interaction.channel
+        if not isinstance(channel, discord.TextChannel):
+            return await _reply_ephemeral(interaction, "❌ Invalid channel.")
+        from .verification_new.provider_result import APPEAL_DISCLOSURE_TEXT
+
+        try:
+            await channel.send(APPEAL_DISCLOSURE_TEXT)
+        except Exception:
+            return await _reply_ephemeral(
+                interaction, "❌ I could not post the appeal information. Please ask staff here."
+            )
+        await _reply_ephemeral(
+            interaction,
+            "📩 Appeal started — the details are posted in this ticket. "
+            "Staff will only confirm you are 21 or older.",
+        )
+
+
+async def post_provider_verification_result_panel(
+    channel: discord.TextChannel,
+    *,
+    member: Optional[discord.Member] = None,
+    user_id: Optional[int] = None,
+    provider: str = "",
+    result: str = "",
+    over_21: Optional[bool] = None,
+    decline_category: Optional[str] = None,
+    decided_at: str = "",
+    session_ref: str = "",
+) -> str:
+    if not isinstance(channel, discord.TextChannel):
+        return ""
+
+    lock = _lock_for(_PROVIDER_RESULT_PANEL_LOCKS, channel.id)
+    async with lock:
+        target_user_id = int(user_id or getattr(member, "id", 0) or 0)
+        mention = (
+            member.mention
+            if member is not None
+            else (f"<@{target_user_id}>" if target_user_id else "")
+        )
+        embed = build_provider_result_embed(
+            member_mention=mention,
+            provider=provider,
+            result=result,
+            over_21=over_21,
+            decline_category=decline_category,
+            decided_at=decided_at,
+            session_ref=session_ref,
+        )
+        approved = result == "approved" and over_21 is True
+        view = None if approved else ProviderVerificationResultView()
+
+        try:
+            me_id = int(getattr(getattr(bot, "user", None), "id", 0) or 0)
+            async for msg in channel.history(limit=80):
+                if int(getattr(getattr(msg, "author", None), "id", 0) or 0) != me_id:
+                    continue
+                if not msg.embeds:
+                    continue
+                try:
+                    footer_text = str(
+                        getattr(getattr(msg.embeds[0], "footer", None), "text", "") or ""
+                    )
+                    if _text_has_marker(footer_text, _PROVIDER_RESULT_PANEL_MARKER):
+                        await msg.edit(embed=embed, view=view)
+                        return "updated"
+                except Exception:
+                    continue
+        except Exception:
+            pass
+
+        try:
+            await channel.send(embed=embed, view=view)
+            return "posted"
+        except Exception as e:
+            print("⚠️ Failed posting provider verification result panel:", repr(e))
+            return ""
+
+
+# ============================================================
 # Open ticket actions view
 # ============================================================
 
@@ -2759,6 +3008,7 @@ def register_transcript_persistent_views(bot_instance: Any = None) -> bool:
         ("confirm_close", ConfirmCloseTicketView),
         ("staff_closed", StaffClosedTicketView),
         ("verification_staff", VerificationStaffReviewView),
+        ("provider_result", ProviderVerificationResultView),
     )
 
     for key, factory in required:
@@ -2785,6 +3035,9 @@ async def _register_transcript_views():
 
 __all__ = [
     "VerificationStaffReviewView",
+    "ProviderVerificationResultView",
+    "build_provider_result_embed",
+    "post_provider_verification_result_panel",
     "TicketOpenActionsView",
     "StaffClosedTicketView",
     "ConfirmCloseTicketView",

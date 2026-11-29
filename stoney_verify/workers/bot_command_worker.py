@@ -31,12 +31,20 @@ from ..tickets_new.sync_service import (
 from ..transcripts import (
     ensure_verify_ui_present,
     post_or_replace_verification_staff_panel,
+    post_provider_verification_result_panel,
 )
 
 # NEW verification service parity layer
 from ..verification_new.service import (
     approve_verification,
+    approve_verification_from_provider,
     deny_verification,
+)
+from ..verification_new.provider_result import (
+    build_provider_result_event_metadata,
+    is_duplicate_result,
+    provider_result_should_unlock,
+    sanitize_provider_result_payload,
 )
 
 POLL_INTERVAL = 5.0  # Canonical app.py worker: reduce idle Supabase polling.
@@ -2210,6 +2218,152 @@ async def execute_command(cmd: Dict[str, Any]):
         return {
             "posted": bool(result),
             "result": result or None,
+            "channel_id": str(channel_id),
+            "ticket_id": ticket_id or None,
+            "user_id": str(user_id) if user_id else None,
+        }
+
+    if action == "record_provider_verification_result":
+        # STRICT allowlist: sanitize first; nothing outside the allowlist is
+        # read, persisted, or posted from a provider result payload.
+        clean = sanitize_provider_result_payload(payload)
+        ticket_id = clean["ticket_id"] or ""
+        channel_id = _safe_int(clean["channel_id"])
+        user_id = _safe_int(clean["user_id"])
+        provider = clean["provider"] or ""
+        session_ref = clean["session_ref"] or ""
+
+        if not channel_id:
+            return {"recorded": False, "reason": "missing_channel_id", "ticket_id": ticket_id or None}
+
+        channel = await safe_fetch_channel(guild, channel_id)
+        if channel is None or not isinstance(channel, discord.TextChannel):
+            return {
+                "recorded": False,
+                "reason": "channel_missing",
+                "channel_id": str(channel_id),
+                "ticket_id": ticket_id or None,
+            }
+
+        member = guild.get_member(user_id) if user_id else None
+        if member is None and user_id:
+            try:
+                member = await guild.fetch_member(user_id)
+            except Exception:
+                member = None
+
+        # Resolve our own token for this provider session (site-side record),
+        # so the approval finalizes the same token a staff approval would.
+        token = ""
+
+        def _fetch_provider_token():
+            sb = get_supabase()
+            if sb is None or not session_ref:
+                return None
+            res = (
+                sb.table("provider_sessions")
+                .select("token")
+                .eq("session_ref", session_ref)
+                .limit(1)
+                .execute()
+            )
+            rows = getattr(res, "data", None) or []
+            return rows[0] if rows else None
+
+        if session_ref:
+            try:
+                session_row = await _run_db_op("fetch provider session", _fetch_provider_token)
+                if isinstance(session_row, dict):
+                    token = _safe_str(session_row.get("token"))
+            except Exception:
+                token = ""
+
+        unlock = provider_result_should_unlock(clean)
+
+        if unlock:
+            try:
+                service_result = await approve_verification_from_provider(
+                    guild=guild,
+                    channel=channel,
+                    token=token or None,
+                    provider=provider,
+                    session_ref=session_ref,
+                    owner=member,
+                )
+            except Exception as e:
+                print("⚠️ approve_verification_from_provider failed:", repr(e))
+                service_result = {"ok": False, "message": str(e)}
+
+            if is_duplicate_result(service_result):
+                # Idempotent repeat delivery: no role re-apply, no second panel.
+                return {
+                    "recorded": True,
+                    "duplicate": True,
+                    "channel_id": str(channel_id),
+                    "ticket_id": ticket_id or None,
+                    "user_id": str(user_id) if user_id else None,
+                }
+
+            if not (isinstance(service_result, dict) and service_result.get("ok")):
+                return {
+                    "recorded": False,
+                    "reason": "provider_approval_failed",
+                    "detail": _safe_str(service_result.get("message")) if isinstance(service_result, dict) else "",
+                    "channel_id": str(channel_id),
+                    "ticket_id": ticket_id or None,
+                    "user_id": str(user_id) if user_id else None,
+                }
+
+        panel_result = ""
+        try:
+            panel_result = await post_provider_verification_result_panel(
+                channel,
+                member=member,
+                user_id=user_id if user_id else None,
+                provider=provider,
+                result=clean["result"] or "",
+                over_21=clean["over_21"],
+                decline_category=clean["decline_category"],
+                decided_at=clean["decided_at"] or "",
+                session_ref=session_ref,
+            )
+        except Exception as e:
+            print("⚠️ post_provider_verification_result_panel failed:", repr(e))
+            panel_result = ""
+
+        if ticket_id:
+            await insert_ticket_note(
+                ticket_id=ticket_id,
+                staff_id=None,
+                staff_name=f"system:provider:{provider or 'unknown'}",
+                content=(
+                    "Provider verification result received.\n"
+                    f"Provider: {provider or 'unknown'}\n"
+                    f"Result: {clean['result'] or 'unknown'}\n"
+                    f"Over 21: {clean['over_21']}\n"
+                    f"Session ref: {session_ref or 'n/a'}\n"
+                    "No ID data was sent to staff."
+                ),
+            )
+
+        if member is not None:
+            await insert_member_event(
+                guild_id=guild_id,
+                user_id=str(member.id),
+                actor_id=None,
+                actor_name=f"system:provider:{provider or 'unknown'}",
+                event_type="provider_verification_result",
+                title="Provider Verification Result",
+                reason=(
+                    f"{provider or 'provider'} result: {clean['result'] or 'unknown'}"
+                ),
+                metadata=build_provider_result_event_metadata(clean),
+            )
+
+        return {
+            "recorded": True,
+            "unlocked": bool(unlock),
+            "posted": bool(panel_result),
             "channel_id": str(channel_id),
             "ticket_id": ticket_id or None,
             "user_id": str(user_id) if user_id else None,
