@@ -43,7 +43,7 @@ def _setup_action(monkeypatch, *, action="kick", pending=True, joined=None, bot_
         return cfg
 
     monkeypatch.setattr(guild_config, "get_guild_config", get_cfg)
-    monkeypatch.setattr(verification_modes, "basic_verify_allowed_for_guild", lambda *args: True)
+    monkeypatch.setattr(verification_modes, "reminder_path_available_for_guild", lambda *args: True)
     monkeypatch.setattr(reminders, "pending_for_reminder", lambda member, cfg: member.pending)
     monkeypatch.setattr(reminders, "verification_channel", lambda *args: SimpleNamespace(
         permissions_for=lambda member: SimpleNamespace(view_channel=True),
@@ -209,7 +209,7 @@ def test_only_discord_accepted_scheduled_sends_are_recorded(monkeypatch):
         return None
 
     monkeypatch.setattr(reminders, "get_guild_config", config)
-    monkeypatch.setattr(reminders, "basic_verify_allowed_for_guild", lambda *args: True)
+    monkeypatch.setattr(reminders, "reminder_path_available_for_guild", lambda *args: True)
     monkeypatch.setattr(reminders, "ledger_ready", ready)
     monkeypatch.setattr(reminders, "_claim_delivery", claim)
     monkeypatch.setattr(reminders, "clear_role_truth_cache", lambda *args: None)
@@ -272,3 +272,26 @@ def test_enforcement_ignores_staff_control_roles_and_moderation_permissions(monk
     member.roles = [SimpleNamespace(id=12345)]
     assert run(enforcement.enforce_guild(guild)) == 0
     assert actions == [] and outcomes == []
+
+
+def test_id_mode_allowlisted_guild_enforces_kick_with_real_gate(monkeypatch):
+    from stoney_verify.setup_engine import verification_modes
+
+    real_gate = verification_modes.reminder_path_available_for_guild
+    guild, member, cfg, actions, outcomes = _setup_action(monkeypatch, action="kick")
+    # _setup_action stubs the gate open; restore the real verification-mode
+    # gate and make this guild an ID-verify server.
+    monkeypatch.setattr(verification_modes, "reminder_path_available_for_guild", real_gate)
+    cfg["verification_mode"] = "id_check"
+    cfg["id_verify_enabled"] = True
+
+    # Requests ID verify but is not on the allowlist: no working path,
+    # so enforcement stays off and nobody is removed.
+    assert run(enforcement.enforce_guild(guild)) == 0
+    assert not actions and not outcomes
+
+    # The allowlisted ID-mode guild enforces exactly like a Basic guild.
+    guild.id = 1357215261001912320
+    assert run(enforcement.enforce_guild(guild)) == 1
+    assert [a[0] for a in actions] == ["kick"]
+    assert outcomes[-1][-1] == "kicked"

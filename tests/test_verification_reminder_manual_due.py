@@ -60,7 +60,7 @@ def setup(monkeypatch, *, mode="channel", enabled=True, channel_id=44, age_hours
     async def get_cfg(*args,**kwargs):return cfg
     async def ready():return True
     monkeypatch.setattr(reminders,"get_guild_config",get_cfg)
-    monkeypatch.setattr(reminders,"basic_verify_allowed_for_guild",lambda *args:True)
+    monkeypatch.setattr(reminders,"reminder_path_available_for_guild",lambda *args:True)
     monkeypatch.setattr(reminders,"verification_channel",lambda *args:chosen)
     monkeypatch.setattr(reminders,"delivery_channel",lambda *args:chosen if mode=="channel" else None)
     monkeypatch.setattr(reminders,"pending_for_reminder",lambda m,cfg:m.pending)

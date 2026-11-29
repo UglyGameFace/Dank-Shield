@@ -218,7 +218,7 @@ async def _write_modlog(guild: discord.Guild, cfg: Mapping[str, Any], member_id:
 async def enforce_guild(guild: discord.Guild, *, limit: int = MAX_ACTIONS_PER_GUILD_PASS) -> int:
     """Bounded, fail-closed enforcement pass; never triggered by manual sends."""
     from .guild_config import get_guild_config
-    from .setup_engine.verification_modes import basic_verify_allowed_for_guild
+    from .setup_engine.verification_modes import reminder_path_available_for_guild
     from .verification_reminders import parse_policy
 
     if not 1 <= limit <= MAX_ACTIONS_PER_GUILD_PASS:
@@ -229,7 +229,7 @@ async def enforce_guild(guild: discord.Guild, *, limit: int = MAX_ACTIONS_PER_GU
         if (not policy.enabled or policy.max_reminders != 3
                 or policy.after_max_action not in {"kick", "ban"}
                 or str(cfg.get("source") or "").startswith(("unavailable:", "unconfigured:"))
-                or not basic_verify_allowed_for_guild(guild, cfg)
+                or not reminder_path_available_for_guild(guild, cfg)
                 or not await asyncio.to_thread(enforcement_ready_sync)):
             return 0
         rows = await asyncio.to_thread(
@@ -256,7 +256,7 @@ async def enforce_guild(guild: discord.Guild, *, limit: int = MAX_ACTIONS_PER_GU
         try:
             fresh = await get_guild_config(guild.id, refresh=True)
             latest = parse_policy(fresh)
-            if latest != policy or not basic_verify_allowed_for_guild(guild, fresh):
+            if latest != policy or not reminder_path_available_for_guild(guild, fresh):
                 continue
             member = await guild.fetch_member(user_id)
             if not _eligible(member, guild, fresh, policy.after_max_action, joined):

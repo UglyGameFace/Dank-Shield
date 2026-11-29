@@ -443,6 +443,12 @@ RECENT_UPDATES: tuple[RecentFeatureUpdate, ...] = (
         "Choose the current channel with one tap in Reminders and other setup menus, "
         "or search for another channel. Existing permission checks still apply.", "2026-10-25",
     ),
+    # 2026-11-28: unverified reminders, manual reminder sends, and the
+    # after-final-reminder kick/ban were silently skipped for every server
+    # using ID verification, because all four paths gated on Simple Verify.
+    # They now run for any working verification path (Simple Verify, or ID
+    # verification on the allowlist). This restores the already-advertised
+    # reminder feature for ID-mode servers, so no new entry here.
     # PR #857 (2026-11-17) fixed the Write Message modal: the Description input
     # used max_length=4096 but Discord caps modal text inputs at 4000, so the
     # modal never opened. Repair of this already-advertised flow, not a new

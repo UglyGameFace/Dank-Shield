@@ -17,7 +17,7 @@ import discord
 from .guild_config import get_guild_config
 from .role_truth import clear_cache as clear_role_truth_cache, member_has_role_id
 from .members_new.membership_authority import collect_membership_snapshot
-from .setup_engine.verification_modes import basic_verify_allowed_for_guild
+from .setup_engine.verification_modes import reminder_path_available_for_guild
 from .verification_reminders import (
     ManualReminderUnavailable,
     ReminderPolicy,
@@ -119,8 +119,8 @@ async def _context(guild: discord.Guild, channel_id: int, delivery: str):
         raise ManualReminderUnavailable("Could not read this server's verification settings.") from exc
     if str(cfg.get("source") or "").startswith(("unavailable:", "unconfigured:")):
         raise ManualReminderUnavailable("Saved server settings are unavailable.")
-    if not basic_verify_allowed_for_guild(guild, cfg):
-        raise ManualReminderUnavailable("Simple Verify must be enabled first.")
+    if not reminder_path_available_for_guild(guild, cfg):
+        raise ManualReminderUnavailable("A working verification path (Simple Verify or ID Verify) must be enabled first.")
     if (guild.get_role(_safe_int(cfg.get("unverified_role_id"))) is None
             or guild.get_role(_safe_int(cfg.get("verified_role_id"))) is None):
         raise ManualReminderUnavailable(

@@ -139,7 +139,7 @@ def _setup(monkeypatch, *, enabled=True):
         return cfg
 
     monkeypatch.setattr(reminders, "get_guild_config", get_config)
-    monkeypatch.setattr(reminders, "basic_verify_allowed_for_guild", lambda *a: True)
+    monkeypatch.setattr(reminders, "reminder_path_available_for_guild", lambda *a: True)
     monkeypatch.setattr(reminders, "clear_role_truth_cache", lambda *a: None)
     async def ready():
         return True
@@ -561,3 +561,76 @@ def test_retention_keyset_continues_past_members_still_present(monkeypatch):
     assert run(worker.cleanup_stale_history()) == 0
     assert worker.cleanup_cursor is None
     assert pages == [None, (old, "1", rows[-1][1])]
+
+
+def test_text_for_id_mode_points_to_ticket_flow():
+    guild = SimpleNamespace(id=1357215261001912320, name="Demo")
+    channel = SimpleNamespace(id=987)
+    cfg = {"verification_mode": "id_check", "id_verify_enabled": True}
+    text = reminders.reminder_text(guild, channel, cfg, reminders.ReminderPolicy())
+    assert "https://discord.com/channels/1357215261001912320/987" in text
+    assert "Create Ticket" in text
+    assert "Start your ID check here" in text
+    assert "tap **Verify**" not in text
+
+
+def _setup_real_gate(monkeypatch, cfg):
+    """Wire a scan like _setup but keep the real verification-mode gate."""
+
+    async def get_config(*args, **kwargs):
+        return cfg
+
+    monkeypatch.setattr(reminders, "get_guild_config", get_config)
+    monkeypatch.setattr(reminders, "clear_role_truth_cache", lambda *a: None)
+
+    async def ready():
+        return True
+
+    monkeypatch.setattr(reminders, "ledger_ready", ready)
+    monkeypatch.setattr(reminders, "verification_channel", lambda *a: SimpleNamespace(
+        id=77, permissions_for=lambda member: SimpleNamespace(view_channel=True),
+    ))
+    monkeypatch.setattr(reminders, "pending_for_reminder", lambda member, config: member.pending)
+    return cfg
+
+
+_ID_MODE_CFG = {
+    "source": "supabase:guild_configs",
+    reminders.REMINDER_CONFIG_KEY: {"enabled": True},
+    "unverified_role_id": "10",
+    "verified_role_id": "11",
+    "verify_channel_id": "77",
+    "verification_mode": "id_check",
+    "id_verify_enabled": True,
+}
+
+
+def test_scan_delivers_for_allowlisted_id_mode_guild(monkeypatch):
+    _setup_real_gate(monkeypatch, dict(_ID_MODE_CFG))
+    guild = _guild(count=2)
+    guild.id = 1357215261001912320  # built-in ID-verify allowlist guild
+    worker = reminders.ReminderWorker(SimpleNamespace())
+    claimed = []
+
+    async def claim(*args):
+        claimed.append(args)
+        return True
+
+    monkeypatch.setattr(reminders, "_claim_delivery", claim)
+
+    async def no_sleep(*args):
+        return None
+
+    monkeypatch.setattr(reminders.asyncio, "sleep", no_sleep)
+    assert run(worker.scan_guild(guild, remaining=10)) == 2
+    assert len(claimed) == 2
+    assert sum(len(m.sent) for m in guild.members) == 2
+
+
+def test_scan_skips_id_mode_guild_without_allowlist(monkeypatch):
+    _setup_real_gate(monkeypatch, dict(_ID_MODE_CFG))
+    guild = _guild(count=2)  # id 1234: requests ID verify but is not allowlisted
+    worker = reminders.ReminderWorker(SimpleNamespace())
+    assert run(worker.scan_guild(guild, remaining=10)) == 0
+    assert worker.member_cursors == {}
+    assert all(not member.sent for member in guild.members)

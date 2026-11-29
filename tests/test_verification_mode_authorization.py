@@ -226,3 +226,34 @@ def test_basic_panel_post_is_blocked_before_message_scan(
 
     result = run(basic_verify.post_basic_verify_panel(FakeTextChannel()))
     assert result == "disabled"
+
+
+def test_reminder_path_available_for_basic_and_allowlisted_id_only() -> None:
+    basic_cfg = {
+        "setup_choice": "basic_verify",
+        "verification_enabled": True,
+        "basic_verify_enabled": True,
+        "basic_button_verify_enabled": True,
+    }
+    assert verification_modes.reminder_path_available_for_guild(guild(), basic_cfg) is True
+
+    id_cfg = {
+        "setup_choice": "custom_setup",
+        "verification_enabled": True,
+        "basic_verify_enabled": True,
+        "id_verify_enabled": True,
+        "verification_requires_id": True,
+    }
+    # ID verify on the allowlist: reminders run even though Basic is blocked.
+    assert verification_modes.reminder_path_available_for_guild(guild(ALLOWED_ID_GUILD), id_cfg) is True
+    # The same ID request without allowlist access has no working path:
+    # reminders stay off rather than pointing at a flow that cannot complete.
+    assert verification_modes.reminder_path_available_for_guild(guild(), id_cfg) is False
+
+    no_verification = {
+        "setup_choice": "basic_server",
+        "verification_enabled": False,
+        "basic_verify_enabled": False,
+        "voice_verification_enabled": False,
+    }
+    assert verification_modes.reminder_path_available_for_guild(guild(), no_verification) is False
