@@ -374,6 +374,16 @@ class VerifyView(discord.ui.View):
             )
         )
 
+        self.add_item(
+            discord.ui.Button(
+                label="Staff Appeal",
+                style=discord.ButtonStyle.secondary,
+                emoji="📩",
+                custom_id="sv:verify:appeal",
+                row=0,
+            )
+        )
+
         if _vc_channel_id() > 0:
             self.add_item(
                 discord.ui.Button(
@@ -753,7 +763,7 @@ async def maybe_handle_verify_ui_interaction(interaction: discord.Interaction, *
         owner_id = await _resolve_ticket_owner_id(channel=channel, interaction=interaction)
         owner_member = await _resolve_ticket_owner_member(channel=channel, interaction=interaction)
 
-        owner_only_actions = {"get", "raw", "regen", "vc"}
+        owner_only_actions = {"get", "raw", "regen", "vc", "appeal"}
         if action in owner_only_actions and not staff:
             if owner_id <= 0:
                 try:
@@ -803,6 +813,35 @@ async def maybe_handle_verify_ui_interaction(interaction: discord.Interaction, *
                 except Exception:
                     pass
                 return True
+
+        # --------------------------------------------------------
+        # Staff appeal: the member's own choice, available upfront —
+        # not only after a provider result. Posts the disclosure in
+        # the ticket so staff can see the member chose the appeal.
+        # --------------------------------------------------------
+        if action == "appeal":
+            try:
+                RUNTIME_STATS["appeal_clicks"] = int(RUNTIME_STATS.get("appeal_clicks", 0) or 0) + 1
+            except Exception:
+                pass
+
+            from .verification_new.provider_result import APPEAL_DISCLOSURE_TEXT
+
+            try:
+                await channel.send(APPEAL_DISCLOSURE_TEXT)
+            except Exception:
+                await _reply_verify_ui(interaction,
+                    "❌ I could not post the appeal information. Please ask staff here.",
+                    ephemeral=True,
+                )
+                return True
+
+            await _reply_verify_ui(interaction,
+                "📩 Appeal started — the details are posted in this ticket. "
+                "Staff will only confirm you are 21 or older.",
+                ephemeral=True,
+            )
+            return True
 
         # --------------------------------------------------------
         # Secure upload token issuing
