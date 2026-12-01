@@ -18,6 +18,7 @@ from .member_role_browser_common import (
     role_action_blockers,
     timestamp,
     trim,
+    unban_blockers,
 )
 from .member_role_browser_review import open_review_panel
 from .member_message_presets import build_presets, fetch_rules_text, render_preset
@@ -130,6 +131,35 @@ def member_detail_embed(
 
 
 class MemberActionView(OwnedView):
+    # The mobile-panel guardrail caps unpartitioned views at 9 buttons and
+    # this card passed that long ago, so the card is split into two focused
+    # sections shown one at a time: Moderation (punishments, their undo
+    # actions, and the member tools) and Roles (role add/remove). Refresh
+    # and Back stay available in both sections. Sections are rebuilt from
+    # a cleared view, the partitioning pattern the guardrail recognizes.
+    _SECTIONS: dict[str, tuple[tuple[str, int], ...]] = {
+        "main": (
+            ("Timeout", 0),
+            ("Kick", 0),
+            ("Ban", 0),
+            ("Remove Timeout", 0),
+            ("Unban", 0),
+            ("Verify", 1),
+            ("Review history", 1),
+            ("Message", 1),
+            ("Refresh", 2),
+            ("Back", 2),
+            ("Roles", 2),
+        ),
+        "roles": (
+            ("Add Role", 0),
+            ("Remove Role", 0),
+            ("Refresh", 1),
+            ("Back", 1),
+            ("Moderation", 1),
+        ),
+    }
+
     def __init__(
         self,
         *,
@@ -140,6 +170,20 @@ class MemberActionView(OwnedView):
         self.member_id = int(member.id)
         self.browser = browser
         super().__init__(owner_id)
+        self.section = "main"
+        self._items_by_label = {
+            str(getattr(item, "label", "")): item for item in self.children
+        }
+        self._show_section("main")
+
+    def _show_section(self, section: str) -> None:
+        layout = self._SECTIONS[section]
+        self.section = section
+        self.clear_items()
+        for label, row in layout:
+            item = self._items_by_label[label]
+            item.row = row
+            self.add_item(item)
 
     def _member(self, guild: discord.Guild) -> Optional[discord.Member]:
         member = guild.get_member(self.member_id)
@@ -308,6 +352,174 @@ class MemberActionView(OwnedView):
         )
 
     @discord.ui.button(
+        label="Remove Timeout",
+        emoji="▶️",
+        style=discord.ButtonStyle.secondary,
+        row=0,
+    )
+    async def remove_timeout(
+        self,
+        interaction: discord.Interaction,
+        button: discord.ui.Button,
+    ) -> None:
+        _ = button
+        await interaction.response.defer(ephemeral=True, thinking=True)
+        target = await self._fresh_target(interaction)
+        if target is None:
+            return
+        blockers = await action_blockers(
+            interaction.guild,
+            interaction.user,
+            target,
+            "clear_timeout",
+        )
+        if blockers:
+            await reply_ephemeral(
+                interaction,
+                "❌ Remove Timeout blocked:\n• " + "\n• ".join(blockers),
+            )
+            return
+        audit_reason = (
+            "Timeout removed via Dank Shield member panel by "
+            f"{interaction.user} ({interaction.user.id})"
+        )
+        async with action_lock(interaction.guild.id, target.id, "clear_timeout"):
+            if target.is_timed_out():
+                try:
+                    await target.timeout(None, reason=audit_reason)
+                    ok = True
+                    changed = True
+                    result = f"Timeout removed for {target.mention}."
+                except discord.Forbidden:
+                    ok = False
+                    changed = False
+                    result = (
+                        "Discord blocked removing the timeout. Check "
+                        "Moderate Members and role hierarchy."
+                    )
+                except Exception as exc:
+                    ok = False
+                    changed = False
+                    result = f"Remove Timeout failed: {type(exc).__name__}."
+            else:
+                # Same no-op semantics as the bulk Clear Timeout action:
+                # nothing to clear is a success with changed=False.
+                ok = True
+                changed = False
+                result = f"{target.mention} does not have an active timeout."
+            await record_member_action(
+                guild_id=interaction.guild.id,
+                actor_id=interaction.user.id,
+                target_id=target.id,
+                action="clear_timeout",
+                reason=result,
+                metadata={"ok": ok, "changed": changed},
+            )
+        prefix = "✅ " if changed else ("ℹ️ " if ok else "❌ ")
+        await interaction.followup.send(prefix + result, ephemeral=True)
+
+    @discord.ui.button(
+        label="Unban",
+        emoji="🔓",
+        style=discord.ButtonStyle.success,
+        row=0,
+    )
+    async def unban(
+        self,
+        interaction: discord.Interaction,
+        button: discord.ui.Button,
+    ) -> None:
+        _ = button
+        await interaction.response.defer(ephemeral=True, thinking=True)
+        guild = interaction.guild
+        if guild is None:
+            await reply_ephemeral(
+                interaction, "❌ This moderation action requires a server."
+            )
+            return
+        # The banned user is no longer a member, so this works from the
+        # stored user ID only — never through member resolution.
+        blockers = unban_blockers(guild, interaction.user, self.member_id)
+        if blockers:
+            await reply_ephemeral(
+                interaction,
+                "❌ Unban blocked:\n• " + "\n• ".join(blockers),
+            )
+            return
+        audit_reason = (
+            "Unban via Dank Shield member panel by "
+            f"{interaction.user} ({interaction.user.id})"
+        )
+        async with action_lock(guild.id, self.member_id, "unban"):
+            try:
+                ban_entry = await guild.fetch_ban(
+                    discord.Object(id=self.member_id)
+                )
+            except discord.NotFound:
+                ban_entry = None
+            except discord.Forbidden:
+                await reply_ephemeral(
+                    interaction,
+                    "❌ Dank Shield could not check the ban list. "
+                    "It needs Ban Members permission.",
+                )
+                return
+            except Exception as exc:
+                await reply_ephemeral(
+                    interaction,
+                    f"❌ Ban lookup failed: {type(exc).__name__}. Nothing changed.",
+                )
+                return
+            if ban_entry is None:
+                await record_member_action(
+                    guild_id=guild.id,
+                    actor_id=interaction.user.id,
+                    target_id=self.member_id,
+                    action="unban",
+                    reason="User was not banned; nothing to unban.",
+                    metadata={"ok": True, "changed": False},
+                )
+                await interaction.followup.send(
+                    "ℹ️ That user is not currently banned. Nothing to unban.",
+                    ephemeral=True,
+                )
+                return
+            banned_user = (
+                getattr(ban_entry, "user", None)
+                or discord.Object(id=self.member_id)
+            )
+            try:
+                await guild.unban(banned_user, reason=audit_reason)
+                ok = True
+                changed = True
+                result = f"{display_name(banned_user)} was unbanned."
+            except discord.NotFound:
+                ok = True
+                changed = False
+                result = "That user is not currently banned. Nothing to unban."
+            except discord.Forbidden:
+                ok = False
+                changed = False
+                result = (
+                    "Discord blocked the unban. Check Ban Members and "
+                    "role hierarchy."
+                )
+            except Exception as exc:
+                ok = False
+                changed = False
+                result = f"Unban failed: {type(exc).__name__}."
+            await record_member_action(
+                guild_id=guild.id,
+                actor_id=interaction.user.id,
+                target_id=self.member_id,
+                action="unban",
+                reason=result,
+                metadata={"ok": ok, "changed": changed},
+            )
+        prefix = "✅ " if changed else ("ℹ️ " if ok else "❌ ")
+        await interaction.followup.send(prefix + result, ephemeral=True)
+
+    @discord.ui.button(
         label="Add Role",
         emoji="➕",
         style=discord.ButtonStyle.secondary,
@@ -392,6 +604,36 @@ class MemberActionView(OwnedView):
             embed=self.browser.render_embed(),
             view=self.browser,
         )
+
+    @discord.ui.button(
+        label="Roles",
+        emoji="🎭",
+        style=discord.ButtonStyle.secondary,
+        row=2,
+    )
+    async def roles_section(
+        self,
+        interaction: discord.Interaction,
+        button: discord.ui.Button,
+    ) -> None:
+        _ = button
+        self._show_section("roles")
+        await interaction.response.edit_message(view=self)
+
+    @discord.ui.button(
+        label="Moderation",
+        emoji="🛡️",
+        style=discord.ButtonStyle.secondary,
+        row=1,
+    )
+    async def moderation_section(
+        self,
+        interaction: discord.Interaction,
+        button: discord.ui.Button,
+    ) -> None:
+        _ = button
+        self._show_section("main")
+        await interaction.response.edit_message(view=self)
 
 
 class MemberRoleSelect(DankRoleSelect):

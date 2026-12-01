@@ -74,9 +74,9 @@ def test_member_card_puts_actions_first() -> None:
     view = actions.MemberActionView(owner_id=1, member=_member(), browser=ModerationCenterView(1))
     rows = _labels_by_row(view)
 
-    assert rows[0] == ["Timeout", "Kick", "Ban"]
+    assert rows[0] == ["Timeout", "Kick", "Ban", "Remove Timeout", "Unban"]
     assert {"Verify", "Review history", "Message"} == set(rows[1])
-    assert "Back" in rows[3]
+    assert "Back" in rows[2]
 
 
 def test_member_card_summary_is_one_facts_line() -> None:

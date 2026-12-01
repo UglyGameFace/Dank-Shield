@@ -163,6 +163,36 @@ def test_verify_reuses_owned_basic_verification_service_without_bypassing_protec
     assert "ok, message = await apply_basic_verification(target)" in source
 
 
+def test_member_panel_has_undo_actions_matching_bulk_semantics() -> None:
+    source = _source(ACTIONS)
+    common = _source(COMMON)
+    # Both undo actions live on the single-member panel's action row.
+    assert 'label="Remove Timeout"' in source
+    assert 'label="Unban"' in source
+    # Remove Timeout reuses the bulk action name and its guard machinery.
+    assert 'action_blockers(\n            interaction.guild,\n            interaction.user,\n            target,\n            "clear_timeout",' in source
+    assert 'action="clear_timeout"' in source
+    assert "await target.timeout(None, reason=audit_reason)" in source
+    assert '"clear_timeout"' in common  # permission mapping (Moderate Members)
+    # Unban works from the stored user ID only — never via _fresh_target,
+    # because a banned user is no longer a member.
+    unban_start = source.index("async def unban(")
+    unban_block = source[unban_start:source.index("label=\"Add Role\"", unban_start)]
+    assert "_fresh_target" not in unban_block
+    assert "guild.fetch_ban(" in unban_block
+    assert "guild.unban(" in unban_block
+    assert "unban_blockers(" in unban_block
+    assert 'action="unban"' in unban_block
+    assert "not currently banned" in unban_block
+    # The card now exceeds the mobile guardrail's unpartitioned button cap,
+    # so it must stay split into Moderation / Roles sections rebuilt from
+    # a cleared view (the partitioning pattern the guardrail recognizes).
+    assert "def _show_section(" in source
+    assert "self.clear_items()" in source
+    assert 'label="Roles"' in source
+    assert 'label="Moderation"' in source
+
+
 def test_bulk_tools_include_confirmed_per_target_moderation() -> None:
     source = _source(BULK)
     bulk_start = source.index("class BulkActionView")
