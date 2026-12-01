@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import ipaddress
 import os
 import random
 import re
@@ -9,6 +10,7 @@ import time
 from collections import deque
 from datetime import datetime, timedelta, timezone
 from typing import Any, Deque, Dict, List, Optional, Set, Tuple
+from urllib.parse import urlparse
 
 import discord
 
@@ -23,6 +25,7 @@ from .spam_content_signals import (
     recently_joined_or_created,
     single_message_enforcement_mode,
 )
+from .role_truth import configured_role_ids as _role_truth_configured_role_ids
 from .settings_registry import (
     normalize_spam_guard_settings as _registry_normalize_spam_guard_settings,
     spam_guard_defaults as _registry_spam_guard_defaults,
@@ -197,18 +200,46 @@ def _is_staffish(member: Optional[discord.Member]) -> bool:
     return False
 
 
+# Per-guild role config keys that mark a member as verified-ish: the same
+# verified / resident / stoner / drunken roles this check has always meant,
+# resolved from the member's own guild config (role_truth is the canonical
+# per-guild source; global env role IDs are only an additional fallback).
+_VERIFIEDISH_ROLE_CONFIG_KEYS = (
+    "verified_role_id",
+    "resident_role_id",
+    "stoner_role_id",
+    "drunken_role_id",
+)
+
+
+def _verifiedish_role_ids(guild_id: int) -> Set[int]:
+    wanted = {
+        rid
+        for rid in (
+            int(VERIFIED_ROLE_ID or 0),
+            int(RESIDENT_ROLE_ID or 0),
+            int(STONER_ROLE_ID or 0),
+            int(DRUNKEN_ROLE_ID or 0),
+        )
+        if rid > 0
+    }
+    try:
+        if int(guild_id or 0) > 0:
+            wanted |= _role_truth_configured_role_ids(
+                int(guild_id), _VERIFIEDISH_ROLE_CONFIG_KEYS
+            )
+    except Exception:
+        pass
+    return wanted
+
+
 def _is_verifiedish(member: Optional[discord.Member]) -> bool:
     try:
         if not isinstance(member, discord.Member):
             return False
 
-        verified_ids = [
-            int(VERIFIED_ROLE_ID or 0),
-            int(RESIDENT_ROLE_ID or 0),
-            int(STONER_ROLE_ID or 0),
-            int(DRUNKEN_ROLE_ID or 0),
-        ]
-        wanted = {rid for rid in verified_ids if rid > 0}
+        guild_id = int(getattr(getattr(member, "guild", None), "id", 0) or 0)
+        wanted = _verifiedish_role_ids(guild_id)
         if not wanted:
             return False
 
@@ -385,6 +416,149 @@ def _is_discord_invite_url(url: str) -> bool:
 def _extract_non_invite_urls(content: str) -> List[str]:
     urls = _extract_urls(content)
     return [u for u in urls if not _is_discord_invite_url(u)]
+
+
+# Links people share with each other every day in a community server.
+# URLs on these platforms never count toward the unverified-member link
+# rules. Matching is on the parsed host only: a URL counts as safe when its
+# host equals a listed domain or is a subdomain of one (open.spotify.com via
+# spotify.com, artist pages via bandcamp.com). Lookalike hosts such as
+# evil-spotify.com or spotify.com.evil.example are NOT safe. Discord invite
+# URLs are handled by the separate invite path and never reach this list.
+BUILTIN_SAFE_LINK_DOMAINS = frozenset(
+    {
+        # Video / social
+        "youtube.com",
+        "youtu.be",
+        "tiktok.com",
+        "instagram.com",
+        "x.com",
+        "twitter.com",
+        "twitch.tv",
+        "reddit.com",
+        "facebook.com",
+        "fb.watch",
+        "snapchat.com",
+        "bsky.app",
+        "threads.net",
+        "vimeo.com",
+        # Music
+        "spotify.com",
+        "music.apple.com",
+        "soundcloud.com",
+        "bandcamp.com",
+        "tidal.com",
+        "deezer.com",
+        "audius.co",
+        # GIF / image sharing
+        "tenor.com",
+        "giphy.com",
+        "imgur.com",
+        # App stores (platform-controlled pages; the store handles the
+        # install, the link itself downloads nothing)
+        "apps.apple.com",
+        "itunes.apple.com",
+        "play.google.com",
+        "apps.microsoft.com",
+        # Gaming
+        "store.steampowered.com",
+        "steamcommunity.com",
+        "xbox.com",
+        "playstation.com",
+        "nintendo.com",
+        "epicgames.com",
+        "roblox.com",
+        # Platform-own (invite URLs stay on the invite path, never here)
+        "discord.com",
+    }
+)
+
+# Shorteners hide their real destination, so they always count toward the
+# link rules even if a future safe-list edit would otherwise catch them.
+KNOWN_URL_SHORTENER_DOMAINS = frozenset(
+    {
+        "bit.ly",
+        "tinyurl.com",
+        "t.co",
+        "shorturl.at",
+        "rb.gy",
+        "cutt.ly",
+        "is.gd",
+        "tiny.cc",
+        "rebrand.ly",
+        "ow.ly",
+        "buff.ly",
+    }
+)
+
+
+def _normalize_domain_entry(value: Any) -> str:
+    text = _safe_str(value).lower().strip()
+    if not text:
+        return ""
+    for prefix in ("https://", "http://"):
+        if text.startswith(prefix):
+            text = text[len(prefix):]
+            break
+    text = text.split("/", 1)[0].split("?", 1)[0].split("#", 1)[0]
+    text = text.split(":", 1)[0].strip().strip(".")
+    if text.startswith("www."):
+        text = text[4:]
+    return text
+
+
+def _url_hostname(url: str) -> str:
+    try:
+        host = urlparse(_safe_str(url)).hostname or ""
+    except Exception:
+        return ""
+    return host.strip().lower().rstrip(".")
+
+
+def _host_matches_domain(host: str, domain: str) -> bool:
+    return bool(host and domain and (host == domain or host.endswith(f".{domain}")))
+
+
+def _safe_link_domains(settings: Optional[Dict[str, Any]]) -> Set[str]:
+    domains = set(BUILTIN_SAFE_LINK_DOMAINS)
+    try:
+        for raw in list((settings or {}).get("safe_link_domains") or []):
+            entry = _normalize_domain_entry(raw)
+            if entry:
+                domains.add(entry)
+    except Exception:
+        pass
+    return domains
+
+
+def _is_safe_link_url(url: str, safe_domains: Set[str]) -> bool:
+    host = _url_hostname(url)
+    if not host:
+        return False
+    # Raw IP hosts and punycode lookalikes always count as risky.
+    try:
+        ipaddress.ip_address(host)
+        return False
+    except ValueError:
+        pass
+    if any(label.startswith("xn--") for label in host.split(".")):
+        return False
+    if any(_host_matches_domain(host, d) for d in KNOWN_URL_SHORTENER_DOMAINS):
+        return False
+    return any(_host_matches_domain(host, d) for d in safe_domains)
+
+
+def _counted_non_invite_urls(
+    urls: List[str], settings: Optional[Dict[str, Any]]
+) -> List[str]:
+    """Non-invite URLs that count toward the unverified-member link rules.
+
+    Safe-platform links are dropped; unknown domains, shorteners, raw IPs
+    and punycode hosts all keep counting exactly as before.
+    """
+
+    safe_domains = _safe_link_domains(settings)
+    return [u for u in urls if not _is_safe_link_url(u, safe_domains)]
 
 
 def _message_mentions_everyone(message: discord.Message) -> bool:
@@ -2651,7 +2825,12 @@ async def handle_incoming_spam_message(message: discord.Message) -> bool:
         )
 
         invite_codes = _extract_invite_codes(message.content or "")
-        non_invite_urls = _extract_non_invite_urls(message.content or "")
+        # Safe-platform links (Spotify, YouTube, ...) never count toward the
+        # unverified-member link rules; only counted URLs feed the evidence,
+        # the burst window and the URL triggers below.
+        non_invite_urls = _counted_non_invite_urls(
+            _extract_non_invite_urls(message.content or ""), settings
+        )
         guild_invite_codes: Set[str] = set()
 
         if bool(settings.get("allow_server_invites", True)) and invite_codes:
