@@ -66,6 +66,7 @@ SPAM_GUARD_INVITE_ALLOWED_ROLE_IDS_KEY = "spam_guard_invite_allowed_role_ids"
 SPAM_GUARD_ALLOWED_CHANNEL_IDS_KEY = "spam_guard_allowed_channel_ids"
 SPAM_GUARD_EXEMPT_USER_IDS_KEY = "spam_guard_exempt_user_ids"
 SPAM_GUARD_ALLOWED_INVITE_CODES_KEY = "spam_guard_allowed_invite_codes"
+SPAM_GUARD_SAFE_LINK_DOMAINS_KEY = "spam_guard_safe_link_domains"
 
 
 PROTECTION_SETTING_SPECS: dict[str, SettingSpec] = {
@@ -387,6 +388,16 @@ SPAM_GUARD_SETTING_SPECS: dict[str, SettingSpec] = {
         aliases_before_canonical=True,
         aliases_preserve_presence=True,
     ),
+    SPAM_GUARD_SAFE_LINK_DOMAINS_KEY: SettingSpec(
+        SPAM_GUARD_SAFE_LINK_DOMAINS_KEY,
+        "code_list",
+        (),
+        "spam_guard",
+        "guild_security_settings",
+        aliases=("spam_safe_link_domains", "safe_link_domains"),
+        aliases_before_canonical=True,
+        aliases_preserve_presence=True,
+    ),
 }
 
 SETTING_SPECS: dict[str, SettingSpec] = {
@@ -691,6 +702,7 @@ def spam_guard_defaults(guild_id: int) -> dict[str, Any]:
         "allowed_channel_ids": [],
         "exempt_user_ids": [],
         "allowed_invite_codes": [],
+        "safe_link_domains": [],
     }
 
 
@@ -734,6 +746,9 @@ def normalize_spam_guard_settings(
     base["exempt_user_ids"] = setting_ids(source, SPAM_GUARD_EXEMPT_USER_IDS_KEY)
     base["allowed_invite_codes"] = coerce_codes(
         raw_setting(source, SPAM_GUARD_ALLOWED_INVITE_CODES_KEY, ())
+    )
+    base["safe_link_domains"] = coerce_codes(
+        raw_setting(source, SPAM_GUARD_SAFE_LINK_DOMAINS_KEY, ())
     )
     return base
 
@@ -784,6 +799,7 @@ __all__ = [
     "SPAM_GUARD_ALLOWED_CHANNEL_IDS_KEY",
     "SPAM_GUARD_EXEMPT_USER_IDS_KEY",
     "SPAM_GUARD_ALLOWED_INVITE_CODES_KEY",
+    "SPAM_GUARD_SAFE_LINK_DOMAINS_KEY",
     "coerce_int",
     "coerce_codes",
     "spam_guard_defaults",
