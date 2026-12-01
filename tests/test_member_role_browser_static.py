@@ -184,6 +184,13 @@ def test_member_panel_has_undo_actions_matching_bulk_semantics() -> None:
     assert "unban_blockers(" in unban_block
     assert 'action="unban"' in unban_block
     assert "not currently banned" in unban_block
+    # The card now exceeds the mobile guardrail's unpartitioned button cap,
+    # so it must stay split into Moderation / Roles sections rebuilt from
+    # a cleared view (the partitioning pattern the guardrail recognizes).
+    assert "def _show_section(" in source
+    assert "self.clear_items()" in source
+    assert 'label="Roles"' in source
+    assert 'label="Moderation"' in source
 
 
 def test_bulk_tools_include_confirmed_per_target_moderation() -> None:

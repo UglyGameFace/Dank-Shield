@@ -106,15 +106,38 @@ def _button(view, label: str):
 # ---------------------------------------------------------------------------
 
 
-def test_undo_buttons_share_the_action_row_within_discord_limits() -> None:
-    view = _view()
+def _rows(view) -> dict[int, list[str]]:
     rows: dict[int, list[str]] = {}
     for item in view.children:
         if isinstance(item, discord.ui.Button):
             rows.setdefault(int(item.row or 0), []).append(str(item.label))
+    return rows
+
+
+def test_undo_buttons_share_the_action_row_within_discord_limits() -> None:
+    view = _view()
+    rows = _rows(view)
     assert rows[0] == ["Timeout", "Kick", "Ban", "Remove Timeout", "Unban"]
     assert all(len(labels) <= 5 for labels in rows.values())
     assert all(0 <= row <= 4 for row in rows)
+
+
+def test_panel_is_partitioned_into_moderation_and_roles_sections() -> None:
+    view = _view()
+    assert view.section == "main"
+    main_labels = {label for labels in _rows(view).values() for label in labels}
+    assert "Add Role" not in main_labels and "Remove Role" not in main_labels
+    assert "Roles" in main_labels and "Back" in main_labels
+
+    view._show_section("roles")
+    assert view.section == "roles"
+    role_rows = _rows(view)
+    role_labels = {label for labels in role_rows.values() for label in labels}
+    assert role_labels == {"Add Role", "Remove Role", "Refresh", "Back", "Moderation"}
+    assert all(len(labels) <= 5 for labels in role_rows.values())
+
+    view._show_section("main")
+    assert {label for labels in _rows(view).values() for label in labels} == main_labels
 
 
 # ---------------------------------------------------------------------------

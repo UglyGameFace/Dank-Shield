@@ -131,6 +131,35 @@ def member_detail_embed(
 
 
 class MemberActionView(OwnedView):
+    # The mobile-panel guardrail caps unpartitioned views at 9 buttons and
+    # this card passed that long ago, so the card is split into two focused
+    # sections shown one at a time: Moderation (punishments, their undo
+    # actions, and the member tools) and Roles (role add/remove). Refresh
+    # and Back stay available in both sections. Sections are rebuilt from
+    # a cleared view, the partitioning pattern the guardrail recognizes.
+    _SECTIONS: dict[str, tuple[tuple[str, int], ...]] = {
+        "main": (
+            ("Timeout", 0),
+            ("Kick", 0),
+            ("Ban", 0),
+            ("Remove Timeout", 0),
+            ("Unban", 0),
+            ("Verify", 1),
+            ("Review history", 1),
+            ("Message", 1),
+            ("Refresh", 2),
+            ("Back", 2),
+            ("Roles", 2),
+        ),
+        "roles": (
+            ("Add Role", 0),
+            ("Remove Role", 0),
+            ("Refresh", 1),
+            ("Back", 1),
+            ("Moderation", 1),
+        ),
+    }
+
     def __init__(
         self,
         *,
@@ -141,6 +170,20 @@ class MemberActionView(OwnedView):
         self.member_id = int(member.id)
         self.browser = browser
         super().__init__(owner_id)
+        self.section = "main"
+        self._items_by_label = {
+            str(getattr(item, "label", "")): item for item in self.children
+        }
+        self._show_section("main")
+
+    def _show_section(self, section: str) -> None:
+        layout = self._SECTIONS[section]
+        self.section = section
+        self.clear_items()
+        for label, row in layout:
+            item = self._items_by_label[label]
+            item.row = row
+            self.add_item(item)
 
     def _member(self, guild: discord.Guild) -> Optional[discord.Member]:
         member = guild.get_member(self.member_id)
@@ -561,6 +604,36 @@ class MemberActionView(OwnedView):
             embed=self.browser.render_embed(),
             view=self.browser,
         )
+
+    @discord.ui.button(
+        label="Roles",
+        emoji="🎭",
+        style=discord.ButtonStyle.secondary,
+        row=2,
+    )
+    async def roles_section(
+        self,
+        interaction: discord.Interaction,
+        button: discord.ui.Button,
+    ) -> None:
+        _ = button
+        self._show_section("roles")
+        await interaction.response.edit_message(view=self)
+
+    @discord.ui.button(
+        label="Moderation",
+        emoji="🛡️",
+        style=discord.ButtonStyle.secondary,
+        row=1,
+    )
+    async def moderation_section(
+        self,
+        interaction: discord.Interaction,
+        button: discord.ui.Button,
+    ) -> None:
+        _ = button
+        self._show_section("main")
+        await interaction.response.edit_message(view=self)
 
 
 class MemberRoleSelect(DankRoleSelect):
