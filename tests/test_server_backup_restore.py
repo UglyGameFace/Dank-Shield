@@ -471,6 +471,65 @@ def test_plan_delete_candidate_exclusions():
     )
 
 
+def test_plan_never_recreates_a_hidden_channel_placeholder():
+    guild = make_guild()
+    hidden_id = _next_id()
+    snapshot = snapshot_of(guild)
+    # A snapshot written before hidden channels were excluded can carry a
+    # placeholder entry; the planner must refuse it, not recreate it.
+    snapshot["channels"].append(
+        {
+            "key": f"chan:{hidden_id}",
+            "source_id": str(hidden_id),
+            "type": "text",
+            "name": backups.HIDDEN_CHANNEL_NAME,
+            "category_key": None,
+            "position": 7,
+            "topic": None,
+            "nsfw": False,
+            "slowmode_delay": 0,
+            "bitrate": None,
+            "user_limit": None,
+            "rtc_region": None,
+            "video_quality_mode": None,
+            "forum": None,
+            "overwrites": [],
+        }
+    )
+    plan = restore.build_restore_plan(guild, snapshot)
+    row = rows_by_key(plan)[f"chan:{hidden_id}"]
+    assert row["action"] == "blocked"
+    assert not any(
+        r["action"] == "create"
+        and (r.get("after") or {}).get("name") == backups.HIDDEN_CHANNEL_NAME
+        for r in plan
+    )
+
+
+def test_plan_incomplete_snapshot_offers_no_channel_deletes():
+    source = make_guild()
+    snapshot = snapshot_of(source)
+    snapshot["completeness"] = {
+        "complete": False,
+        "hidden_channels": 2,
+        "hidden_categories": 0,
+    }
+    live = make_guild()
+    extra = live.add_channel(_next_id(), "extra", discord.ChannelType.text, position=9)
+    plan = restore.build_restore_plan(live, snapshot)
+    assert not any(
+        row["action"] == "delete_candidate" and row["kind"] in ("channel", "category")
+        for row in plan
+    )
+    # The same live guild against a complete backup still offers the delete.
+    snapshot["completeness"]["complete"] = True
+    plan = restore.build_restore_plan(live, snapshot)
+    assert any(
+        row["action"] == "delete_candidate" and row["key"] == f"chan:{extra.id}"
+        for row in plan
+    )
+
+
 def test_plan_modes_missing_and_selected():
     source = make_guild()
     role = source.add_role(_next_id(), "Greeter", position=4, permissions=16)

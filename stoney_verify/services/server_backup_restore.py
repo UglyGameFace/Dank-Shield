@@ -413,6 +413,8 @@ def build_restore_plan(
 
     snapshot = _mapping(snapshot)
     guild_id = _int(getattr(guild, "id", 0))
+    completeness = _mapping(snapshot.get("completeness"))
+    snapshot_incomplete = completeness.get("complete") is False
     live = _live_view(guild)
     protected = {_int(v) for v in (protected_ids or ())} - {0}
     bot_top = _bot_top_position(guild)
@@ -430,6 +432,43 @@ def build_restore_plan(
         (_mapping(c) for c in (snapshot.get("channels") or [])),
         key=lambda c: (_int(c.get("position")), _str(c.get("key"))),
     )
+    # Snapshots taken before the serializer learned to exclude hidden
+    # channels can carry placeholder entries (Discord channel hiding,
+    # live 2026-11-16): they are never matched and never recreated — each
+    # becomes a blocked row so the plan shows it instead of silently
+    # dropping it or restoring a channel that was never really there.
+    phantom_rows: list[dict[str, Any]] = []
+    restorable: list[dict[str, Any]] = []
+    for entry in snap_categories:
+        if _str(entry.get("name")) == backups.HIDDEN_CHANNEL_NAME:
+            phantom_rows.append(
+                _row(
+                    "category", _str(entry.get("key")), "blocked", None, None,
+                    entry, "failed",
+                    ["Recorded while this category was hidden from Dank "
+                     "Shield, so the backup holds a placeholder, not a real "
+                     "category. It will not be restored."],
+                )
+            )
+        else:
+            restorable.append(entry)
+    snap_categories = restorable
+    restorable = []
+    for entry in snap_channels:
+        if _str(entry.get("name")) == backups.HIDDEN_CHANNEL_NAME:
+            phantom_rows.append(
+                _row(
+                    "channel", _str(entry.get("key")), "blocked", None, None,
+                    entry, "failed",
+                    ["Recorded while this channel was hidden from Dank "
+                     "Shield, so the backup holds a placeholder, not a real "
+                     "channel. It will not be restored."],
+                )
+            )
+        else:
+            restorable.append(entry)
+    snap_channels = restorable
+
     live_roles = [_mapping(r) for r in (live.get("roles") or [])]
     live_categories = [_mapping(c) for c in (live.get("categories") or [])]
     live_channels = [_mapping(c) for c in (live.get("channels") or [])]
@@ -785,7 +824,7 @@ def build_restore_plan(
             )
         )
 
-    rows = role_rows + category_rows + channel_rows + setting_rows
+    rows = role_rows + category_rows + channel_rows + setting_rows + phantom_rows
 
     # -- R4 limits: excess creates become blocked rows ---------------------------
     create_total = len(live_channels) + len(live_categories)
@@ -909,6 +948,12 @@ def build_restore_plan(
                 )
             )
         delete_rows = channel_candidates + category_candidates + role_candidates
+        if snapshot_incomplete:
+            # An incomplete backup never saw the channels that were hidden
+            # when it was taken, so it cannot prove a live channel or
+            # category is extra: those delete candidates are dropped.
+            # Role candidates are unaffected by channel hiding.
+            delete_rows = [row for row in delete_rows if row["kind"] == "role"]
 
     rows = rows + delete_rows
 

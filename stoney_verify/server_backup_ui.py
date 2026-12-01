@@ -153,6 +153,29 @@ def _restore_state(row: Mapping[str, Any]) -> Mapping[str, Any]:
     return state if isinstance(state, Mapping) else {}
 
 
+def _incomplete_note(row: Mapping[str, Any]) -> str:
+    """Plain-words warning for a backup taken while channels were hidden
+    from the bot (Discord channel hiding), or "" for a complete backup
+    (including older backups, which carry no completeness record)."""
+
+    snapshot = row.get("snapshot")
+    if not isinstance(snapshot, Mapping):
+        return ""
+    completeness = snapshot.get("completeness")
+    if not isinstance(completeness, Mapping) or completeness.get("complete") is not False:
+        return ""
+    hidden = _safe_int(completeness.get("hidden_channels")) + _safe_int(
+        completeness.get("hidden_categories")
+    )
+    if hidden <= 0:
+        return ""
+    return (
+        f"{hidden} channel(s) were hidden from Dank Shield when this "
+        "backup was taken and could not be saved, so they are not part "
+        "of it."
+    )
+
+
 def _is_resumable(row: Mapping[str, Any], *, now: Optional[datetime] = None) -> bool:
     """Resume is offered for a stopped restore, or a "running" cursor that
     has gone stale (spec §1.8: older than 10 minutes means nobody is
@@ -405,13 +428,21 @@ def _plan_embed(
 ) -> discord.Embed:
     counts = _plan_counts(plan)
     mode_label = "Missing only" if mode == "missing" else "Everything"
+    description = (
+        f"Mode: **{mode_label}**. This is a preview only — nothing has "
+        "changed yet. A safety check runs on the next step, and the restore "
+        "only starts after a final confirmation."
+    )
+    incomplete = _incomplete_note(row)
+    if incomplete:
+        description += (
+            f"\n\n⚠️ **Incomplete backup:** {incomplete} Extra channels "
+            "and categories are never offered for deletion from an "
+            "incomplete backup."
+        )
     embed = discord.Embed(
         title=f"📋 Restore Plan: {_backup_title(row)}",
-        description=(
-            f"Mode: **{mode_label}**. This is a preview only — nothing has "
-            "changed yet. A safety check runs on the next step, and the restore "
-            "only starts after a final confirmation."
-        ),
+        description=description,
         color=discord.Color.blurple(),
         timestamp=discord.utils.utcnow(),
     )
@@ -996,10 +1027,17 @@ class CreateBackupModal(discord.ui.Modal, title="Create Server Structure Backup"
                 interaction,
                 error=f"The backup could not be saved: `{type(exc).__name__}: {str(exc)[:200]}`",
             )
+        notice = (
+            f"✅ Backup saved: **{_backup_title(row)}** "
+            f"({_format_size(row.get('snapshot_bytes'))})."
+        )
+        incomplete = _incomplete_note(row)
+        if incomplete:
+            notice += f"\n⚠️ **Incomplete backup:** {incomplete}"
         await _render_panel(
             interaction,
             selected_id=_safe_int(row.get("backup_id")),
-            notice=f"✅ Backup saved: **{_backup_title(row)}** ({_format_size(row.get('snapshot_bytes'))}).",
+            notice=notice,
         )
 
 
