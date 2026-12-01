@@ -214,11 +214,11 @@ def _actor_permission(actor: discord.Member, action: str) -> bool:
         # segregation itself is performed by Dank Shield's role service
         # (community_prison), with hierarchy checks applied separately.
         return True
-    if action == "timeout":
+    if action in {"timeout", "clear_timeout"}:
         return bool(perms.moderate_members)
     if action == "kick":
         return bool(perms.kick_members)
-    if action == "ban":
+    if action in {"ban", "unban"}:
         return bool(perms.ban_members)
     if action in {"dm", "review"}:
         return True
@@ -231,11 +231,11 @@ def _bot_permission(me: discord.Member, action: str) -> bool:
         return True
     if action in {"add_role", "remove_role", "verify", "prison", "release"}:
         return bool(perms.manage_roles)
-    if action == "timeout":
+    if action in {"timeout", "clear_timeout"}:
         return bool(perms.moderate_members)
     if action == "kick":
         return bool(perms.kick_members)
-    if action == "ban":
+    if action in {"ban", "unban"}:
         return bool(perms.ban_members)
     return True
 
@@ -294,9 +294,37 @@ async def action_blockers(
         except Exception:
             blockers.append("Dank Shield's role hierarchy could not be verified.")
 
-    if action in {"timeout", "kick", "ban", "prison"} and _target_is_staff_like(target, protected_role_ids):
+    if action in {"timeout", "clear_timeout", "kick", "ban", "prison"} and _target_is_staff_like(target, protected_role_ids):
         if actor.id != guild.owner_id and not actor.guild_permissions.administrator:
             blockers.append("Staff/protected targets require the server owner or an Administrator.")
+    return blockers
+
+
+def unban_blockers(
+    guild: discord.Guild,
+    actor: discord.Member,
+    target_id: int,
+) -> list[str]:
+    """Click-time checks for unbanning a user who is no longer a member.
+
+    A banned user has no member object, so the role-hierarchy checks in
+    action_blockers cannot run against them; the /ban_unban command
+    (moderation.py) guards unbans the same way — staff gate plus the
+    Ban Members permission for both the actor and Dank Shield.
+    """
+
+    blockers: list[str] = []
+    me = guild.me
+    if me is None:
+        return ["Dank Shield could not resolve its own server member."]
+    if int(target_id) == int(guild.owner_id):
+        blockers.append("The server owner is protected.")
+    if int(target_id) == int(me.id):
+        blockers.append("Dank Shield cannot act on itself.")
+    if not _actor_permission(actor, "unban"):
+        blockers.append("You do not have the Discord permission required for unban.")
+    if not _bot_permission(me, "unban"):
+        blockers.append("Dank Shield is missing the Discord permission required for unban.")
     return blockers
 
 
@@ -468,4 +496,5 @@ __all__ = [
     "role_action_blockers",
     "timestamp",
     "trim",
+    "unban_blockers",
 ]
