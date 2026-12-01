@@ -314,6 +314,72 @@ def test_capture_snapshot_config_link_is_best_effort(monkeypatch):
     assert len(snapshot["channels"]) == 5
 
 
+def _hidden_channel(channel_id=1514374910000000777):
+    """A gateway placeholder for a channel the bot cannot view (Discord
+    channel hiding): real id and type, stripped metadata, placeholder name."""
+
+    return SimpleNamespace(
+        id=channel_id,
+        name=backups.HIDDEN_CHANNEL_NAME,
+        type=discord.ChannelType.text,
+        category=None,
+        position=9,
+        topic=None,
+        nsfw=False,
+        slowmode_delay=0,
+        overwrites={},
+    )
+
+
+def test_serializer_counts_hidden_channels_instead_of_recording_them():
+    guild = _fake_guild()
+    hidden = _hidden_channel()
+    guild.channels = [*guild.channels, hidden]
+    snapshot = backups.serialize_guild_structure(guild, captured_at=CAPTURED_AT)
+    keys = [row["key"] for row in snapshot["channels"]]
+    assert f"chan:{hidden.id}" not in keys
+    assert all(
+        row["name"] != backups.HIDDEN_CHANNEL_NAME for row in snapshot["channels"]
+    )
+    assert snapshot["completeness"] == {
+        "complete": False,
+        "hidden_channels": 1,
+        "hidden_categories": 0,
+    }
+
+
+def test_serializer_marks_a_fully_visible_backup_complete():
+    snapshot = backups.serialize_guild_structure(_fake_guild(), captured_at=CAPTURED_AT)
+    assert snapshot["completeness"] == {
+        "complete": True,
+        "hidden_channels": 0,
+        "hidden_categories": 0,
+    }
+
+
+def test_capture_counts_hidden_channels_the_fresh_fetch_omits(monkeypatch):
+    guild = _fake_guild()
+    hidden = _hidden_channel()
+    guild.channels = [*guild.channels, hidden]
+
+    async def fetch_channels():
+        # HTTP listings omit hidden channels entirely.
+        return [channel for channel in guild.channels if channel is not hidden]
+
+    guild.fetch_channels = fetch_channels
+
+    async def fake_versions(_guild_id, _limit):
+        return []
+
+    monkeypatch.setattr(config_history, "list_config_versions", fake_versions)
+    snapshot = asyncio.run(backups.capture_snapshot(guild, actor_id=7))
+    assert snapshot["completeness"] == {
+        "complete": False,
+        "hidden_channels": 1,
+        "hidden_categories": 0,
+    }
+
+
 # ---------------------------------------------------------------------------
 # Storage (fake Postgres, modeled on tests/test_dank_membership.py)
 # ---------------------------------------------------------------------------

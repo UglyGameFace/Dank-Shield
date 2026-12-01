@@ -22,6 +22,12 @@ Boundaries:
   Restore planning/apply lives in ``server_backup_restore`` (Slice 2).
 - Member permission overwrites are never captured (stale snowflakes +
   privacy); they are counted in the snapshot's ``omitted`` block instead.
+- Channels the bot cannot view are never captured either. Since Discord's
+  Channel Obfuscation (live 2026-11-16) such a channel arrives as a
+  metadata-stripped placeholder (or is omitted from HTTP listings), so
+  recording it would store a phantom. Hidden channels/categories are
+  counted in the snapshot's ``completeness`` block instead, and a backup
+  that missed any is marked incomplete there.
 """
 
 import asyncio
@@ -42,6 +48,11 @@ MAX_BACKUPS_PER_GUILD = 10
 MAX_SNAPSHOT_BYTES = 2 * 1024 * 1024  # serialized JSON ceiling (spec §1.5)
 SNAPSHOT_SCHEMA_VERSION = 1
 SNAPSHOT_KIND = "dank_server_structure_backup"
+# Discord Channel Obfuscation (live 2026-11-16): a channel the bot cannot
+# view arrives over the gateway with its metadata stripped and this literal
+# name, and is omitted entirely from HTTP channel listings. Either way it
+# must never be recorded as a real channel (see _channel_hidden).
+HIDDEN_CHANNEL_NAME = "___hidden___"
 
 _METADATA_COLUMNS = (
     "backup_id, guild_id, created_by, label, created_at, "
@@ -258,6 +269,36 @@ def _channel_type(channel: Any) -> Optional[str]:
     return None
 
 
+def _channel_hidden(channel: Any, guild: Any) -> bool:
+    """True when Discord is hiding ``channel`` from the bot.
+
+    Channel Obfuscation (live 2026-11-16) strips the metadata of channels
+    the bot cannot view: gateway listings keep a placeholder entry named
+    ``___hidden___`` (with the obfuscated flag set), while HTTP listings
+    omit the channel entirely. A hidden channel is not a real channel
+    record — serializing the placeholder would store a phantom, and
+    restoring it would recreate one — so the serializer counts it in the
+    snapshot's ``completeness`` block instead. Duck-typed and
+    conservative: any doubt reads as visible, so an ordinary channel is
+    never dropped on a guess.
+    """
+
+    if _str(getattr(channel, "name", "")) == HIDDEN_CHANNEL_NAME:
+        return True
+    flags = getattr(channel, "flags", None)
+    if flags is not None and bool(getattr(flags, "obfuscated", False)):
+        return True
+    me = getattr(guild, "me", None)
+    permissions_for = getattr(channel, "permissions_for", None)
+    if me is not None and callable(permissions_for):
+        try:
+            perms = permissions_for(me)
+        except Exception:
+            return False
+        return not bool(getattr(perms, "view_channel", True))
+    return False
+
+
 def _emoji_name(emoji: Any) -> Optional[str]:
     """Unicode emoji keep their name; custom-emoji ids are guild-scoped and
     non-portable, so they serialize as None (spec §1.6)."""
@@ -381,6 +422,9 @@ def serialize_guild_structure(
 
     guild_id = _int(getattr(guild, "id", 0))
     omitted = {"member_overwrites": 0, "stage_channels": 0}
+    hidden_channels = 0
+    hidden_categories = 0
+    hidden_ids: set[int] = set()
     roles = [_serialize_role(role, guild_id) for role in list(getattr(guild, "roles", None) or [])]
     all_channels = (
         list(channels)
@@ -390,18 +434,44 @@ def serialize_guild_structure(
     category_objects = list(getattr(guild, "categories", None) or [])
     if not category_objects:
         category_objects = [channel for channel in all_channels if _is_category(channel)]
-    categories = [
-        _serialize_category(category, guild_id, omitted)
-        for category in sorted(
-            category_objects,
-            key=lambda item: (_int(getattr(item, "position", 0)), _int(getattr(item, "id", 0))),
-        )
-    ]
+    categories: list[dict[str, Any]] = []
+    for category in sorted(
+        category_objects,
+        key=lambda item: (_int(getattr(item, "position", 0)), _int(getattr(item, "id", 0))),
+    ):
+        if _channel_hidden(category, guild):
+            hidden_categories += 1
+            hidden_ids.add(_int(getattr(category, "id", 0)))
+            continue
+        categories.append(_serialize_category(category, guild_id, omitted))
     channel_rows: list[dict[str, Any]] = []
     for channel in all_channels:
+        if _channel_hidden(channel, guild):
+            channel_id = _int(getattr(channel, "id", 0))
+            if channel_id not in hidden_ids:
+                hidden_ids.add(channel_id)
+                if _is_category(channel):
+                    hidden_categories += 1
+                else:
+                    hidden_channels += 1
+            continue
         row = _serialize_channel(channel, guild_id, omitted)
         if row is not None:
             channel_rows.append(row)
+    # HTTP channel listings omit hidden channels entirely, so a freshly
+    # fetched list cannot count them; the gateway cache still holds their
+    # placeholders. Count any hidden cache entry the serialized list did
+    # not already cover, so completeness reflects both listing shapes.
+    covered_ids = {_int(getattr(item, "id", 0)) for item in all_channels} | hidden_ids
+    for cached in list(getattr(guild, "channels", None) or []):
+        cached_id = _int(getattr(cached, "id", 0))
+        if cached_id in covered_ids or not _channel_hidden(cached, guild):
+            continue
+        covered_ids.add(cached_id)
+        if _is_category(cached):
+            hidden_categories += 1
+        else:
+            hidden_channels += 1
     return {
         "schema_version": SNAPSHOT_SCHEMA_VERSION,
         "kind": SNAPSHOT_KIND,
@@ -412,6 +482,11 @@ def serialize_guild_structure(
         "categories": categories,
         "channels": channel_rows,
         "omitted": omitted,
+        "completeness": {
+            "complete": not (hidden_channels or hidden_categories),
+            "hidden_channels": hidden_channels,
+            "hidden_categories": hidden_categories,
+        },
         "dank_config": {
             "config_history_version_id": (
                 int(config_history_version_id) if config_history_version_id else None
@@ -747,6 +822,7 @@ async def update_restore_state(
 
 __all__ = [
     "BACKUPS_TABLE",
+    "HIDDEN_CHANNEL_NAME",
     "MAX_BACKUPS_PER_GUILD",
     "MAX_SNAPSHOT_BYTES",
     "SNAPSHOT_KIND",
