@@ -187,6 +187,59 @@ def test_appeal_disclosure_carries_redact_rules() -> None:
     assert "only" in text.lower()
 
 
+def test_appeal_buttons_use_member_facing_label() -> None:
+    # The appeal is the member's own option, so both appeal buttons must
+    # say what the member is asking for — not read as staff-only actions.
+    transcripts_src = (ROOT / "stoney_verify" / "transcripts.py").read_text()
+    assert 'label="Ask Staff to Verify Me Instead"' in transcripts_src
+    assert 'label="Appeal to staff"' not in transcripts_src
+    view = transcripts.ProviderVerificationResultView()
+    labels = {child.label for child in view.children}
+    assert "Ask Staff to Verify Me Instead" in labels
+    custom_ids = {child.custom_id for child in view.children}
+    assert "sv:verify:provider:appeal" in custom_ids
+
+    verify_ui_src = (ROOT / "stoney_verify" / "verify_ui.py").read_text()
+    assert 'label="Ask Staff to Verify Me Instead"' in verify_ui_src
+    assert 'label="Staff Appeal"' not in verify_ui_src
+    assert 'custom_id="sv:verify:appeal"' in verify_ui_src
+
+
+def test_verify_panel_has_dedicated_appeal_field() -> None:
+    from stoney_verify.verify_ui import build_verify_embed
+
+    embed = build_verify_embed(
+        member=None,
+        member_id=333,
+        site_url="https://verify.example.invalid/",
+        ttl_minutes=20,
+        reason="",
+    )
+    fields = {field.name: field.value for field in embed.fields}
+    how = fields["🧾 How it works"]
+    assert how.endswith("staff never see your ID.")
+    assert "redacted" not in how
+    appeal = fields["🙋 Don't want to use an automated check?"]
+    assert "This option is for you." in appeal
+    assert "**Ask Staff to Verify Me Instead**" in appeal
+    assert "redacted ID" in appeal
+    assert "confirm you are 21+" in appeal
+    assert "before a provider check or after one" in appeal
+
+
+def test_declined_embed_names_the_appeal_button() -> None:
+    embed = transcripts.build_provider_result_embed(
+        member_mention="<@333>",
+        provider="didit",
+        result="declined",
+        over_21=False,
+        decided_at="2026-11-28T00:00:00Z",
+        session_ref="sess_test_123",
+    )
+    blob = repr(embed.to_dict())
+    assert "**Ask Staff to Verify Me Instead**" in blob
+
+
 def test_sibling_reuses_approval_core() -> None:
     src = (ROOT / "stoney_verify" / "verification_new" / "service.py").read_text()
     assert "async def _approve_verification_core(" in src

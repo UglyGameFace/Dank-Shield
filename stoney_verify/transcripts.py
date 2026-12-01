@@ -1880,7 +1880,7 @@ def build_provider_result_embed(
             + (f" · ref `{session_ref}`" if session_ref else "")
             + "\n\n**Retry verification** runs the check again — if the first "
             "provider could not complete it, the other provider is used.\n"
-            "**Appeal to staff** is the disclosed last resort: it is your "
+            "**Ask Staff to Verify Me Instead** is the disclosed last resort: it is your "
             "choice, and it is the one exception where staff review a "
             "redacted ID in this ticket (see the appeal message for exactly "
             "what to cover)."
@@ -1979,9 +1979,9 @@ class ProviderVerificationResultView(discord.ui.View):
         )
 
     @discord.ui.button(
-        label="Appeal to staff",
+        label="Ask Staff to Verify Me Instead",
         style=discord.ButtonStyle.secondary,
-        emoji="📩",
+        emoji="🙋",
         custom_id="sv:verify:provider:appeal",
         row=0,
     )
@@ -2014,7 +2014,7 @@ class ProviderVerificationResultView(discord.ui.View):
             )
         await _reply_ephemeral(
             interaction,
-            "📩 Appeal started — the details are posted in this ticket. "
+            "🙋 Appeal started — the details are posted in this ticket. "
             "Staff will only confirm you are 21 or older.",
         )
 
