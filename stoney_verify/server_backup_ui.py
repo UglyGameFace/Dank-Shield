@@ -428,27 +428,24 @@ def _plan_embed(
 ) -> discord.Embed:
     counts = _plan_counts(plan)
     mode_label = "Missing only" if mode == "missing" else "Everything"
-    embed = discord.Embed(
-        title=f"📋 Restore Plan: {_backup_title(row)}",
-        description=(
-            f"Mode: **{mode_label}**. This is a preview only — nothing has "
-            "changed yet. A safety check runs on the next step, and the restore "
-            "only starts after a final confirmation."
-        ),
-        color=discord.Color.blurple(),
-        timestamp=discord.utils.utcnow(),
+    description = (
+        f"Mode: **{mode_label}**. This is a preview only — nothing has "
+        "changed yet. A safety check runs on the next step, and the restore "
+        "only starts after a final confirmation."
     )
     incomplete = _incomplete_note(row)
     if incomplete:
-        embed.add_field(
-            name="⚠️ Incomplete backup",
-            value=(
-                incomplete
-                + " Extra channels and categories are never offered for "
-                "deletion from an incomplete backup."
-            ),
-            inline=False,
+        description += (
+            f"\n\n⚠️ **Incomplete backup:** {incomplete} Extra channels "
+            "and categories are never offered for deletion from an "
+            "incomplete backup."
         )
+    embed = discord.Embed(
+        title=f"📋 Restore Plan: {_backup_title(row)}",
+        description=description,
+        color=discord.Color.blurple(),
+        timestamp=discord.utils.utcnow(),
+    )
     embed.add_field(
         name="What would happen",
         value=(
