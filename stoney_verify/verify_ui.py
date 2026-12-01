@@ -333,10 +333,10 @@ def build_verify_embed(
         user_value = "Unknown"
 
     e.add_field(name="👤 User", value=user_value, inline=False)
-    e.add_field(name="⏳ Link Expiration", value=f"Generated links expire in **{int(ttl_minutes)} minutes**. This panel stays active.", inline=True)
+    e.add_field(name="⏳ Link Expiration", value=f"Generated links expire in **{int(ttl_minutes)} minutes**. This panel stays active. 🔒 The link is sent **ephemeral** (owner only).", inline=True)
     e.add_field(name="Panel lifetime", value=public_panel_lifecycle_text("Verify panel", "Private verification links"), inline=False)
-    e.add_field(name="🔒 Privacy", value="Link is sent **ephemeral** (owner only).", inline=True)
-    e.add_field(name="🧾 How it works", value="Your check is run by **Didit** (backed by Robinhood Ventures and Y Combinator, used by 4,000+ companies), or by Shufti if Didit can't complete it. **Do not cover anything on your ID** — covering details fails the check. We only receive pass/fail; staff never see your ID. Rather not use an automated provider? You can ask staff in this ticket for a **staff appeal** instead — a staff member reviews a redacted ID here, only to confirm you're 21+. You can choose it before a provider check or after one.", inline=False)
+    e.add_field(name="🧾 How it works", value="Your check is run by **Didit** (backed by Robinhood Ventures and Y Combinator, used by 4,000+ companies), or by Shufti if Didit can't complete it. **Do not cover anything on your ID** — covering details fails the check. We only receive pass/fail; staff never see your ID.", inline=False)
+    e.add_field(name="🙋 Don't want to use an automated check?", value="This option is for you. Tap **Ask Staff to Verify Me Instead** below — a staff member reviews a redacted ID in this ticket only to confirm you are 21+. You can choose it before a provider check or after one.", inline=False)
 
     if show_domain and site_url:
         e.add_field(name="🌐 Verified Domain", value=_safe_domain(site_url), inline=False)
@@ -376,9 +376,9 @@ class VerifyView(discord.ui.View):
 
         self.add_item(
             discord.ui.Button(
-                label="Staff Appeal",
+                label="Ask Staff to Verify Me Instead",
                 style=discord.ButtonStyle.secondary,
-                emoji="📩",
+                emoji="🙋",
                 custom_id="sv:verify:appeal",
                 row=0,
             )
@@ -837,7 +837,7 @@ async def maybe_handle_verify_ui_interaction(interaction: discord.Interaction, *
                 return True
 
             await _reply_verify_ui(interaction,
-                "📩 Appeal started — the details are posted in this ticket. "
+                "🙋 Appeal started — the details are posted in this ticket. "
                 "Staff will only confirm you are 21 or older.",
                 ephemeral=True,
             )

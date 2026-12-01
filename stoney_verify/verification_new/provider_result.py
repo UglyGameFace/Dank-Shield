@@ -50,7 +50,7 @@ DECLINE_CATEGORIES = (
 # ONE disclosed exception to the provider flow: a human reviews a redacted
 # ID in the private ticket, only to confirm 21+.
 APPEAL_DISCLOSURE_TEXT = (
-    "📩 **Staff appeal — the exception, in plain terms**\n\n"
+    "🙋 **Staff appeal — the exception, in plain terms**\n\n"
     "You chose to appeal. An appeal means a staff member will ask you for a "
     "**redacted** ID image here in this private ticket — this is the only "
     "part of verification where a person sees an ID, and it only happens "
