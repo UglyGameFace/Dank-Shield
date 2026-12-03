@@ -110,6 +110,90 @@ def test_check_bot_can_assign_roles_falls_back_to_global_ids(monkeypatch) -> Non
     assert roles
 
 
+DISTINCT_RESIDENT_ID = 1514374903000000999
+
+
+def _config_without_globals(monkeypatch, config: dict) -> None:
+    monkeypatch.setattr(transcripts, "VERIFIED_ROLE_ID", 0)
+    monkeypatch.setattr(transcripts, "RESIDENT_ROLE_ID", 0)
+    monkeypatch.setattr(
+        role_truth, "get_guild_role_config", lambda guild_id: dict(config)
+    )
+    role_truth.clear_cache()
+
+
+def test_resident_unset_still_assigns_verified_only(monkeypatch) -> None:
+    """Resident is optional: a guild with no resident role configured
+    approves with Verified alone (the owner does not use a resident role)."""
+    _config_without_globals(
+        monkeypatch,
+        {
+            "verified_role_id": str(VERIFIED_ID),
+            "unverified_role_id": str(UNVERIFIED_ID),
+        },
+    )
+    guild = _StubGuild({VERIFIED_ID: _StubRole(VERIFIED_ID, "Verified")})
+    can_assign, error_msg, roles = asyncio.run(
+        transcripts.check_bot_can_assign_roles(guild)
+    )
+    assert can_assign is True, error_msg
+    assert [role.id for role in roles] == [VERIFIED_ID]
+
+
+def test_resident_configured_but_role_deleted_still_assigns(monkeypatch) -> None:
+    """A resident ID that no longer resolves to a role must not block."""
+    _config_without_globals(
+        monkeypatch,
+        {
+            "verified_role_id": str(VERIFIED_ID),
+            "resident_role_id": str(DISTINCT_RESIDENT_ID),
+            "unverified_role_id": str(UNVERIFIED_ID),
+        },
+    )
+    guild = _StubGuild({VERIFIED_ID: _StubRole(VERIFIED_ID, "Verified")})
+    can_assign, error_msg, roles = asyncio.run(
+        transcripts.check_bot_can_assign_roles(guild)
+    )
+    assert can_assign is True, error_msg
+    assert "Resident" not in error_msg
+    assert [role.id for role in roles] == [VERIFIED_ID]
+
+
+def test_distinct_resident_role_still_granted(monkeypatch) -> None:
+    """Guilds that DO configure a separate resident role keep getting it."""
+    _config_without_globals(
+        monkeypatch,
+        {
+            "verified_role_id": str(VERIFIED_ID),
+            "resident_role_id": str(DISTINCT_RESIDENT_ID),
+            "unverified_role_id": str(UNVERIFIED_ID),
+        },
+    )
+    guild = _StubGuild(
+        {
+            VERIFIED_ID: _StubRole(VERIFIED_ID, "Verified"),
+            DISTINCT_RESIDENT_ID: _StubRole(DISTINCT_RESIDENT_ID, "Resident"),
+        }
+    )
+    can_assign, error_msg, roles = asyncio.run(
+        transcripts.check_bot_can_assign_roles(guild)
+    )
+    assert can_assign is True, error_msg
+    assert [role.id for role in roles] == [VERIFIED_ID, DISTINCT_RESIDENT_ID]
+
+
+def test_verified_missing_still_blocks_without_naming_resident(monkeypatch) -> None:
+    _config_without_globals(monkeypatch, {"unverified_role_id": str(UNVERIFIED_ID)})
+    guild = _StubGuild({})
+    can_assign, error_msg, roles = asyncio.run(
+        transcripts.check_bot_can_assign_roles(guild)
+    )
+    assert can_assign is False
+    assert "Verified" in error_msg
+    assert "Resident" not in error_msg
+    assert roles == []
+
+
 def test_service_role_id_helper_resolves_per_guild_config(monkeypatch) -> None:
     monkeypatch.setattr(
         role_truth,
