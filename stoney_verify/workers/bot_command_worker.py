@@ -2305,10 +2305,38 @@ async def execute_command(cmd: Dict[str, Any]):
                 }
 
             if not (isinstance(service_result, dict) and service_result.get("ok")):
+                failure_detail = (
+                    _safe_str(service_result.get("message"))
+                    if isinstance(service_result, dict)
+                    else ""
+                )
+                # The member still gets their result panel: returning here
+                # without one is what made a passed check look lost. The
+                # panel shows the result and that role assignment failed /
+                # staff action is needed. (Duplicates returned above, so
+                # this never double-posts.)
+                failure_panel = ""
+                try:
+                    failure_panel = await post_provider_verification_result_panel(
+                        channel,
+                        member=member,
+                        user_id=user_id if user_id else None,
+                        provider=provider,
+                        result=clean["result"] or "",
+                        over_21=clean["over_21"],
+                        decline_category=clean["decline_category"],
+                        decided_at=clean["decided_at"] or "",
+                        session_ref=session_ref,
+                        approval_error=failure_detail or "role assignment failed",
+                    )
+                except Exception as e:
+                    print("⚠️ post_provider_verification_result_panel (approval failure) failed:", repr(e))
+                    failure_panel = ""
                 return {
                     "recorded": False,
                     "reason": "provider_approval_failed",
-                    "detail": _safe_str(service_result.get("message")) if isinstance(service_result, dict) else "",
+                    "detail": failure_detail,
+                    "panel": failure_panel or None,
                     "channel_id": str(channel_id),
                     "ticket_id": ticket_id or None,
                     "user_id": str(user_id) if user_id else None,

@@ -640,7 +640,14 @@ async def _remove_unverified_role_if_present(
         if not isinstance(member, discord.Member):
             return False, None
 
-        unverified_role = _role_by_id(member.guild, int(UNVERIFIED_ROLE_ID or 0))
+        unverified_role = _role_by_id(
+            member.guild,
+            _verification_role_id(
+                int(getattr(member.guild, "id", 0) or 0),
+                "unverified_role_id",
+                UNVERIFIED_ROLE_ID,
+            ),
+        )
         if not unverified_role or unverified_role not in member.roles:
             return False, None
 
@@ -1849,6 +1856,7 @@ def build_provider_result_embed(
     decline_category: Optional[str] = None,
     decided_at: str = "",
     session_ref: str = "",
+    approval_error: str = "",
 ) -> discord.Embed:
     """Result-only embed: ONLY the allowlisted provider result fields.
 
@@ -1870,6 +1878,16 @@ def build_provider_result_embed(
         )
         color = discord.Color.green()
         title = "✅ ID Verification — Approved"
+        if approval_error:
+            # The check passed but the automatic role grant failed. Say so
+            # in the ticket instead of leaving the member with silence:
+            # staff action is needed to finish the verification by hand.
+            description += (
+                f"\n\n⚠️ Your check passed, but I could not assign your roles "
+                f"automatically ({approval_error}). **Staff action is needed** — "
+                "a staff member has to finish this verification by hand."
+            )
+            color = discord.Color.orange()
     else:
         description = (
             f"The provider check did not pass. Provider: **{provider_name}** · "
@@ -2019,6 +2037,54 @@ class ProviderVerificationResultView(discord.ui.View):
         )
 
 
+class ProviderVerificationApprovedView(discord.ui.View):
+    """Choose-your-roles entry point on a provider approval panel.
+
+    A member who passes a provider check as 21+ is verified instantly and
+    can start choosing their roles from the beginning: this button hands
+    them straight into the existing Roles & Profiles center
+    (``public_role_center.open_roles_profiles_center``). No parallel
+    selector lives here. Owner-only, like the appeal button: only the
+    verified member can open their own role choices.
+    """
+
+    def __init__(self):
+        super().__init__(timeout=None)
+
+    @discord.ui.button(
+        label="Choose your roles",
+        style=discord.ButtonStyle.primary,
+        emoji="🎭",
+        custom_id="sv:verify:provider:choose_roles",
+        row=0,
+    )
+    async def choose_roles(
+        self,
+        interaction: discord.Interaction,
+        button: discord.ui.Button,
+    ):
+        _ = button
+        member_id = await ProviderVerificationResultView()._resolve_member_id(
+            interaction
+        )
+        if (
+            not isinstance(interaction.user, discord.Member)
+            or member_id is None
+            or int(interaction.user.id) != member_id
+        ):
+            return await _reply_ephemeral(
+                interaction,
+                "❌ Only the verified member can open their role choices.",
+            )
+        try:
+            await interaction.response.defer(ephemeral=True)
+        except Exception:
+            pass
+        from .commands_ext.public_role_center import open_roles_profiles_center
+
+        await open_roles_profiles_center(interaction)
+
+
 async def post_provider_verification_result_panel(
     channel: discord.TextChannel,
     *,
@@ -2030,6 +2096,7 @@ async def post_provider_verification_result_panel(
     decline_category: Optional[str] = None,
     decided_at: str = "",
     session_ref: str = "",
+    approval_error: str = "",
 ) -> str:
     if not isinstance(channel, discord.TextChannel):
         return ""
@@ -2050,9 +2117,16 @@ async def post_provider_verification_result_panel(
             decline_category=decline_category,
             decided_at=decided_at,
             session_ref=session_ref,
+            approval_error=approval_error,
         )
         approved = result == "approved" and over_21 is True
-        view = None if approved else ProviderVerificationResultView()
+        if approved and not approval_error:
+            # Verified instantly: hand the member straight into role choice.
+            view = ProviderVerificationApprovedView()
+        elif approved:
+            view = None
+        else:
+            view = ProviderVerificationResultView()
 
         try:
             me_id = int(getattr(getattr(bot, "user", None), "id", 0) or 0)
@@ -2950,26 +3024,55 @@ async def ensure_verify_ui_present(channel: Union[discord.abc.GuildChannel, disc
 # Permission checking
 # ============================================================
 
+def _verification_role_id(guild_id: int, config_key: str, global_value: Any) -> int:
+    """Resolve a verification role ID for one guild.
+
+    The guild's own saved config (role_truth, the canonical per-guild
+    source) wins; the global env role ID is only a fallback — the same
+    pattern spam_guard._verifiedish_role_ids uses. Reading only the
+    globals here broke provider approvals in guilds whose roles live
+    solely in their per-guild config (globals unset = ID 0 = no role).
+    """
+    try:
+        from .role_truth import cfg_id, get_guild_role_config
+
+        configured = cfg_id(get_guild_role_config(int(guild_id or 0)), config_key)
+        if configured > 0:
+            return configured
+    except Exception:
+        pass
+    try:
+        return int(global_value or 0)
+    except Exception:
+        return 0
+
+
 async def check_bot_can_assign_roles(guild: discord.Guild) -> Tuple[bool, str, List[discord.Role]]:
     bot_member = guild.me
 
     if not bot_member or not bot_member.guild_permissions.manage_roles:
         return False, "Bot lacks **Manage Roles** permission", []
 
-    verified_role = guild.get_role(int(VERIFIED_ROLE_ID or 0))
-    resident_role = guild.get_role(int(RESIDENT_ROLE_ID or 0))
+    guild_id = int(getattr(guild, "id", 0) or 0)
+    verified_role_id = _verification_role_id(guild_id, "verified_role_id", VERIFIED_ROLE_ID)
+    resident_role_id = _verification_role_id(guild_id, "resident_role_id", RESIDENT_ROLE_ID)
+
+    verified_role = guild.get_role(verified_role_id) if verified_role_id > 0 else None
+    resident_role = guild.get_role(resident_role_id) if resident_role_id > 0 else None
 
     roles_to_assign: List[discord.Role] = []
     missing_roles: List[str] = []
 
     if not verified_role:
-        missing_roles.append(f"Verified (ID: {VERIFIED_ROLE_ID})")
+        missing_roles.append(f"Verified (ID: {verified_role_id})")
     else:
         roles_to_assign.append(verified_role)
 
     if not resident_role:
-        missing_roles.append(f"Resident (ID: {RESIDENT_ROLE_ID})")
-    else:
+        missing_roles.append(f"Resident (ID: {resident_role_id})")
+    elif resident_role not in roles_to_assign:
+        # A guild may use one role for both (verified == resident there);
+        # never queue the same role twice.
         roles_to_assign.append(resident_role)
 
     if missing_roles:
@@ -3009,6 +3112,7 @@ def register_transcript_persistent_views(bot_instance: Any = None) -> bool:
         ("staff_closed", StaffClosedTicketView),
         ("verification_staff", VerificationStaffReviewView),
         ("provider_result", ProviderVerificationResultView),
+        ("provider_result_approved", ProviderVerificationApprovedView),
     )
 
     for key, factory in required:
@@ -3036,6 +3140,7 @@ async def _register_transcript_views():
 __all__ = [
     "VerificationStaffReviewView",
     "ProviderVerificationResultView",
+    "ProviderVerificationApprovedView",
     "build_provider_result_embed",
     "post_provider_verification_result_panel",
     "TicketOpenActionsView",
