@@ -3068,9 +3068,11 @@ async def check_bot_can_assign_roles(guild: discord.Guild) -> Tuple[bool, str, L
     else:
         roles_to_assign.append(verified_role)
 
-    if not resident_role:
-        missing_roles.append(f"Resident (ID: {resident_role_id})")
-    elif resident_role not in roles_to_assign:
+    # Resident is OPTIONAL: only the Verified role is required to approve.
+    # Guilds that configure a distinct resident/member role still get it
+    # granted; a guild with resident unset, zero, or pointing at a deleted
+    # role approves with Verified alone and never reports Resident missing.
+    if resident_role and resident_role not in roles_to_assign:
         # A guild may use one role for both (verified == resident there);
         # never queue the same role twice.
         roles_to_assign.append(resident_role)
