@@ -652,7 +652,14 @@ class TokeHomeView(discord.ui.View):
     @discord.ui.button(label="My 4:20 Reminders", emoji="🔔", style=discord.ButtonStyle.primary, row=0)
     async def reminders(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         from .public_somewhere_420_settings import open_personal_420
-        await open_personal_420(interaction)
+        await open_personal_420(interaction, origin="toke")
+
+    @discord.ui.button(label="Join Active Sesh", emoji="🔊", style=discord.ButtonStyle.primary, row=1)
+    async def join(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
+        # Same shared helper the World Clock board uses; lazy import avoids a
+        # module cycle (the board imports the /toke command lazily too).
+        from .public_somewhere_420 import join_active_sesh
+        await join_active_sesh(interaction)
 
     @discord.ui.button(label="World 4:20 Clock", emoji="🌍", style=discord.ButtonStyle.secondary, row=1)
     async def world(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
@@ -663,7 +670,7 @@ class TokeHomeView(discord.ui.View):
     async def server(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         # The existing staff editor independently checks Manage Server on click.
         from .public_somewhere_420_settings import open_staff_420
-        await open_staff_420(interaction)
+        await open_staff_420(interaction, origin="toke")
 
 
 async def open_toke_home(interaction: discord.Interaction) -> None:
@@ -678,6 +685,7 @@ async def open_toke_home(interaction: discord.Interaction) -> None:
             "**Start Sesh** to call the configured opt-in crowd and add an optional GIF. "
             "Posting still requires the server's Toke starter role.\n\n"
             "**My 4:20 Reminders** to set your timezone and optional daily private reminder.\n"
+            "**Join Active Sesh** to jump to a sesh that is already running.\n"
             "**World 4:20 Clock** to see where it's 4:20 right now."
             + ("\n**Server 4:20 Setup** to manage daily announcements." if manager else "")
         ),

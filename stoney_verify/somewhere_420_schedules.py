@@ -49,6 +49,17 @@ def next_daily_fire(zone_name: str, *, now: datetime | None = None, reminder_min
     return candidate
 
 
+def _as_lead(value: Any) -> int | None:
+    """Coerce a stored reminder_minutes value; None when it is not a valid lead."""
+    try:
+        if value is None or isinstance(value, bool):
+            return None
+        lead = int(value)
+    except (TypeError, ValueError):
+        return None
+    return lead if lead in (0, 5, 10, 15) else None
+
+
 def quiet_at(hour: int, start: int, end: int) -> bool:
     if start == end:
         return False  # no quiet hours
@@ -95,10 +106,10 @@ async def save_schedule(
     kind: str, item_id: int, *, zone_name: str, enabled: bool,
     channel_id: int = 0, favorite_city: str = "",
     notify_role: bool = False, quiet_start: int = 22, quiet_end: int = 8,
-    reminder_minutes: int = 0, reminder_once: bool = False,
+    reminder_minutes: int | None = None, reminder_once: bool = False,
 ) -> dict[str, Any]:
     zone = valid_timezone(zone_name)
-    if reminder_minutes not in (0, 5, 10, 15):
+    if reminder_minutes is not None and reminder_minutes not in (0, 5, 10, 15):
         raise ValueError("Heads-up must be off, 5, 10 or 15 minutes.")
     if kind not in ("guild", "member") or int(item_id) <= 0:
         raise ValueError("Invalid 4:20 schedule owner")
@@ -109,6 +120,20 @@ async def save_schedule(
     from .somewhere_420_clock import PLACES
     if favorite_city and favorite_city not in {name for name, _ in PLACES}:
         raise ValueError("Choose a city displayed in the world clock.")
+    # The personal lead time is a member-only setting. Callers that do not
+    # pass it (the Stop-DMs path, staff saves, the role heads-up program's
+    # internal guild save) must never reset a member's saved lead to 0, so
+    # None means: read the existing row first and preserve its value.
+    # Guild rows always store 0 — the daily announcement fires at 4:20 sharp
+    # and the claim RPC recomputes guild fire times from this column too.
+    if kind == "guild":
+        lead = 0
+    elif reminder_minutes is not None:
+        lead = int(reminder_minutes)
+    else:
+        existing = await get_schedule(kind, item_id)
+        saved_lead = _as_lead((existing or {}).get("reminder_minutes"))
+        lead = saved_lead if saved_lead is not None else 0
     ident = f"{'g' if kind == 'guild' else 'u'}:{item_id}"
     data: dict[str, Any] = {
         "id": ident, "kind": kind,
@@ -119,7 +144,8 @@ async def save_schedule(
         "notify_role": bool(notify_role) if kind == "guild" else False,
         "quiet_start": int(quiet_start), "quiet_end": int(quiet_end),
         "enabled": bool(enabled),
-        "next_fire_at": next_daily_fire(zone).isoformat(),
+        "reminder_minutes": lead,
+        "next_fire_at": next_daily_fire(zone, reminder_minutes=lead).isoformat(),
         "updated_at": datetime.now(timezone.utc).isoformat(),
     }
     response = await _execute(
