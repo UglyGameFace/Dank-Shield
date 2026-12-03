@@ -227,10 +227,10 @@ def test_member_settings_embed_shows_saved_lead() -> None:
         "enabled": True, "timezone": "UTC", "reminder_minutes": 10,
     })
     fields = {f.name: str(f.value) for f in embed.fields}
-    assert fields["Reminder time"] == "10 minutes before 4:20"
+    assert "Reminder time: **10 minutes before 4:20**" in fields["Next reminder"]
     embed_zero = settings._settings_embed("member", {"enabled": True, "timezone": "UTC"})
     fields_zero = {f.name: str(f.value) for f in embed_zero.fields}
-    assert fields_zero["Reminder time"] == "At 4:20"
+    assert "Reminder time: **At 4:20**" in fields_zero["Next reminder"]
 
 
 def test_personal_panel_stoners_field_uses_real_newlines(monkeypatch) -> None:

@@ -77,7 +77,8 @@ def _settings_embed(kind: str, data: dict | None) -> discord.Embed:
     embed.add_field(name="Timezone", value=str(saved.get("timezone") or "Not chosen"), inline=True)
     embed.add_field(
         name="Next 4:20" if kind == "guild" else "Next reminder",
-        value=_time_summary(data), inline=False,
+        value=_time_summary(data) + ("" if kind == "guild" else f"\nReminder time: **{_lead_text(saved)}**"),
+        inline=False,
     )
     if kind == "guild":
         rid = int(saved.get("role_reminder_role_id") or 0)
@@ -102,7 +103,6 @@ def _settings_embed(kind: str, data: dict | None) -> discord.Embed:
         embed.set_footer(text="A daily event never automatically starts /toke. Only staff enable posting.")
     else:
         embed.add_field(name="Favorite city", value=str(saved.get("favorite_city") or "None"), inline=True)
-        embed.add_field(name="Reminder time", value=_lead_text(saved), inline=True)
         embed.set_footer(text="Personal DM reminders are private and opt-in across shared servers.")
     return embed
 
