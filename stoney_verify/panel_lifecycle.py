@@ -18,9 +18,7 @@ PRIVATE_MENU_RECOVERY_GRACE_SECONDS = 0.75
 
 PUBLIC_PANEL_LIFECYCLE_TEXT = (
     "Public panel: **persistent** — buttons stay usable across time and bot restarts.\n"
-    "Private menus/dropdowns/builders: **temporary by design** — reopen them from the public panel if they expire.\n"
-    "Stale private controls reopen their own feature when Dank Shield can identify it; otherwise they fall back to the Control Center.\n"
-    "Health checks setup, permissions, roles, and boot registration. It cannot inspect old dismissed/expired private menus."
+    "Private menus/dropdowns/builders: **temporary by design** — reopen them from the public panel if they expire."
 )
 
 
@@ -32,9 +30,7 @@ def public_panel_lifecycle_text(
     private = str(private_name or "Private menus/dropdowns").strip()
     return (
         f"{public}: **persistent** — buttons stay usable across time and bot restarts.\n"
-        f"{private}: **temporary by design** — reopen them from the public panel if they expire.\n"
-        "Stale private controls reopen their own feature when Dank Shield can identify it; otherwise they fall back to the Control Center.\n"
-        "Health checks setup, permissions, roles, and boot registration. It cannot inspect old dismissed/expired private menus."
+        f"{private}: **temporary by design** — reopen them from the public panel if they expire."
     )
 
 

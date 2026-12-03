@@ -9,8 +9,6 @@ from typing import Optional, Tuple, Dict, Any
 
 import discord
 
-from .panel_lifecycle import public_panel_lifecycle_text
-
 from .globals import *  # noqa
 
 from .store import gen_token, sb_insert_token
@@ -334,7 +332,6 @@ def build_verify_embed(
 
     e.add_field(name="👤 User", value=user_value, inline=False)
     e.add_field(name="⏳ Link Expiration", value=f"Generated links expire in **{int(ttl_minutes)} minutes**. This panel stays active. 🔒 The link is sent **ephemeral** (owner only).", inline=True)
-    e.add_field(name="Panel lifetime", value=public_panel_lifecycle_text("Verify panel", "Private verification links"), inline=False)
     e.add_field(name="🧾 How it works", value="Your check is run by **Didit** (backed by Robinhood Ventures and Y Combinator, used by 4,000+ companies), or by Shufti if Didit can't complete it. **Do not cover anything on your ID** — covering details fails the check. We only receive pass/fail; staff never see your ID.", inline=False)
     e.add_field(name="🙋 Don't want to use an automated check?", value="This option is for you. Tap **Ask Staff to Verify Me Instead** below — a staff member reviews a redacted ID in this ticket only to confirm you are 21+. You can choose it before a provider check or after one.", inline=False)
 
