@@ -45,10 +45,17 @@ def test_saved_preferences_are_disabled_by_default_and_prevalidated(monkeypatch)
         class Response:
             def __init__(self):
                 self.data = [dict(saved[-1])] if saved else []
-        # The closure expects DB table.upsert(...).execute().
+        # The closure expects DB table.upsert(...).execute(); save_schedule's
+        # preserve-lead read also walks table.select().eq().limit().execute().
         class Table:
             def upsert(self, payload, on_conflict):
                 saved.append(dict(payload))
+                return self
+            def select(self, *args):
+                return self
+            def eq(self, *args):
+                return self
+            def limit(self, count):
                 return self
             def execute(self):
                 return Response()

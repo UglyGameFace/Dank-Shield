@@ -41,11 +41,26 @@ async def _panel(interaction: discord.Interaction, embed: discord.Embed, view: d
         await interaction.response.send_message(**args, ephemeral=True)
 
 
+def _saved_lead(data: dict | None) -> int:
+    try:
+        lead = int((data or {}).get("reminder_minutes") or 0)
+    except (TypeError, ValueError):
+        return 0
+    return lead if lead in (0, 5, 10, 15) else 0
+
+
+def _lead_text(data: dict | None) -> str:
+    lead = _saved_lead(data)
+    return "At 4:20" if lead == 0 else f"{lead} minutes before 4:20"
+
+
 def _time_summary(data: dict | None) -> str:
     if not data:
         return "Not configured"
     try:
-        at = next_daily_fire(str(data.get("timezone") or "UTC"))
+        at = next_daily_fire(
+            str(data.get("timezone") or "UTC"), reminder_minutes=_saved_lead(data),
+        )
         return f"<t:{int(at.timestamp())}:F> (<t:{int(at.timestamp())}:R>)"
     except ValueError:
         return "Timezone needs repair"
@@ -60,14 +75,18 @@ def _settings_embed(kind: str, data: dict | None) -> discord.Embed:
         "✅ Enabled" if enabled else "▫️ Off by default"
     ) + "\nSchedule: **4:20 PM** in the chosen timezone, once per local day."
     embed.add_field(name="Timezone", value=str(saved.get("timezone") or "Not chosen"), inline=True)
-    embed.add_field(name="Next 4:20", value=_time_summary(data), inline=False)
+    embed.add_field(
+        name="Next 4:20" if kind == "guild" else "Next reminder",
+        value=_time_summary(data) + ("" if kind == "guild" else f"\nReminder time: **{_lead_text(saved)}**"),
+        inline=False,
+    )
     if kind == "guild":
         rid = int(saved.get("role_reminder_role_id") or 0)
         embed.add_field(
             name="🌿 Stoners heads-up (5 min early)",
             value=("✅ On" if saved.get("role_reminder_enabled") else "▫️ Off")
             + (f" • <@&{rid}>" if rid else " • Choose a role first")
-            + "\\nAll role holders are included automatically; individual Stop reminders is available.",
+            + "\nAll role holders are included automatically; individual Stop reminders is available.",
             inline=False,
         )
         cid = int(saved.get("channel_id") or 0)
@@ -100,7 +119,30 @@ class _OwnedView(discord.ui.View):
         return True
 
 
-async def open_personal_420(interaction: discord.Interaction) -> None:
+def _normalize_origin(origin: str) -> str:
+    return "toke" if origin == "toke" else "world"
+
+
+def _relabel_back(view: discord.ui.View, origin: str) -> None:
+    """Back must name the menu the user actually came from, not a fixed one."""
+    if _normalize_origin(origin) != "toke":
+        return
+    for item in view.children:
+        if isinstance(item, discord.ui.Button) and item.label == "Back to World Clock":
+            item.label = "Back to Toke Home"
+            item.emoji = "💨"
+
+
+async def _go_back(interaction: discord.Interaction, origin: str) -> None:
+    if _normalize_origin(origin) == "toke":
+        from .public_toke import open_toke_home
+        await open_toke_home(interaction)
+    else:
+        from .public_somewhere_420 import open_somewhere_420
+        await open_somewhere_420(interaction)
+
+
+async def open_personal_420(interaction: discord.Interaction, *, origin: str = "world") -> None:
     if not interaction.response.is_done():
         if interaction.message is not None:
             await interaction.response.defer()
@@ -120,28 +162,38 @@ async def open_personal_420(interaction: discord.Interaction) -> None:
             embed.add_field(
                 name="🌿 @Stoners heads-up (this server)",
                 value=("🔕 Muted" if muted else "✅ Automatic while you have the selected role")
-                + "\\nAt most one private DM per day, five minutes early; opt out anytime.",
+                + "\nAt most one private DM per day, five minutes early; opt out anytime.",
                 inline=False,
             )
         except Somewhere420StorageUnavailable:
             embed.add_field(name="Stoners heads-up", value="Settings database unavailable.", inline=False)
     await _panel(interaction, embed, Personal420View(
-        interaction.user.id, saved, guild_id=gid, role_muted=role_muted,
+        interaction.user.id, saved, guild_id=gid, role_muted=role_muted, origin=origin,
     ))
+
+
+def _parse_lead(value: str) -> int:
+    raw = str(value or "").strip()
+    if raw not in ("0", "5", "10", "15"):
+        raise ValueError("Minutes before 4:20 must be 0, 5, 10 or 15.")
+    return int(raw)
 
 
 class PersonalSettingsModal(discord.ui.Modal, title="Personal 4:20 Preferences"):
     zone = discord.ui.TextInput(label="IANA timezone", placeholder="America/New_York", max_length=90)
     city = discord.ui.TextInput(label="Favorite world-clock city (optional)", placeholder="Tokyo", required=False, max_length=65)
     dms = discord.ui.TextInput(label="Daily private 4:20 DM: on or off", placeholder="off", max_length=3)
+    lead = discord.ui.TextInput(label="Minutes before 4:20: 0, 5, 10 or 15", placeholder="0", max_length=2)
 
-    def __init__(self, owner_id: int, previous: dict | None):
+    def __init__(self, owner_id: int, previous: dict | None, *, origin: str = "world"):
         super().__init__(timeout=300)
         self.owner_id = owner_id
+        self.origin = _normalize_origin(origin)
         cfg = previous or {}
         self.zone.default = str(cfg.get("timezone") or "UTC")
         self.city.default = str(cfg.get("favorite_city") or "")
         self.dms.default = "on" if cfg.get("enabled") else "off"
+        self.lead.default = str(_saved_lead(cfg))
 
     async def on_submit(self, interaction: discord.Interaction) -> None:
         if interaction.user.id != self.owner_id:
@@ -156,27 +208,31 @@ class PersonalSettingsModal(discord.ui.Modal, title="Personal 4:20 Preferences")
                     raise ValueError("Choose a city from the existing 4:20 world board.")
             zone = valid_timezone(str(self.zone.value))
             enabled = _truth(str(self.dms.value))
+            lead = _parse_lead(str(self.lead.value))
         except ValueError as exc:
             return await _reply(interaction, str(exc))
         await interaction.response.defer(ephemeral=True, thinking=True)
         try:
             saved = await save_schedule(
-                "member", interaction.user.id, zone_name=zone, enabled=enabled, favorite_city=favorite,
+                "member", interaction.user.id, zone_name=zone, enabled=enabled,
+                favorite_city=favorite, reminder_minutes=lead,
             )
         except (Somewhere420StorageUnavailable, ValueError):
             return await _reply(interaction, "Couldn't save private reminders. Check the 4:20 database migration.")
-        await open_personal_420(interaction)
+        await open_personal_420(interaction, origin=self.origin)
 
 
 
 class Personal420View(_OwnedView):
     def __init__(
         self, owner_id: int, saved: dict | None, *, guild_id: int = 0,
-        role_muted: bool | None = None,
+        role_muted: bool | None = None, origin: str = "world",
     ):
         super().__init__(owner_id)
         self.saved = saved
         self.guild_id = int(guild_id)
+        self.origin = _normalize_origin(origin)
+        _relabel_back(self, self.origin)
         # Only show actions that would actually change the user's preference.
         # Missing role state must not pretend a mute or unmute was persisted.
         for item in list(self.children):
@@ -194,7 +250,7 @@ class Personal420View(_OwnedView):
 
     @discord.ui.button(label="Edit Timezone, City & DMs", emoji="🕓", style=discord.ButtonStyle.primary)
     async def edit(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
-        await interaction.response.send_modal(PersonalSettingsModal(self.owner_id, self.saved))
+        await interaction.response.send_modal(PersonalSettingsModal(self.owner_id, self.saved, origin=self.origin))
 
     @discord.ui.button(label="Stop My Daily DMs", emoji="🔕", style=discord.ButtonStyle.danger)
     async def stop(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
@@ -205,7 +261,7 @@ class Personal420View(_OwnedView):
                                 enabled=False, favorite_city=str(cfg.get("favorite_city") or ""))
         except (Somewhere420StorageUnavailable, ValueError):
             return await _reply(interaction, "Couldn't save your daily DM opt-out. Try again when the database returns.")
-        await open_personal_420(interaction)
+        await open_personal_420(interaction, origin=self.origin)
 
     @discord.ui.button(label="Stop Stoners Heads-Up", emoji="🔕", style=discord.ButtonStyle.danger, row=1)
     async def mute_role(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
@@ -223,12 +279,11 @@ class Personal420View(_OwnedView):
             await set_role_optout(self.guild_id, self.owner_id, opted_out=muted)
         except (Somewhere420StorageUnavailable, ValueError):
             return await _reply(interaction, "Couldn't save your Stoners preference. Check the database migration.")
-        await open_personal_420(interaction)
+        await open_personal_420(interaction, origin=self.origin)
 
     @discord.ui.button(label="Back to World Clock", emoji="🌍", style=discord.ButtonStyle.secondary, row=2)
     async def back(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
-        from .public_somewhere_420 import open_somewhere_420
-        await open_somewhere_420(interaction)
+        await _go_back(interaction, self.origin)
 
 
 def _can_post(guild: discord.Guild, channel: discord.TextChannel) -> bool:
@@ -239,7 +294,7 @@ def _can_post(guild: discord.Guild, channel: discord.TextChannel) -> bool:
     return bool(p.view_channel and p.send_messages and p.embed_links)
 
 
-async def open_staff_420(interaction: discord.Interaction) -> None:
+async def open_staff_420(interaction: discord.Interaction, *, origin: str = "world") -> None:
     if not interaction_has_manage_guild_authority(interaction) or interaction.guild is None:
         return await _reply(interaction, "Only server owners and managers can change scheduled announcements.")
     if not interaction.response.is_done():
@@ -251,7 +306,7 @@ async def open_staff_420(interaction: discord.Interaction) -> None:
         data = await get_schedule("guild", interaction.guild.id)
     except Somewhere420StorageUnavailable:
         return await _reply(interaction, "Daily server settings need the private 4:20 database migration first.")
-    await _panel(interaction, _settings_embed("guild", data), Staff420View(interaction.user.id, data))
+    await _panel(interaction, _settings_embed("guild", data), Staff420View(interaction.user.id, data, origin=origin))
 
 
 class ServerSettingsModal(discord.ui.Modal, title="Daily Server 4:20 Settings"):
@@ -259,9 +314,10 @@ class ServerSettingsModal(discord.ui.Modal, title="Daily Server 4:20 Settings"):
     quiet = discord.ui.TextInput(label="Quiet hours start-end (24h)", placeholder="22-08 or 00-00 for none", max_length=5)
     ping = discord.ui.TextInput(label="Ping opt-in /toke role: on or off", placeholder="off", max_length=3)
 
-    def __init__(self, owner_id: int, saved: dict | None):
+    def __init__(self, owner_id: int, saved: dict | None, *, origin: str = "world"):
         super().__init__(timeout=300)
         self.owner_id = owner_id
+        self.origin = _normalize_origin(origin)
         self.saved = saved or {}
         self.zone.default = str(self.saved.get("timezone") or "UTC")
         self.quiet.default = f"{int(self.saved.get('quiet_start',22)):02}-{int(self.saved.get('quiet_end',8)):02}"
@@ -299,11 +355,12 @@ class ServerSettingsModal(discord.ui.Modal, title="Daily Server 4:20 Settings"):
                 )
         except (Somewhere420StorageUnavailable, ValueError):
             return await _reply(interaction, "Could not save 4:20 settings. No announcement was enabled.")
-        await _panel(interaction, _settings_embed("guild", data), Staff420View(self.owner_id, data))
+        await _panel(interaction, _settings_embed("guild", data), Staff420View(self.owner_id, data, origin=self.origin))
 
 
 async def _save_staff_420_channel(
     interaction: discord.Interaction, owner_id: int, channel: discord.TextChannel,
+    *, origin: str = "world",
 ) -> None:
     guild = interaction.guild
     if guild is None or not interaction_has_manage_guild_authority(interaction):
@@ -325,13 +382,15 @@ async def _save_staff_420_channel(
         )
     except (Somewhere420StorageUnavailable, ValueError):
         return await _reply(interaction, "Couldn't save the channel. No changes to scheduled delivery.")
-    await _panel(interaction, _settings_embed("guild", saved), Staff420View(owner_id, saved))
+    await _panel(interaction, _settings_embed("guild", saved), Staff420View(owner_id, saved, origin=origin))
 
 
 class Staff420View(_OwnedView):
-    def __init__(self, owner_id: int, saved: dict | None):
+    def __init__(self, owner_id: int, saved: dict | None, *, origin: str = "world"):
         super().__init__(owner_id)
         self.saved = saved or {}
+        self.origin = _normalize_origin(origin)
+        _relabel_back(self, self.origin)
         # Do not present Enable and Disable for the same setting together.
         toggles = {
             "Enable Daily 4:20": not bool(self.saved.get("enabled")),
@@ -343,19 +402,23 @@ class Staff420View(_OwnedView):
             if isinstance(item, discord.ui.Button) and item.label in toggles and not toggles[item.label]:
                 self.remove_item(item)
 
+    async def _home(self, interaction: discord.Interaction) -> None:
+        await open_staff_420(interaction, origin=self.origin)
+
     @discord.ui.button(label="Choose Announcement Channel", emoji="🔎", style=discord.ButtonStyle.primary, row=0)
     async def channel(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         if interaction.guild is None or not interaction_has_manage_guild_authority(interaction):
             return await _reply(interaction, "You need server management permission.")
         guild, owner = interaction.guild, self.owner_id
+        origin = self.origin
         async def chosen(pick: discord.Interaction, channel: discord.TextChannel) -> None:
-            await _save_staff_420_channel(pick, owner, channel)
+            await _save_staff_420_channel(pick, owner, channel, origin=origin)
         browser = DankGuildResourceBrowserView(
             guild=guild, author_id=owner, resource_kinds=("text",),
             on_pick=chosen, custom_id="dank:420:channel",
             title="4:20 Announcement Channel",
             predicate=lambda channel: isinstance(channel, discord.TextChannel) and _can_post(guild, channel),
-            on_home=open_staff_420,
+            on_home=self._home,
         )
         await _panel(interaction, browser.embed(), browser)
 
@@ -368,13 +431,13 @@ class Staff420View(_OwnedView):
         if channel is None:
             return await _reply(interaction, "Open this menu in the text channel you want, "
                                 "or use Choose Announcement Channel to search.")
-        await _save_staff_420_channel(interaction, self.owner_id, channel)
+        await _save_staff_420_channel(interaction, self.owner_id, channel, origin=self.origin)
 
     @discord.ui.button(label="Edit Timezone / Quiet Hours / Role", emoji="⚙️", style=discord.ButtonStyle.secondary, row=0)
     async def settings(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         if not interaction_has_manage_guild_authority(interaction):
             return await _reply(interaction, "You need Manage Server permission.")
-        await interaction.response.send_modal(ServerSettingsModal(self.owner_id, self.saved))
+        await interaction.response.send_modal(ServerSettingsModal(self.owner_id, self.saved, origin=self.origin))
 
     @discord.ui.button(label="Enable Daily 4:20", emoji="✅", style=discord.ButtonStyle.success, row=1)
     async def enable(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
@@ -413,7 +476,7 @@ class Staff420View(_OwnedView):
             )
         except (Somewhere420StorageUnavailable, ValueError):
             return await _reply(interaction, "Unable to safely update the scheduled announcement.")
-        await _panel(interaction, _settings_embed("guild", saved), Staff420View(self.owner_id, saved))
+        await _panel(interaction, _settings_embed("guild", saved), Staff420View(self.owner_id, saved, origin=self.origin))
 
     @discord.ui.button(label="Choose Stoners Role", emoji="🌿", style=discord.ButtonStyle.primary, row=2)
     async def choose_stoners(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
@@ -433,11 +496,11 @@ class Staff420View(_OwnedView):
                 )
             except (Somewhere420StorageUnavailable, ValueError):
                 return await _reply(pick, "Couldn't save Stoners role; check the database migration.")
-            await open_staff_420(pick)
+            await open_staff_420(pick, origin=self.origin)
         browser = DankGuildResourceBrowserView(
             guild=guild, author_id=self.owner_id, resource_kinds=("role",),
             on_pick=picked, custom_id="dank:420:stoners-role",
-            title="Choose Stoners Heads-Up Role", on_home=open_staff_420,
+            title="Choose Stoners Heads-Up Role", on_home=self._home,
         )
         await _panel(interaction, browser.embed(), browser)
 
@@ -474,9 +537,8 @@ class Staff420View(_OwnedView):
             )
         except (Somewhere420StorageUnavailable, ValueError):
             return await _reply(interaction, "Couldn't save Stoners reminder setting; check the database migration.")
-        await open_staff_420(interaction)
+        await open_staff_420(interaction, origin=self.origin)
 
     @discord.ui.button(label="Back to World Clock", emoji="🌍", style=discord.ButtonStyle.secondary, row=4)
     async def back(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
-        from .public_somewhere_420 import open_somewhere_420
-        await open_somewhere_420(interaction)
+        await _go_back(interaction, self.origin)

@@ -38,10 +38,28 @@ async def deliver_claim(bot: Any, claimed: dict[str, Any]) -> str:
             user = bot.get_user(ident) or await bot.fetch_user(ident)
             if user is None or user.bot:
                 return "missing-member"
+            # The claimed row carries the member's saved lead; the current row
+            # was verified identical above, so either copy is authoritative.
+            try:
+                lead = int(claimed.get("reminder_minutes") or 0)
+            except (TypeError, ValueError):
+                lead = 0
+            if lead not in (0, 5, 10, 15):
+                lead = 0
+            if lead > 0:
+                title = f"🌍💨 4:20 is in {lead} minutes in your timezone!"
+                opening = (
+                    f"Your personal 4:20 reminder is early, just like you asked: "
+                    f"4:20 arrives in {lead} minutes. "
+                )
+            else:
+                title = "🌍💨 It's 4:20 in your timezone!"
+                opening = "Your personal 4:20 reminder is here. "
             embed = discord.Embed(
-                title="🌍💨 It's 4:20 in your timezone!",
+                title=title,
                 description=(
-                    "Your personal 4:20 reminder is here. Open **/dank home → "
+                    opening
+                    + "Open **/dank home → "
                     "Community & Engagement → It's 4:20 Somewhere** in any shared "
                     "server to enjoy the world clock. Disable DMs in Personalize."
                 ),

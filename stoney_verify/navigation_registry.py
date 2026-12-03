@@ -295,7 +295,8 @@ FEATURES: tuple[NavigationFeature, ...] = (
         "🌎",
         "community",
         "Explore live 4:20 world clocks, share a safe celebration, or start a /toke sesh.",
-        ("420", "4:20", "four twenty", "somewhere", "world clock", "worldwide 420", "420 time"),
+        ("420", "4:20", "four twenty", "somewhere", "world clock", "worldwide 420", "420 time",
+         "reminder time", "minutes before 4:20", "early reminder"),
     ),
     NavigationFeature(
         "community_hub",
@@ -508,9 +509,15 @@ RECENT_UPDATES: tuple[RecentFeatureUpdate, ...] = (
         "who opted in, instead of staff sending each one by hand. Previews "
         "and per-member choices are unchanged.", "2026-11-18",
     ),
+    # 2026-12-03: this entry was rewritten in place (one entry per
+    # destination) for the /toke navigation repair: Back now returns to the
+    # menu each panel was opened from, Toke Home and the World Clock use the
+    # same destination names, and personal reminders gained a lead time.
     RecentFeatureUpdate(
         "somewhere_420", "See where it's 4:20",
-        "Browse the world clock and jump into a sesh with the existing /toke flow.", "2026-10-22",
+        "Browse the world clock and jump into a sesh with the existing /toke flow. "
+        "Personal reminders can now arrive at 4:20 or 5, 10 or 15 minutes before "
+        "it in your own timezone.", "2026-12-03",
     ),
     RecentFeatureUpdate(
         "community_tools", "Dead Server Clapbacks",

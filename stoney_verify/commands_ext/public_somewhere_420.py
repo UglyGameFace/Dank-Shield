@@ -220,6 +220,41 @@ async def publish_420_board(interaction: discord.Interaction, *, hour: int) -> N
     )
 
 
+async def join_active_sesh(interaction: discord.Interaction) -> None:
+    """Point the user at the current active sesh, if one is visible to them.
+
+    Shared by the World Clock board and Toke Home so both doorways behave
+    identically; starting a sesh stays owned by the canonical /toke path.
+    """
+    guild = interaction.guild
+    if guild is None:
+        return await _feedback(interaction, "Open a server to look for an active sesh.")
+    from stoney_verify import toke_sessions
+    try:
+        candidates = await toke_sessions.all_active(guild.id)
+    except (ValueError, OSError):
+        return await _feedback(interaction, "Active sessions are temporarily unavailable.")
+    visible = []
+    for session in candidates:
+        if not session.get("active", False):
+            continue
+        channel = guild.get_channel(int(session.get("channel_id") or 0))
+        if not isinstance(channel, discord.TextChannel):
+            continue
+        if not channel.permissions_for(interaction.user).view_channel:
+            continue
+        visible.append(session)
+    if not visible:
+        return await _feedback(interaction, "No active sesh is visible to you. Use Start /toke to call one (Post Without Media for a text-only sesh).")
+    current = max(visible, key=lambda item: float(item.get("created_at") or 0))
+    channel_id = int(current.get("channel_id") or 0)
+    message_id = int(current.get("message_id") or 0)
+    return await _feedback(
+        interaction, f"💨 A sesh is already active! Join its Cheers and Who's Coming controls:\n"
+        f"https://discord.com/channels/{guild.id}/{channel_id}/{message_id}"
+    )
+
+
 class Somewhere420View(discord.ui.View):
     def __init__(self, *, owner_id: int, hour: int = 16) -> None:
         super().__init__(timeout=600)
@@ -250,43 +285,17 @@ class Somewhere420View(discord.ui.View):
 
     @discord.ui.button(label="Join Active Sesh", emoji="🔊", style=discord.ButtonStyle.primary, row=1)
     async def join(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
-        guild = interaction.guild
-        if guild is None:
-            return await _feedback(interaction, "Open a server to look for an active sesh.")
-        from stoney_verify import toke_sessions
-        try:
-            candidates = await toke_sessions.all_active(guild.id)
-        except (ValueError, OSError):
-            return await _feedback(interaction, "Active sessions are temporarily unavailable.")
-        visible = []
-        for session in candidates:
-            if not session.get("active", False):
-                continue
-            channel = guild.get_channel(int(session.get("channel_id") or 0))
-            if not isinstance(channel, discord.TextChannel):
-                continue
-            if not channel.permissions_for(interaction.user).view_channel:
-                continue
-            visible.append(session)
-        if not visible:
-            return await _feedback(interaction, "No active sesh is visible to you. Use Start /toke to call one (Post Without Media for a text-only sesh).")
-        current = max(visible, key=lambda item: float(item.get("created_at") or 0))
-        channel_id = int(current.get("channel_id") or 0)
-        message_id = int(current.get("message_id") or 0)
-        return await _feedback(
-            interaction, f"💨 A sesh is already active! Join its Cheers and Who's Coming controls:\n"
-            f"https://discord.com/channels/{guild.id}/{channel_id}/{message_id}"
-        )
+        await join_active_sesh(interaction)
 
-    @discord.ui.button(label="My 4:20 Preferences", emoji="⭐", style=discord.ButtonStyle.secondary, row=3)
+    @discord.ui.button(label="My 4:20 Reminders", emoji="⭐", style=discord.ButtonStyle.secondary, row=3)
     async def personal(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         from .public_somewhere_420_settings import open_personal_420
-        await open_personal_420(interaction)
+        await open_personal_420(interaction, origin="world")
 
-    @discord.ui.button(label="Daily Server Settings", emoji="⚙️", style=discord.ButtonStyle.secondary, row=3)
+    @discord.ui.button(label="Server 4:20 Setup", emoji="⚙️", style=discord.ButtonStyle.secondary, row=3)
     async def staff(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         from .public_somewhere_420_settings import open_staff_420
-        await open_staff_420(interaction)
+        await open_staff_420(interaction, origin="world")
 
     @discord.ui.button(label="Share Here (staff)", emoji="📣", style=discord.ButtonStyle.secondary, row=4)
     async def share(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
@@ -294,6 +303,6 @@ class Somewhere420View(discord.ui.View):
 
 
 __all__ = [
-    "SHARE_STATE_KEY", "Somewhere420View", "build_420_embed",
+    "SHARE_STATE_KEY", "Somewhere420View", "build_420_embed", "join_active_sesh",
     "open_somewhere_420", "publish_420_board", "share_cooldown_remaining",
 ]
