@@ -635,6 +635,31 @@ async def _update_ticket_decision_metadata(
         pass
 
 
+def _guild_config_role_id(guild: Any, config_key: str, global_value: Any) -> int:
+    """Resolve a verification role ID for one guild.
+
+    The guild's own saved config (role_truth, the canonical per-guild
+    source) wins; the global env role ID is only a fallback — the same
+    pattern spam_guard._verifiedish_role_ids uses. Reading only the
+    globals here left the Unverified role in place in guilds whose roles
+    live solely in their per-guild config (globals unset = ID 0).
+    """
+    try:
+        from ..role_truth import cfg_id, get_guild_role_config
+
+        configured = cfg_id(
+            get_guild_role_config(int(getattr(guild, "id", 0) or 0)), config_key
+        )
+        if configured > 0:
+            return configured
+    except Exception:
+        pass
+    try:
+        return int(global_value or 0)
+    except Exception:
+        return 0
+
+
 async def _remove_unverified_role_if_present(
     member: Optional[discord.Member],
     *,
@@ -644,7 +669,10 @@ async def _remove_unverified_role_if_present(
         if not isinstance(member, discord.Member):
             return False, None
 
-        unverified_role = _role_by_id(member.guild, int(UNVERIFIED_ROLE_ID or 0))
+        unverified_role = _role_by_id(
+            member.guild,
+            _guild_config_role_id(member.guild, "unverified_role_id", UNVERIFIED_ROLE_ID),
+        )
         if not unverified_role or unverified_role not in member.roles:
             return False, None
 
@@ -679,6 +707,8 @@ def _member_looks_already_verified(member: Optional[discord.Member]) -> bool:
             RESIDENT_ROLE_ID,
             STONER_ROLE_ID,
             DRUNKEN_ROLE_ID,
+            _guild_config_role_id(member.guild, "verified_role_id", 0),
+            _guild_config_role_id(member.guild, "resident_role_id", 0),
         ]:
             try:
                 rid = int(raw or 0)
@@ -689,11 +719,9 @@ def _member_looks_already_verified(member: Optional[discord.Member]) -> bool:
 
         has_verified = _member_has_any_role(member, verified_ids)
 
-        unverified_id = 0
-        try:
-            unverified_id = int(UNVERIFIED_ROLE_ID or 0)
-        except Exception:
-            unverified_id = 0
+        unverified_id = _guild_config_role_id(
+            member.guild, "unverified_role_id", UNVERIFIED_ROLE_ID
+        )
 
         has_unverified = _member_has_any_role(member, [unverified_id]) if unverified_id > 0 else False
 
@@ -892,7 +920,10 @@ async def _apply_verified_roles(
     """
 
     grant_roles = _roles_to_grant_for_member(member, roles_to_assign)
-    unverified_role = _role_by_id(member.guild, int(UNVERIFIED_ROLE_ID or 0))
+    unverified_role = _role_by_id(
+        member.guild,
+        _guild_config_role_id(member.guild, "unverified_role_id", UNVERIFIED_ROLE_ID),
+    )
     had_unverified = isinstance(unverified_role, discord.Role) and unverified_role in (member.roles or [])
 
     if not grant_roles and not had_unverified:
