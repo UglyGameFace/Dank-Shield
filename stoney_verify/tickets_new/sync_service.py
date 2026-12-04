@@ -302,6 +302,13 @@ def _extract_claimed_staff_id_from_messages(
             raw_content = ""
             content = ""
 
+        # Messages arrive newest first, so the first claim-related notice is
+        # the current state. An unclaim notice contains the word "claimed"
+        # and mentions the former claimant; treating it as a claim resurrected
+        # claimed_by in the DB after every unclaim.
+        if "unclaim" in content:
+            return None
+
         if not any(term in content for term in ("claimed", "assigned", "transferred")):
             continue
 
