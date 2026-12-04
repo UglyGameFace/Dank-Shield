@@ -1223,6 +1223,9 @@ def _build_overwrites(
                 read_message_history=True,
                 attach_files=False,
                 embed_links=False,
+                send_messages_in_threads=False,
+                create_public_threads=False,
+                create_private_threads=False,
             )
 
     return overwrites
@@ -1283,6 +1286,9 @@ async def _apply_closed_permissions(
             read_message_history=True,
             attach_files=False,
             embed_links=False,
+            send_messages_in_threads=False,
+            create_public_threads=False,
+            create_private_threads=False,
         )
 
     try:
@@ -1321,6 +1327,36 @@ async def _apply_open_permissions(
     await _sync_claimant_channel_permissions(channel, row=row, closed=False)
 
 
+async def _resolve_member_for_ticket_overwrite(
+    guild: discord.Guild,
+    user_id: int,
+) -> Optional[discord.Member]:
+    """Resolve a member for a permission overwrite.
+
+    The bot runs with chunk_guilds_at_startup=False, so the member cache is
+    routinely missing people who have not interacted recently. A cache-only
+    get_member here silently skipped the claimant's overwrite, leaving the
+    staff role's send-deny in force after a successful claim (the ticket
+    showed as a 'threads only' channel and the claimant could not message).
+    Mirror the owner resolver: cache first, then an authoritative fetch.
+    """
+    try:
+        member = guild.get_member(int(user_id))
+        if member is not None:
+            return member
+    except Exception:
+        pass
+
+    try:
+        fetched = await guild.fetch_member(int(user_id))
+        if isinstance(fetched, discord.Member):
+            return fetched
+    except Exception:
+        pass
+
+    return None
+
+
 async def _sync_claimant_channel_permissions(
     channel: discord.TextChannel,
     *,
@@ -1346,6 +1382,9 @@ async def _sync_claimant_channel_permissions(
                 read_message_history=True,
                 attach_files=False,
                 embed_links=False,
+                send_messages_in_threads=False,
+                create_public_threads=False,
+                create_private_threads=False,
                 reason="Claim-first ticket policy: staff must claim before interacting",
             )
         except Exception as exc:
@@ -1353,7 +1392,7 @@ async def _sync_claimant_channel_permissions(
 
     prior_id = _safe_int(previous_claimed_by, 0)
     if prior_id > 0 and prior_id != claimant_id:
-        prior_member = guild.get_member(prior_id)
+        prior_member = await _resolve_member_for_ticket_overwrite(guild, prior_id)
         if prior_member is not None:
             try:
                 await channel.set_permissions(
@@ -1365,8 +1404,13 @@ async def _sync_claimant_channel_permissions(
                 print(f"⚠️ previous claimant overwrite cleanup failed channel={channel.id} member={prior_id}: {exc!r}")
 
     if claimant_id > 0:
-        claimant = guild.get_member(claimant_id)
-        if claimant is not None:
+        claimant = await _resolve_member_for_ticket_overwrite(guild, claimant_id)
+        if claimant is None:
+            print(
+                f"⚠️ claimant overwrite skipped channel={channel.id} member={claimant_id}: "
+                "member could not be resolved from cache or fetch"
+            )
+        else:
             try:
                 can_write = not closed and _ticket_status(ticket_row) in {"open", "claimed"}
                 await channel.set_permissions(
@@ -1377,6 +1421,9 @@ async def _sync_claimant_channel_permissions(
                     read_message_history=True,
                     attach_files=can_write,
                     embed_links=can_write,
+                    send_messages_in_threads=can_write,
+                    create_public_threads=can_write,
+                    create_private_threads=can_write,
                     reason="Ticket claimant access",
                 )
             except Exception as exc:
