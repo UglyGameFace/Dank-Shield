@@ -1180,37 +1180,74 @@ async def _open_profile_cosmetics(
     *,
     replace_message: bool = False,
 ) -> None:
+    from .public_member_cosmetics import MemberCosmeticEntryView, load_member_cosmetic_catalog
+
     roles = await _profile_configured_cosmetic_roles(guild, validate=True)
+    catalog_entries, _catalog_config = await load_member_cosmetic_catalog(guild)
 
     if not roles:
-        message = (
-            "🎭 No profile tags/cosmetics are available yet. Authorized staff can add them from "
-            "`/dank home` → **Members, Roles & Profiles** → **Profile Builder** → **Profile Tags & Cosmetics**."
+        embed = discord.Embed(
+            title="🎭 Profile Tags & Cosmetics",
+            description=(
+                "No staff-added profile tags are available yet, but you can create your own cosmetic role "
+                "or wear one another member created. Created roles join the shared member catalog for everyone."
+            ),
+            color=discord.Color.blurple(),
+            timestamp=discord.utils.utcnow(),
         )
+        if catalog_entries:
+            embed.add_field(
+                name="Member-created cosmetics",
+                value=f"{len(catalog_entries)} in the catalog — use **Wear a Member Creation** below.",
+                inline=False,
+            )
+        embed.add_field(
+            name="Staff-added tags",
+            value="Authorized staff can add more from `/dank home` → **Members, Roles & Profiles** → **Profile Builder** → **Profile Tags & Cosmetics**.",
+            inline=False,
+        )
+        embed.set_footer(text=f"{guild.name} cosmetics • Dank Shield Profile Builder")
+        entry_view = MemberCosmeticEntryView(author_id=int(member.id), has_catalog=bool(catalog_entries))
+        entry_view.add_item(BackToRoleCenterButton(row=2))
+        entry_view.add_item(CloseRolePanelButton(row=2))
         if replace_message and interaction.message is not None:
             if interaction.response.is_done():
                 await interaction.edit_original_response(
-                    content=message,
-                    embed=None,
-                    view=None,
+                    content=None,
+                    embed=embed,
+                    view=entry_view,
                     allowed_mentions=discord.AllowedMentions.none(),
                 )
             else:
                 await interaction.response.edit_message(
-                    content=message,
-                    embed=None,
-                    view=None,
+                    content=None,
+                    embed=embed,
+                    view=entry_view,
                     allowed_mentions=discord.AllowedMentions.none(),
                 )
             return
         await interaction.response.send_message(
-            message,
+            embed=embed,
+            view=entry_view,
             ephemeral=True,
             allowed_mentions=discord.AllowedMentions.none(),
         )
         return
 
     embed = _profile_cosmetics_embed(guild, member, roles)
+    if catalog_entries:
+        worn = next(
+            (entry for entry in catalog_entries if int(entry.role_id) in {int(role.id) for role in member.roles}),
+            None,
+        )
+        embed.add_field(
+            name="Member-created cosmetics",
+            value=(
+                f"{len(catalog_entries)} in the shared catalog. "
+                + (f"You are wearing **{worn.name}**." if worn else "Use the buttons below to create your own or wear a member creation.")
+            ),
+            inline=False,
+        )
     view = DankMultiPickerView(
         author_id=int(member.id),
         choices=_profile_cosmetic_choices(member, roles),
@@ -1221,6 +1258,37 @@ async def _open_profile_cosmetics(
         max_values=len(roles),
         allow_anyone=False,
     )
+    create_button = discord.ui.Button(
+        label="Create Your Own Cosmetic Role",
+        emoji="🎨",
+        style=discord.ButtonStyle.primary,
+        custom_id=f"{PROFILE_PREFIX}member_cosmetic:open_create",
+        row=1,
+    )
+
+    async def _open_create_from_cosmetics(press: discord.Interaction) -> None:
+        from .public_member_cosmetics import open_member_cosmetic_create
+
+        await open_member_cosmetic_create(press)
+
+    create_button.callback = _open_create_from_cosmetics  # type: ignore[method-assign]
+    view.add_item(create_button)
+    if catalog_entries:
+        catalog_button = discord.ui.Button(
+            label="Wear a Member Creation",
+            emoji="🎭",
+            style=discord.ButtonStyle.secondary,
+            custom_id=f"{PROFILE_PREFIX}member_cosmetic:open_catalog",
+            row=1,
+        )
+
+        async def _open_catalog_from_cosmetics(press: discord.Interaction) -> None:
+            from .public_member_cosmetics import open_member_cosmetic_catalog
+
+            await open_member_cosmetic_catalog(press)
+
+        catalog_button.callback = _open_catalog_from_cosmetics  # type: ignore[method-assign]
+        view.add_item(catalog_button)
     view.add_item(BackToRoleCenterButton(row=2))
     view.add_item(CloseRolePanelButton(row=2))
     if replace_message and interaction.message is not None:
@@ -1308,6 +1376,23 @@ def _profile_card_page_count(member: discord.Member) -> int:
     return max(1, (len(entries) + PROFILE_CARD_PAGE_SIZE - 1) // PROFILE_CARD_PAGE_SIZE)
 
 
+def _profile_card_color(member: discord.Member) -> discord.Color:
+    """Profile card color: the member's top colored role wins.
+
+    Member-created cosmetic roles sit in the cosmetic band above every
+    other colored role, so ``member.color`` is the equipped cosmetic's
+    color whenever one is worn; otherwise it is the member's highest
+    colored role color, falling back to blurple when they have none.
+    """
+    try:
+        color = member.color
+    except Exception:
+        color = None
+    if color is not None and int(getattr(color, "value", 0) or 0) != 0:
+        return color  # type: ignore[return-value]
+    return discord.Color.blurple()
+
+
 def _profile_card(member: discord.Member, *, page: int = 0) -> discord.Embed:
     pronouns = _member_profile_roles(member, DEFAULT_PRONOUN_ROLE_NAMES)
     identity = _member_profile_roles(member, DEFAULT_IDENTITY_ROLE_NAMES)
@@ -1327,7 +1412,7 @@ def _profile_card(member: discord.Member, *, page: int = 0) -> discord.Embed:
     embed = discord.Embed(
         title=f"{member.display_name}'s Profile",
         description="These profile labels are cosmetic only.",
-        color=discord.Color.blurple(),
+        color=_profile_card_color(member),
         timestamp=discord.utils.utcnow(),
     )
 
@@ -2747,6 +2832,13 @@ class ProfileCosmeticRoleManagerView(discord.ui.View):
             ephemeral=True,
             allowed_mentions=discord.AllowedMentions.none(),
         )
+
+    @discord.ui.button(label="Take Down a Member Creation", emoji="🛡️", style=discord.ButtonStyle.danger, custom_id="dank:profile:v1:builder:member_cosmetics_takedown", row=1)
+    async def takedown_member_creation(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
+        _ = button
+        from .public_member_cosmetics import open_member_cosmetic_takedown
+
+        await open_member_cosmetic_takedown(interaction)
 
     @discord.ui.button(label="Refresh", emoji="🔄", style=discord.ButtonStyle.secondary, custom_id="dank:profile:v1:builder:cosmetics_refresh", row=1)
     async def refresh(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
