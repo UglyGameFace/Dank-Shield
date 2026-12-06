@@ -260,6 +260,8 @@ def _decision_kind(decision_text: str) -> str:
 
 def _verification_source_from_decision(decision_text: str) -> str:
     text = _safe_str(decision_text).upper()
+    if "STAFF APPEAL" in text:
+        return "staff_appeal"
     if "VC" in text and "DENIED" in text:
         return "vc_staff_denial"
     if "VC" in text and "APPROVED" in text:
