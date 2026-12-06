@@ -2030,6 +2030,18 @@ class ProviderVerificationResultView(discord.ui.View):
             return await _reply_ephemeral(
                 interaction, "❌ I could not post the appeal information. Please ask staff here."
             )
+        # Post the staff Verify / Deny decision panel with the disclosure,
+        # same as the ticket-panel appeal path in verify_ui.
+        try:
+            from .verification_new.staff_appeal import post_staff_appeal_panel
+
+            await post_staff_appeal_panel(
+                channel,
+                owner_id=int(member_id),
+                owner_member=interaction.user if isinstance(interaction.user, discord.Member) else None,
+            )
+        except Exception:
+            pass
         await _reply_ephemeral(
             interaction,
             "🙋 Appeal started — the details are posted in this ticket. "

@@ -760,6 +760,148 @@ async def maybe_handle_verify_ui_interaction(interaction: discord.Interaction, *
         owner_id = await _resolve_ticket_owner_id(channel=channel, interaction=interaction)
         owner_member = await _resolve_ticket_owner_member(channel=channel, interaction=interaction)
 
+        # --------------------------------------------------------
+        # Staff appeal decision: staff-only Verify / Deny buttons
+        # posted with the appeal disclosure. The ticket owner can
+        # never decide their own appeal.
+        # --------------------------------------------------------
+        if action in ("appealverify", "appealdeny"):
+            from .verification_new.staff_appeal import (
+                appeal_decision_for,
+                build_staff_appeal_decision_record,
+                build_staff_appeal_result_embed,
+                disable_staff_appeal_panel,
+                mark_appeal_decided,
+                parse_appeal_decision_custom_id,
+            )
+
+            if not staff or not isinstance(user, discord.Member):
+                await _reply_verify_ui(interaction,
+                    "❌ **Staff only** — only a staff member can decide a staff appeal.",
+                    ephemeral=True,
+                )
+                return True
+
+            if not guild:
+                await _reply_verify_ui(interaction,
+                    "❌ This action only works inside a server ticket.",
+                    ephemeral=True,
+                )
+                return True
+
+            parsed = parse_appeal_decision_custom_id(custom_id)
+            target_owner_id = int(parsed[1]) if parsed else 0
+            if target_owner_id <= 0:
+                target_owner_id = int(owner_id or 0)
+            if target_owner_id <= 0:
+                await _reply_verify_ui(interaction,
+                    "❌ I couldn't tell which member this appeal belongs to.",
+                    ephemeral=True,
+                )
+                return True
+
+            if int(owner_id or 0) > 0 and int(owner_id) != int(target_owner_id):
+                await _reply_verify_ui(interaction,
+                    "❌ That panel belongs to a different ticket member.",
+                    ephemeral=True,
+                )
+                return True
+
+            if appeal_decision_for(channel.id):
+                await disable_staff_appeal_panel(
+                    getattr(interaction, "message", None),
+                    owner_id=int(target_owner_id),
+                )
+                await _reply_verify_ui(interaction,
+                    "ℹ️ This appeal has already been decided.",
+                    ephemeral=True,
+                )
+                return True
+
+            target_member: Optional[discord.Member] = None
+            if isinstance(owner_member, discord.Member) and int(owner_member.id) == int(target_owner_id):
+                target_member = owner_member
+            else:
+                try:
+                    target_member = guild.get_member(int(target_owner_id))
+                    if target_member is None:
+                        target_member = await guild.fetch_member(int(target_owner_id))
+                except Exception:
+                    target_member = None
+
+            approved = action == "appealverify"
+            if approved:
+                from .verification_new.service import approve_verification
+
+                result = await approve_verification(
+                    guild=guild,
+                    channel=channel,
+                    token="",
+                    staff_member=user,
+                    decision_text="APPROVED (STAFF APPEAL)",
+                    close_after=False,
+                    owner=target_member,
+                )
+            else:
+                from .verification_new.service import deny_verification
+
+                result = await deny_verification(
+                    guild=guild,
+                    channel=channel,
+                    token="",
+                    staff_member=user,
+                    decision_text="DENIED (STAFF APPEAL)",
+                    close_after=False,
+                )
+
+            if not result.get("ok") and not result.get("already_verified"):
+                await _reply_verify_ui(interaction,
+                    f"❌ {result.get('message') or 'The decision could not be saved.'}",
+                    ephemeral=True,
+                )
+                return True
+
+            record = build_staff_appeal_decision_record(
+                result="approved" if approved else "declined",
+                staff_id=int(user.id),
+                user_id=int(target_owner_id),
+                channel_id=int(channel.id),
+            )
+            mark_appeal_decided(channel.id, str(record["result"]))
+            try:
+                RUNTIME_STATS["appeal_decisions"] = int(RUNTIME_STATS.get("appeal_decisions", 0) or 0) + 1
+            except Exception:
+                pass
+            # Privacy: the log line carries exactly the record's fields —
+            # result, deciding staff, date, method, and ids. Never ID data.
+            print(
+                "🧾 Staff appeal decision:"
+                f" result={record['result']} method={record['method']}"
+                f" staff_id={record['decided_by']} user_id={record['user_id']}"
+                f" channel_id={record['channel_id']} decided_at={record['decided_at']}"
+            )
+
+            await disable_staff_appeal_panel(
+                getattr(interaction, "message", None),
+                owner_id=int(target_owner_id),
+            )
+
+            mention = _member_mention_or_fallback(target_member, int(target_owner_id))
+            try:
+                await channel.send(
+                    embed=build_staff_appeal_result_embed(record, member_mention=mention)
+                )
+            except Exception:
+                pass
+
+            await _reply_verify_ui(interaction,
+                "✅ Appeal **verified** and roles updated."
+                if approved
+                else "⛔ Appeal **denied**. The member keeps the Unverified role.",
+                ephemeral=True,
+            )
+            return True
+
         owner_only_actions = {"get", "raw", "regen", "vc", "appeal"}
         if action in owner_only_actions and not staff:
             if owner_id <= 0:
@@ -832,6 +974,19 @@ async def maybe_handle_verify_ui_interaction(interaction: discord.Interaction, *
                     ephemeral=True,
                 )
                 return True
+
+            # The disclosure alone left appeals undecidable: post the
+            # staff Verify / Deny decision panel with it.
+            try:
+                from .verification_new.staff_appeal import post_staff_appeal_panel
+
+                await post_staff_appeal_panel(
+                    channel,
+                    owner_id=int(owner_id or user.id),
+                    owner_member=owner_member if isinstance(owner_member, discord.Member) else None,
+                )
+            except Exception:
+                pass
 
             await _reply_verify_ui(interaction,
                 "🙋 Appeal started — the details are posted in this ticket. "
