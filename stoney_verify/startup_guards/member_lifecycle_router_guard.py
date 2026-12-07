@@ -9,6 +9,8 @@ and staff audit/modlog listeners are never folded into these public lifecycle
 cards.
 """
 
+import asyncio
+import time
 from typing import Any, Optional
 
 import discord
@@ -34,6 +36,49 @@ except Exception:  # pragma: no cover
     dank_group = None  # type: ignore
 
 _INSTALLED = False
+
+# Duplicate suppression for operational join/leave log posts. Discord can
+# dispatch the same member event more than once, and this send path used to
+# post every dispatch. Mirrors the proven welcome-card pattern
+# (welcome_card_runtime): a per-key lock held across check + send, plus a
+# recent-delivery timestamp map with a short TTL. A key is recorded only
+# after a successful send, so a failed first send never suppresses a retry.
+_LOG_DEDUPE_TTL_SECONDS = 45.0
+_LOG_DELIVERY_LOCKS: dict[str, asyncio.Lock] = {}
+_LOG_RECENT_DELIVERIES: dict[str, float] = {}
+
+
+def _dedupe_now() -> float:
+    return time.monotonic()
+
+
+def _log_delivery_key(member: discord.Member, *, joined: bool) -> str:
+    guild_id = _safe_int(getattr(getattr(member, "guild", None), "id", None))
+    event_name = "join" if joined else "leave"
+    return f"{guild_id}:{_safe_int(getattr(member, 'id', None))}:{event_name}"
+
+
+def _log_delivery_lock(key: str) -> asyncio.Lock:
+    lock = _LOG_DELIVERY_LOCKS.get(key)
+    if lock is None:
+        lock = asyncio.Lock()
+        _LOG_DELIVERY_LOCKS[key] = lock
+    return lock
+
+
+def _cleanup_log_deliveries(now: float) -> None:
+    stale = [
+        key
+        for key, recorded_at in _LOG_RECENT_DELIVERIES.items()
+        if now - recorded_at > _LOG_DEDUPE_TTL_SECONDS
+    ]
+    for key in stale:
+        _LOG_RECENT_DELIVERIES.pop(key, None)
+    for key in list(_LOG_DELIVERY_LOCKS):
+        lock = _LOG_DELIVERY_LOCKS.get(key)
+        if key not in _LOG_RECENT_DELIVERIES and lock is not None and not lock.locked():
+            _LOG_DELIVERY_LOCKS.pop(key, None)
+
 
 JOIN_LEAVE_KEYS = (
     "join_leave_log_channel_id",
@@ -413,6 +458,46 @@ async def _enrich_join_embed(
 
 
 async def _send_member_log_event(
+    member: discord.Member,
+    channel: Optional[discord.TextChannel],
+    *,
+    joined: bool,
+) -> bool:
+    """Send an operational member lifecycle event, suppressing duplicates.
+
+    A second dispatch of the same join/leave event for the same member
+    within the TTL returns False without posting again. The per-key lock is
+    held across the check and the send so concurrent duplicate dispatches
+    cannot both pass the check. The delivery is recorded only after a
+    successful send, so a failed send does not suppress a legitimate retry.
+    """
+
+    if not isinstance(channel, discord.TextChannel):
+        return False
+
+    event_name = "join" if joined else "leave"
+    key = _log_delivery_key(member, joined=joined)
+    lock = _log_delivery_lock(key)
+    async with lock:
+        now = _dedupe_now()
+        _cleanup_log_deliveries(now)
+        last = _LOG_RECENT_DELIVERIES.get(key)
+        if last is not None and now - last <= _LOG_DEDUPE_TTL_SECONDS:
+            _log(
+                f"member {event_name} event duplicate suppressed "
+                f"guild={getattr(getattr(member, 'guild', None), 'id', 'unknown')} "
+                f"member={getattr(member, 'id', 'unknown')} "
+                f"channel={getattr(channel, 'id', 'unknown')}"
+            )
+            return False
+
+        sent = await _send_member_log_event_once(member, channel, joined=joined)
+        if sent:
+            _LOG_RECENT_DELIVERIES[key] = _dedupe_now()
+        return sent
+
+
+async def _send_member_log_event_once(
     member: discord.Member,
     channel: Optional[discord.TextChannel],
     *,
@@ -909,6 +994,17 @@ def install() -> bool:
         _install_listener(_leave_listener, "on_member_remove")
         _install_listener(_ready_listener, "on_ready")
         _INSTALLED = True
+        try:
+            extra_events = getattr(bot, "extra_events", {}) or {}
+            join_listener_count = len(extra_events.get("on_member_join") or [])
+            leave_listener_count = len(extra_events.get("on_member_remove") or [])
+            _log(
+                "member lifecycle listeners registered "
+                f"on_member_join={join_listener_count} "
+                f"on_member_remove={leave_listener_count}"
+            )
+        except Exception:
+            pass
         _log(
             "active; Welcome Card Studio owns member-facing joins, the join/leave "
             "route owns operational join/leave logs, Exit Card Studio owns "
