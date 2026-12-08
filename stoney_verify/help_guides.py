@@ -177,6 +177,13 @@ HELP_GUIDES: dict[str, HelpGuide] = {
          "Find saved style exceptions, Searchable Names, and Undo under Advanced."),
         "Only reviewed name changes are applied; permissions, channel order, roles, tickets and setup are not modified.",
         "If Discord's native search cannot find decorated role/channel names, use Advanced → Searchable Names."),
+    "seasonal_names": HelpGuide(
+        "Decorate everyone's server name for the holiday season, and put every original name back when it ends.",
+        ("Open Seasonal Server Names (staff) and press Apply now. The bot first saves everyone's current server name, then applies today's festive style.",
+         "Press Post the member panel so members can take their own seasonal name off, or put it back, whenever they like.",
+         "The style changes on its own through December. On January 2 every saved original name is restored and the feature turns off; Restore everyone now does the same thing early."),
+        "Only human members are decorated. Members who took their name off are left alone for the rest of the season.",
+        "Discord does not let the bot change the server owner's nickname, so the owner's name is never touched."),
     "studio_hub": HelpGuide(
         "Open every Dank Shield studio from one place.",
         ("Open Studio Hub.",

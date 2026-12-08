@@ -333,6 +333,15 @@ FEATURES: tuple[NavigationFeature, ...] = (
         True,
     ),
     NavigationFeature(
+        "seasonal_names",
+        "Seasonal Server Names",
+        "🎄",
+        "design",
+        "Decorate everyone's server name for the holiday season, with a member panel to take it off or put it back.",
+        ("seasonal names", "holiday names", "christmas names", "festive nicknames", "seasonal nicknames", "nickname decorations"),
+        True,
+    ),
+    NavigationFeature(
         "studio_hub",
         "Studio Hub",
         "🎬",
@@ -618,6 +627,7 @@ FEATURE_GROUPS: dict[str, str] = {
     "community_hub": "Events & meetups",
     "embed_studio": "Announcements & events",
     "server_design": "Server appearance",
+    "seasonal_names": "Server appearance",
     "studio_hub": "Studios",
     "my_member_setup": "Your profile, roles & pings",
     "status": "Status, logs & stats",
