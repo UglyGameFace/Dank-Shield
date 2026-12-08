@@ -34,7 +34,7 @@ PUBLIC_GLOBAL_COMMAND_COUNT = len(PUBLIC_GLOBAL_COMMAND_NAMES)
 PUBLIC_DANK_CHILDREN: frozenset[str] = frozenset({
     "home", "setup", "upload", "purge",
     "birthdays", "cheers", "community", "design", "diagnostics", "help", "logs", "pings",
-    "profile", "protection", "share", "stats", "status", "voice-safety", "welcome",
+    "profile", "protection", "seasonal-names", "share", "stats", "status", "voice-safety", "welcome",
 })
 
 # Advanced, migration, repair, legacy, and redundant aliases that must

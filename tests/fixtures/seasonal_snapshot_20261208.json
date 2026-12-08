@@ -1,0 +1,1419 @@
+{
+  "count": 202,
+  "members": [
+    {
+      "user_id": "147097349095686144",
+      "username": "710",
+      "global_name": "710",
+      "nick": null,
+      "bot": false
+    },
+    {
+      "user_id": "167851158558343168",
+      "username": "quinn3",
+      "global_name": "Quinn3",
+      "nick": null,
+      "bot": false
+    },
+    {
+      "user_id": "169214220607553544",
+      "username": "vileones",
+      "global_name": "TheVileOnes",
+      "nick": null,
+      "bot": false
+    },
+    {
+      "user_id": "222494614198812673",
+      "username": "pinkponk",
+      "global_name": "Pink Ponk",
+      "nick": null,
+      "bot": false
+    },
+    {
+      "user_id": "270820344795889665",
+      "username": "lygma_bawlz",
+      "global_name": "lygma_bawlz",
+      "nick": null,
+      "bot": false
+    },
+    {
+      "user_id": "286338645621735425",
+      "username": "sonbiko",
+      "global_name": "Son-Biko",
+      "nick": null,
+      "bot": false
+    },
+    {
+      "user_id": "296968423030652929",
+      "username": ".diddly.",
+      "global_name": "Adoony",
+      "nick": null,
+      "bot": false
+    },
+    {
+      "user_id": "302050872383242240",
+      "username": "DISBOARD",
+      "global_name": null,
+      "nick": null,
+      "bot": true
+    },
+    {
+      "user_id": "310709580122292225",
+      "username": "the_last_2010sbender",
+      "global_name": "Bruwizard",
+      "nick": null,
+      "bot": false
+    },
+    {
+      "user_id": "330560494421147660",
+      "username": "inkybear.",
+      "global_name": "🎄✨Inky✨🎅🎁",
+      "nick": null,
+      "bot": false
+    },
+    {
+      "user_id": "339141185140686848",
+      "username": "lpsryze",
+      "global_name": "LPS Ryze",
+      "nick": null,
+      "bot": false
+    },
+    {
+      "user_id": "370046934477438976",
+      "username": "obi_stonedkenobi",
+      "global_name": "Obi-Stoned Kenobi",
+      "nick": "Obi-Stoned Kenobi",
+      "bot": false
+    },
+    {
+      "user_id": "398847217924046850",
+      "username": "sakpapmaila",
+      "global_name": "SakPapMaiLa",
+      "nick": null,
+      "bot": false
+    },
+    {
+      "user_id": "402547799599743016",
+      "username": "deltaopsgaming",
+      "global_name": "av 🍃",
+      "nick": null,
+      "bot": false
+    },
+    {
+      "user_id": "411916947773587456",
+      "username": "Jockie Music",
+      "global_name": null,
+      "nick": null,
+      "bot": true
+    },
+    {
+      "user_id": "414131196201664532",
+      "username": "livs_nya",
+      "global_name": "McNya",
+      "nick": null,
+      "bot": false
+    },
+    {
+      "user_id": "422087909634736160",
+      "username": "Top.gg",
+      "global_name": null,
+      "nick": null,
+      "bot": true
+    },
+    {
+      "user_id": "424752194449965068",
+      "username": "redhack4202600",
+      "global_name": "Redhack_420_2600",
+      "nick": null,
+      "bot": false
+    },
+    {
+      "user_id": "433059202366177281",
+      "username": "shaggy2toked",
+      "global_name": "ShaggyRogers",
+      "nick": null,
+      "bot": false
+    },
+    {
+      "user_id": "443230350567800843",
+      "username": "beariels",
+      "global_name": "beariels",
+      "nick": null,
+      "bot": false
+    },
+    {
+      "user_id": "447393567799771157",
+      "username": "lotechnaz",
+      "global_name": "CrngzX",
+      "nick": null,
+      "bot": false
+    },
+    {
+      "user_id": "454580783248572416",
+      "username": "mia_7304",
+      "global_name": "Mimi_ʚï",
+      "nick": null,
+      "bot": false
+    },
+    {
+      "user_id": "459508463983263775",
+      "username": "_skullsygaming_",
+      "global_name": "Skullsygaming",
+      "nick": null,
+      "bot": false
+    },
+    {
+      "user_id": "463431886497251328",
+      "username": "kaychupp",
+      "global_name": "kaychup",
+      "nick": null,
+      "bot": false
+    },
+    {
+      "user_id": "464594396466118658",
+      "username": "1_1skullsy1_1",
+      "global_name": "Skullsy",
+      "nick": null,
+      "bot": false
+    },
+    {
+      "user_id": "471091328193658910",
+      "username": "spooky66517",
+      "global_name": "Spooky",
+      "nick": null,
+      "bot": false
+    },
+    {
+      "user_id": "472540654656946219",
+      "username": "holdenmyjoint",
+      "global_name": "holdenmyjoint",
+      "nick": null,
+      "bot": false
+    },
+    {
+      "user_id": "481586096086581260",
+      "username": "agentwolf",
+      "global_name": "AGENT WOLF",
+      "nick": "🎃👻AGENT WOLF👻🎃",
+      "bot": false
+    },
+    {
+      "user_id": "494201183091818517",
+      "username": "progressivepothead2",
+      "global_name": "Ricky",
+      "nick": null,
+      "bot": false
+    },
+    {
+      "user_id": "511003699997573121",
+      "username": "jiimbojombo_",
+      "global_name": "Jingle Josty",
+      "nick": null,
+      "bot": false
+    },
+    {
+      "user_id": "520107391665045504",
+      "username": "venomousjinxx",
+      "global_name": "𑣩𑣨 𓂃Chaotic Jinx",
+      "nick": null,
+      "bot": false
+    },
+    {
+      "user_id": "539920115861291018",
+      "username": "iitzchronix94",
+      "global_name": "YoIITZchronix",
+      "nick": null,
+      "bot": false
+    },
+    {
+      "user_id": "540593736439169024",
+      "username": "mynamejared",
+      "global_name": null,
+      "nick": null,
+      "bot": false
+    },
+    {
+      "user_id": "563265713348018194",
+      "username": "datruewhite",
+      "global_name": "Blanco",
+      "nick": null,
+      "bot": false
+    },
+    {
+      "user_id": "579620481544617984",
+      "username": "fkzhii",
+      "global_name": "zhii",
+      "nick": null,
+      "bot": false
+    },
+    {
+      "user_id": "582252431220670464",
+      "username": "aesirchaos",
+      "global_name": "Æsir",
+      "nick": null,
+      "bot": false
+    },
+    {
+      "user_id": "583251087906045992",
+      "username": "azuredaysorg",
+      "global_name": "AzureDawns",
+      "nick": null,
+      "bot": false
+    },
+    {
+      "user_id": "590204689392467989",
+      "username": "kxmra",
+      "global_name": "penny",
+      "nick": null,
+      "bot": false
+    },
+    {
+      "user_id": "593166387271303197",
+      "username": "chloelovebrownies",
+      "global_name": "✧ 𝓒𝓱𝓵𝓸𝓮𝓮 ✧",
+      "nick": null,
+      "bot": false
+    },
+    {
+      "user_id": "621551249678139413",
+      "username": "snackyfox.",
+      "global_name": "SnackyFox",
+      "nick": null,
+      "bot": false
+    },
+    {
+      "user_id": "629459300854661120",
+      "username": "uglygameface",
+      "global_name": "UglyGameFace",
+      "nick": "🎃👻💀UglyGameFace💀👻🎃",
+      "bot": false
+    },
+    {
+      "user_id": "656254369062322216",
+      "username": "beigeyeti",
+      "global_name": "《𝔹𝕖𝕚𝕘𝕖𝕐𝕖𝕥𝕚》",
+      "nick": null,
+      "bot": false
+    },
+    {
+      "user_id": "672822334641537041",
+      "username": "FreeStuff",
+      "global_name": null,
+      "nick": null,
+      "bot": true
+    },
+    {
+      "user_id": "678211574183362571",
+      "username": "D-INVITES",
+      "global_name": null,
+      "nick": null,
+      "bot": true
+    },
+    {
+      "user_id": "679855262323965983",
+      "username": "thebig_cs8894",
+      "global_name": "luna",
+      "nick": null,
+      "bot": false
+    },
+    {
+      "user_id": "682012788758937695",
+      "username": "dario504",
+      "global_name": null,
+      "nick": null,
+      "bot": false
+    },
+    {
+      "user_id": "710170946744614983",
+      "username": "whos.zara.13",
+      "global_name": "Zara",
+      "nick": null,
+      "bot": false
+    },
+    {
+      "user_id": "711620204018270280",
+      "username": "lc_420",
+      "global_name": "LC",
+      "nick": null,
+      "bot": false
+    },
+    {
+      "user_id": "712650795408949330",
+      "username": "zamoray131070",
+      "global_name": "zamoray13",
+      "nick": null,
+      "bot": false
+    },
+    {
+      "user_id": "724865252365172778",
+      "username": "kyronlaw",
+      "global_name": "KyronLaw",
+      "nick": null,
+      "bot": false
+    },
+    {
+      "user_id": "743234197484994610",
+      "username": "BanSync",
+      "global_name": null,
+      "nick": null,
+      "bot": true
+    },
+    {
+      "user_id": "764993415220953109",
+      "username": "20k10z",
+      "global_name": "volk",
+      "nick": null,
+      "bot": false
+    },
+    {
+      "user_id": "800479608897929227",
+      "username": "nekro_inii",
+      "global_name": "[KC] Nekro.Inii",
+      "nick": null,
+      "bot": false
+    },
+    {
+      "user_id": "812371433958670407",
+      "username": "sunsetwyo57_",
+      "global_name": "LaurieAirGuitar",
+      "nick": null,
+      "bot": false
+    },
+    {
+      "user_id": "814584199318339616",
+      "username": ".aesir112",
+      "global_name": "Toker",
+      "nick": null,
+      "bot": false
+    },
+    {
+      "user_id": "827128354775498763",
+      "username": "bakedandterpys",
+      "global_name": "swe3we",
+      "nick": null,
+      "bot": false
+    },
+    {
+      "user_id": "872852070980538368",
+      "username": "gadengrelm",
+      "global_name": "IzzyBear𖤐",
+      "nick": null,
+      "bot": false
+    },
+    {
+      "user_id": "882474657809313864",
+      "username": "sosanahmir",
+      "global_name": "144Hz Siyo",
+      "nick": "Diego Hernandez",
+      "bot": false
+    },
+    {
+      "user_id": "892807542055526422",
+      "username": "megaboney",
+      "global_name": "Gabby",
+      "nick": null,
+      "bot": false
+    },
+    {
+      "user_id": "903106274030391348",
+      "username": "ilyhldmyhnd",
+      "global_name": "desi",
+      "nick": null,
+      "bot": false
+    },
+    {
+      "user_id": "904752343290114119",
+      "username": ".thedead1",
+      "global_name": "⍟The-Dead-1⍟",
+      "nick": null,
+      "bot": false
+    },
+    {
+      "user_id": "917259098955853864",
+      "username": "youngbud_4l",
+      "global_name": "𝒀𝒐𝒖𝒏𝒈𝑩𝒖𝒅",
+      "nick": null,
+      "bot": false
+    },
+    {
+      "user_id": "924725976598994944",
+      "username": "kalem5752",
+      "global_name": "𝓚𝓪𝔂𝓼𝓶𝓸𝓴𝓴𝓮𝔂",
+      "nick": null,
+      "bot": false
+    },
+    {
+      "user_id": "925563852505108732",
+      "username": "nanonerd94",
+      "global_name": "AutisticTrashPossum",
+      "nick": null,
+      "bot": false
+    },
+    {
+      "user_id": "934484332591075411",
+      "username": "infuzzz",
+      "global_name": "Maël",
+      "nick": null,
+      "bot": false
+    },
+    {
+      "user_id": "935171994125754388",
+      "username": "killdylll",
+      "global_name": "✮⧼ＢＡＰ⧽✮",
+      "nick": null,
+      "bot": false
+    },
+    {
+      "user_id": "938069737143926865",
+      "username": "heck420",
+      "global_name": "Heck Hooligan",
+      "nick": null,
+      "bot": false
+    },
+    {
+      "user_id": "943307243984650340",
+      "username": "regentthelette",
+      "global_name": "RegentTheLette",
+      "nick": null,
+      "bot": false
+    },
+    {
+      "user_id": "944427592746942484",
+      "username": "ykxyn",
+      "global_name": "Xyn",
+      "nick": null,
+      "bot": false
+    },
+    {
+      "user_id": "952617905479090177",
+      "username": "becklin.brookman1.",
+      "global_name": "Becklin Brookman",
+      "nick": null,
+      "bot": false
+    },
+    {
+      "user_id": "964044001407827978",
+      "username": "batty_esmour",
+      "global_name": "Batty/Amphie",
+      "nick": null,
+      "bot": false
+    },
+    {
+      "user_id": "967241236245282836",
+      "username": "rickcross",
+      "global_name": "RiCkCrOsS",
+      "nick": null,
+      "bot": false
+    },
+    {
+      "user_id": "1004991415056601089",
+      "username": "moisty_uncooked",
+      "global_name": "Moisty the Unbearable",
+      "nick": null,
+      "bot": false
+    },
+    {
+      "user_id": "1006376700818509844",
+      "username": "satanschewtoy",
+      "global_name": "çąť",
+      "nick": null,
+      "bot": false
+    },
+    {
+      "user_id": "1020117835042791474",
+      "username": "hisuitanaka",
+      "global_name": "Hisui Tanaka",
+      "nick": "🎃👻Hisui Tanaka👻🎃",
+      "bot": false
+    },
+    {
+      "user_id": "1028956609382199346",
+      "username": "OneBump",
+      "global_name": null,
+      "nick": null,
+      "bot": true
+    },
+    {
+      "user_id": "1047697525349564436",
+      "username": "Ban watch",
+      "global_name": null,
+      "nick": null,
+      "bot": true
+    },
+    {
+      "user_id": "1048419541346156556",
+      "username": "xidequest",
+      "global_name": "J",
+      "nick": null,
+      "bot": false
+    },
+    {
+      "user_id": "1050463162819944548",
+      "username": "alphakenny01",
+      "global_name": "AlphaKennyOne",
+      "nick": null,
+      "bot": false
+    },
+    {
+      "user_id": "1054583814946570292",
+      "username": "bobbysmokezgreen",
+      "global_name": "Bobby",
+      "nick": "🎃👻Bobby👻🎃",
+      "bot": false
+    },
+    {
+      "user_id": "1054812949606305862",
+      "username": "_ceyar7_",
+      "global_name": "Ceyar7",
+      "nick": null,
+      "bot": false
+    },
+    {
+      "user_id": "1070407720647282848",
+      "username": "laughing__moon",
+      "global_name": "laughing__moon",
+      "nick": null,
+      "bot": false
+    },
+    {
+      "user_id": "1079663965132554240",
+      "username": "420val.",
+      "global_name": "val.",
+      "nick": null,
+      "bot": false
+    },
+    {
+      "user_id": "1090487859707924510",
+      "username": "angryanchovy",
+      "global_name": "Itz Rhythmic Recoil",
+      "nick": "ItzRhythmicRecoil",
+      "bot": false
+    },
+    {
+      "user_id": "1107232384581124177",
+      "username": "sussierizik7",
+      "global_name": null,
+      "nick": null,
+      "bot": false
+    },
+    {
+      "user_id": "1120837946019422300",
+      "username": "Sentry",
+      "global_name": null,
+      "nick": null,
+      "bot": true
+    },
+    {
+      "user_id": "1120939928541479052",
+      "username": "crimson_66",
+      "global_name": "𝕮𝖗𝖎𝖒𝖘𝖔𝖓",
+      "nick": null,
+      "bot": false
+    },
+    {
+      "user_id": "1141808743068217384",
+      "username": "rubenjr1111",
+      "global_name": "Řůů🎚🆙",
+      "nick": null,
+      "bot": false
+    },
+    {
+      "user_id": "1151672469594316910",
+      "username": "tardisaz",
+      "global_name": "Tardis",
+      "nick": null,
+      "bot": false
+    },
+    {
+      "user_id": "1159147139960676422",
+      "username": "Discodus",
+      "global_name": null,
+      "nick": null,
+      "bot": true
+    },
+    {
+      "user_id": "1163043953273217044",
+      "username": "LFG Hub",
+      "global_name": null,
+      "nick": null,
+      "bot": true
+    },
+    {
+      "user_id": "1179618093509660692",
+      "username": "trippy4200.",
+      "global_name": null,
+      "nick": null,
+      "bot": false
+    },
+    {
+      "user_id": "1201602021061566496",
+      "username": "witchy_kitty2000",
+      "global_name": "WitchyKitty420",
+      "nick": null,
+      "bot": false
+    },
+    {
+      "user_id": "1208008863727616040",
+      "username": "damie.n",
+      "global_name": "ᗷЯ۝KΞＮ",
+      "nick": null,
+      "bot": false
+    },
+    {
+      "user_id": "1215775138436612289",
+      "username": "legendarydata34_40691",
+      "global_name": "legendarydata34",
+      "nick": "🎃👻LENDARYDATA64👻🎃",
+      "bot": false
+    },
+    {
+      "user_id": "1217641801893285889",
+      "username": "emo.zane",
+      "global_name": "Zane",
+      "nick": null,
+      "bot": false
+    },
+    {
+      "user_id": "1222548162741538938",
+      "username": "Discadia",
+      "global_name": null,
+      "nick": null,
+      "bot": true
+    },
+    {
+      "user_id": "1239356119118254193",
+      "username": "stoney1524",
+      "global_name": "Dalton",
+      "nick": null,
+      "bot": false
+    },
+    {
+      "user_id": "1239417750112436275",
+      "username": "wyverncrazy420",
+      "global_name": "Wyverncrazy420",
+      "nick": null,
+      "bot": false
+    },
+    {
+      "user_id": "1240013597745348609",
+      "username": "nupacola",
+      "global_name": "Ghosty",
+      "nick": null,
+      "bot": false
+    },
+    {
+      "user_id": "1244654613182025819",
+      "username": "mashka_52",
+      "global_name": "Машк",
+      "nick": null,
+      "bot": false
+    },
+    {
+      "user_id": "1281286413861523567",
+      "username": "Guilds",
+      "global_name": null,
+      "nick": null,
+      "bot": true
+    },
+    {
+      "user_id": "1285497564665483278",
+      "username": "e11_music__72093",
+      "global_name": "E11MUSIC 🎤",
+      "nick": null,
+      "bot": false
+    },
+    {
+      "user_id": "1287474394129629255",
+      "username": "VidVaul",
+      "global_name": null,
+      "nick": null,
+      "bot": true
+    },
+    {
+      "user_id": "1297490818499612709",
+      "username": "ghost010540",
+      "global_name": "𖤐༻𓊈𒆜𝑳𝒐𝒐𝒏𝒂 𒆜𓊉༺𖤐",
+      "nick": null,
+      "bot": false
+    },
+    {
+      "user_id": "1300222668376637502",
+      "username": "drunkensoull",
+      "global_name": "🎄⛄CH40T1C⛄🎄",
+      "nick": null,
+      "bot": false
+    },
+    {
+      "user_id": "1310064218850197525",
+      "username": "theunknownagent.",
+      "global_name": "Budz",
+      "nick": null,
+      "bot": false
+    },
+    {
+      "user_id": "1312458731161911368",
+      "username": "bobbytpothead",
+      "global_name": "𝔼𝕪𝕖𝕫 𝕆𝕗 𝔹𝕠𝕓",
+      "nick": null,
+      "bot": false
+    },
+    {
+      "user_id": "1320963443049627670",
+      "username": "evrobunter",
+      "global_name": "yama robbi",
+      "nick": null,
+      "bot": false
+    },
+    {
+      "user_id": "1326784586696626176",
+      "username": "D-ify.net",
+      "global_name": null,
+      "nick": null,
+      "bot": true
+    },
+    {
+      "user_id": "1330400324904554540",
+      "username": "pamel.a",
+      "global_name": "PᗩᗰƸŁᗩ",
+      "nick": null,
+      "bot": false
+    },
+    {
+      "user_id": "1332197375913103360",
+      "username": "eyes_low47",
+      "global_name": "Eyes_low47",
+      "nick": null,
+      "bot": false
+    },
+    {
+      "user_id": "1334294922198646825",
+      "username": "proxywuzhere",
+      "global_name": "GoobWuzStoned",
+      "nick": null,
+      "bot": false
+    },
+    {
+      "user_id": "1334893489925783552",
+      "username": "umm_zainab212",
+      "global_name": "We all know its raymond",
+      "nick": null,
+      "bot": false
+    },
+    {
+      "user_id": "1337661013960425492",
+      "username": "chino12340048",
+      "global_name": "1.1.1.1.1.q",
+      "nick": null,
+      "bot": false
+    },
+    {
+      "user_id": "1343361446918225930",
+      "username": "natty_dabaddie",
+      "global_name": "NattydaBaddie",
+      "nick": null,
+      "bot": false
+    },
+    {
+      "user_id": "1366507120291221624",
+      "username": "thecanguy__49697",
+      "global_name": "Ben Dadassovah",
+      "nick": "🎃👻Ben Dadassovah👻🎃",
+      "bot": false
+    },
+    {
+      "user_id": "1370325951426068570",
+      "username": "godawgs1802837",
+      "global_name": "GO DAWGS🔴⚫🐶",
+      "nick": null,
+      "bot": false
+    },
+    {
+      "user_id": "1377016687655653507",
+      "username": "routerva",
+      "global_name": "͓̽R͓͓̽̽O͓͓̽̽U͓͓̽̽T͓͓̽̽E͓͓̽̽R͓̽",
+      "nick": null,
+      "bot": false
+    },
+    {
+      "user_id": "1390480367185690705",
+      "username": "zaking654",
+      "global_name": "puke",
+      "nick": null,
+      "bot": false
+    },
+    {
+      "user_id": "1399272007706611722",
+      "username": "sporerot",
+      "global_name": "SporeRot",
+      "nick": null,
+      "bot": false
+    },
+    {
+      "user_id": "1404782271223042189",
+      "username": "gufferooni",
+      "global_name": "Gufferooni",
+      "nick": null,
+      "bot": false
+    },
+    {
+      "user_id": "1420617467679735878",
+      "username": "mintysoulz",
+      "global_name": "mintzy",
+      "nick": null,
+      "bot": false
+    },
+    {
+      "user_id": "1420809563304759478",
+      "username": "sickopacks",
+      "global_name": "⛽ Uber",
+      "nick": null,
+      "bot": false
+    },
+    {
+      "user_id": "1425219981779406878",
+      "username": "kingofcurses0967",
+      "global_name": "King",
+      "nick": null,
+      "bot": false
+    },
+    {
+      "user_id": "1432207708144140348",
+      "username": "ChatLink",
+      "global_name": null,
+      "nick": null,
+      "bot": true
+    },
+    {
+      "user_id": "1432380380136079462",
+      "username": "darin07923",
+      "global_name": "Buba D",
+      "nick": null,
+      "bot": false
+    },
+    {
+      "user_id": "1443431083206246402",
+      "username": "drniceguy27",
+      "global_name": "DOOM SLAYER",
+      "nick": null,
+      "bot": false
+    },
+    {
+      "user_id": "1447722934482501794",
+      "username": "Idle Grow Op",
+      "global_name": null,
+      "nick": null,
+      "bot": true
+    },
+    {
+      "user_id": "1456743973757518120",
+      "username": "theplantdoctor_",
+      "global_name": "ThePlantDoctor",
+      "nick": "ThePlantDoctor",
+      "bot": false
+    },
+    {
+      "user_id": "1458458091468226630",
+      "username": "Dank Shield",
+      "global_name": null,
+      "nick": null,
+      "bot": true
+    },
+    {
+      "user_id": "1458513834007597243",
+      "username": "deathexe26_50933",
+      "global_name": "DEATH.exe",
+      "nick": null,
+      "bot": false
+    },
+    {
+      "user_id": "1462200511347429712",
+      "username": "legendarydata64phone",
+      "global_name": "Legendarydata64 (phone)",
+      "nick": null,
+      "bot": false
+    },
+    {
+      "user_id": "1465262715332464703",
+      "username": "1doxxiao",
+      "global_name": "DEAD",
+      "nick": null,
+      "bot": false
+    },
+    {
+      "user_id": "1466969074524360767",
+      "username": "supermossad",
+      "global_name": "jason",
+      "nick": null,
+      "bot": false
+    },
+    {
+      "user_id": "1478540802060714057",
+      "username": "happygilmore0955",
+      "global_name": "Happy Gilmore",
+      "nick": null,
+      "bot": false
+    },
+    {
+      "user_id": "1481805860064854200",
+      "username": "plutos_kush",
+      "global_name": "PLUTO'S_KU$#",
+      "nick": null,
+      "bot": false
+    },
+    {
+      "user_id": "1482159161708904449",
+      "username": "ismokealotofflowers4200v2",
+      "global_name": "🔥ᴄʀʏᴘᴛɪᴄ𝚜ɴɪᴘᴇ🔥",
+      "nick": null,
+      "bot": false
+    },
+    {
+      "user_id": "1498755672508993738",
+      "username": "Activity Heatmap",
+      "global_name": null,
+      "nick": null,
+      "bot": true
+    },
+    {
+      "user_id": "1500601604586606693",
+      "username": "vonnyniche_13973",
+      "global_name": "Vonnyniche",
+      "nick": null,
+      "bot": false
+    },
+    {
+      "user_id": "1500906936315416738",
+      "username": "sl6oon1",
+      "global_name": "Sl6oon",
+      "nick": null,
+      "bot": false
+    },
+    {
+      "user_id": "1501803440064692224",
+      "username": "silvia3c_40999",
+      "global_name": "Silvia…",
+      "nick": null,
+      "bot": false
+    },
+    {
+      "user_id": "1506388905631547473",
+      "username": "SniperPlug",
+      "global_name": null,
+      "nick": null,
+      "bot": true
+    },
+    {
+      "user_id": "1507233843868860438",
+      "username": "mecagoendios.",
+      "global_name": "Mecagoendios",
+      "nick": null,
+      "bot": false
+    },
+    {
+      "user_id": "1508910966056947873",
+      "username": "chelbel74",
+      "global_name": "ChelBel74",
+      "nick": null,
+      "bot": false
+    },
+    {
+      "user_id": "1514052746939072664",
+      "username": "no.stix.no.seedz",
+      "global_name": "nugz",
+      "nick": null,
+      "bot": false
+    },
+    {
+      "user_id": "1515200096495472840",
+      "username": "cf4zog3q2l",
+      "global_name": "SIANGERR",
+      "nick": null,
+      "bot": false
+    },
+    {
+      "user_id": "1519114580553367726",
+      "username": "annie009075",
+      "global_name": "Annie",
+      "nick": null,
+      "bot": false
+    },
+    {
+      "user_id": "1519310895048560761",
+      "username": "stoner4200998",
+      "global_name": "Stoner420",
+      "nick": null,
+      "bot": false
+    },
+    {
+      "user_id": "1521829478525829170",
+      "username": "enchantedelowen",
+      "global_name": "Elowen",
+      "nick": null,
+      "bot": false
+    },
+    {
+      "user_id": "1522501063456985179",
+      "username": "TDL",
+      "global_name": null,
+      "nick": null,
+      "bot": true
+    },
+    {
+      "user_id": "1525106227921555517",
+      "username": "ghostofpartys420",
+      "global_name": "Ghostofpartys420",
+      "nick": null,
+      "bot": false
+    },
+    {
+      "user_id": "1528211719305039912",
+      "username": "honestly.jaylaa",
+      "global_name": "𝓳𝓪𝔂𝓵𝓪",
+      "nick": null,
+      "bot": false
+    },
+    {
+      "user_id": "1528259513088610436",
+      "username": "shinseigi.",
+      "global_name": "𝐒𝐞𝐢𝐠𝐢",
+      "nick": null,
+      "bot": false
+    },
+    {
+      "user_id": "1528763879008764115",
+      "username": "jujus_w0rld09",
+      "global_name": "𝖏𝖚𝖏𝖚 ღ",
+      "nick": null,
+      "bot": false
+    },
+    {
+      "user_id": "1531117218291646605",
+      "username": "danktester.",
+      "global_name": "Dank Tester",
+      "nick": null,
+      "bot": false
+    },
+    {
+      "user_id": "1535765432483577937",
+      "username": "sisterpizza",
+      "global_name": "𝑽𝒊𝙘𝛋𝛙𖠞",
+      "nick": null,
+      "bot": false
+    },
+    {
+      "user_id": "1535846489681563688",
+      "username": "The Plug",
+      "global_name": null,
+      "nick": null,
+      "bot": true
+    },
+    {
+      "user_id": "1536082805816303677",
+      "username": "devilmagicausie17",
+      "global_name": "AusieTheMagicDevil",
+      "nick": null,
+      "bot": false
+    },
+    {
+      "user_id": "1536920483650347009",
+      "username": ".__maxine.__",
+      "global_name": "Maxine",
+      "nick": null,
+      "bot": false
+    },
+    {
+      "user_id": "1537977087845998674",
+      "username": "RestoreCord",
+      "global_name": null,
+      "nick": "RestoreCord",
+      "bot": true
+    },
+    {
+      "user_id": "1538082988305154058",
+      "username": "solareclipsedmind",
+      "global_name": "Camluvsyou",
+      "nick": null,
+      "bot": false
+    },
+    {
+      "user_id": "1539618475058929778",
+      "username": "shane.mccreery",
+      "global_name": "shane.mccreery",
+      "nick": null,
+      "bot": false
+    },
+    {
+      "user_id": "1540571726491025481",
+      "username": "the_wight_stoner_89149",
+      "global_name": "Draugr Campbell",
+      "nick": null,
+      "bot": false
+    },
+    {
+      "user_id": "1540740645059305523",
+      "username": "snidelysyncopic_59931",
+      "global_name": "SnidelySyncopic",
+      "nick": null,
+      "bot": false
+    },
+    {
+      "user_id": "1540747466167549994",
+      "username": "iguaniansdinaphthyl_25968",
+      "global_name": "IguaniansDinaphthyl",
+      "nick": null,
+      "bot": false
+    },
+    {
+      "user_id": "1540754471141777508",
+      "username": "haloxenesusso",
+      "global_name": "HaloxeneSusso",
+      "nick": null,
+      "bot": false
+    },
+    {
+      "user_id": "1540789043246276698",
+      "username": "optophoneexpectorants_74769",
+      "global_name": "OptophoneExpectorants",
+      "nick": null,
+      "bot": false
+    },
+    {
+      "user_id": "1542205384469512224",
+      "username": "elutesunpneumatically_18918",
+      "global_name": "ElutesUnpneumatically",
+      "nick": null,
+      "bot": false
+    },
+    {
+      "user_id": "1542260672484614159",
+      "username": "hesperornithoidshowy",
+      "global_name": "HesperornithoidShowy",
+      "nick": null,
+      "bot": false
+    },
+    {
+      "user_id": "1542547566758207610",
+      "username": "newtonianpredefense_73983",
+      "global_name": "NewtonianPredefense",
+      "nick": null,
+      "bot": false
+    },
+    {
+      "user_id": "1543268603510657034",
+      "username": "miljeeunpriceably_16853",
+      "global_name": "MiljeeUnpriceably",
+      "nick": null,
+      "bot": false
+    },
+    {
+      "user_id": "1543290521588600856",
+      "username": "initialplatformless_30528",
+      "global_name": "InitialPlatformless",
+      "nick": null,
+      "bot": false
+    },
+    {
+      "user_id": "1543541727623778380",
+      "username": "serfsdyophysitic_76109",
+      "global_name": "SerfsDyophysitic",
+      "nick": null,
+      "bot": false
+    },
+    {
+      "user_id": "1545512602015240205",
+      "username": "zaid_visuals",
+      "global_name": null,
+      "nick": null,
+      "bot": false
+    },
+    {
+      "user_id": "1546782948781723723",
+      "username": "renisia651717",
+      "global_name": "𝓡𝓮𝓷𝓲𝓼𝓲𝓪",
+      "nick": null,
+      "bot": false
+    },
+    {
+      "user_id": "1549674967984115773",
+      "username": "nonideologicallymattery_25945",
+      "global_name": "VINTBOT.IO - OUTIL VINTED",
+      "nick": "yooiTzNick",
+      "bot": false
+    },
+    {
+      "user_id": "1550988546280788122",
+      "username": "angelbeans._.",
+      "global_name": "✨ 𝒜𝓃𝑔𝑒𝓁 ✨",
+      "nick": "🎃👻𝓐𝓷𝓰𝓮𝓵👻🎃",
+      "bot": false
+    },
+    {
+      "user_id": "1552628931520237600",
+      "username": "wadahosi310mif_01633",
+      "global_name": "VINTBOT.IO - OUTIL VINTED",
+      "nick": null,
+      "bot": false
+    },
+    {
+      "user_id": "1552630221952385044",
+      "username": "sukozcikacele5363",
+      "global_name": "VINTBOT.IO - OUTIL VINTED",
+      "nick": "CloudzZ999",
+      "bot": false
+    },
+    {
+      "user_id": "1552630223931973643",
+      "username": "huhakod660yiy",
+      "global_name": "VINTBOT.IO - OUTIL VINTED",
+      "nick": "CyaNiiDee",
+      "bot": false
+    },
+    {
+      "user_id": "1552630657321275397",
+      "username": "yatanoyaq6t_75172",
+      "global_name": "VINTBOT.IO - OUTIL VINTED",
+      "nick": null,
+      "bot": false
+    },
+    {
+      "user_id": "1552630671661596702",
+      "username": "zaborabbojo8362_44571",
+      "global_name": "VINTBOT.IO - OUTIL VINTED",
+      "nick": null,
+      "bot": false
+    },
+    {
+      "user_id": "1552630744634106000",
+      "username": "jinihajil_16745",
+      "global_name": "VINTBOT.IO - OUTIL VINTED",
+      "nick": null,
+      "bot": false
+    },
+    {
+      "user_id": "1552631158431293514",
+      "username": "e2larov_53375",
+      "global_name": ".GG/VINTBOT - VINTBOT.IO",
+      "nick": null,
+      "bot": false
+    },
+    {
+      "user_id": "1552631216623321113",
+      "username": "wesubosenubu5108_39023",
+      "global_name": "VINTBOT.IO - OUTIL VINTED",
+      "nick": null,
+      "bot": false
+    },
+    {
+      "user_id": "1552631531422355497",
+      "username": "tegetekor8j_77688",
+      "global_name": "VINTBOT.IO - OUTIL VINTED",
+      "nick": null,
+      "bot": false
+    },
+    {
+      "user_id": "1552820697808773313",
+      "username": "evablue08",
+      "global_name": "Eva Blue",
+      "nick": null,
+      "bot": false
+    },
+    {
+      "user_id": "1554995395812139054",
+      "username": "spaghettilord420_",
+      "global_name": "SpaghettiLord420",
+      "nick": null,
+      "bot": false
+    },
+    {
+      "user_id": "1555808797883113474",
+      "username": "confident_wolf_38498",
+      "global_name": null,
+      "nick": null,
+      "bot": false
+    },
+    {
+      "user_id": "1556720905546244126",
+      "username": "adaline_andre06",
+      "global_name": "🅝🅔🅧🅘🅢",
+      "nick": null,
+      "bot": false
+    },
+    {
+      "user_id": "1557080533706612767",
+      "username": "sophie__55_",
+      "global_name": "SOPHIE",
+      "nick": null,
+      "bot": false
+    },
+    {
+      "user_id": "1559327762601349212",
+      "username": "Watch Yo Mouf",
+      "global_name": null,
+      "nick": null,
+      "bot": true
+    },
+    {
+      "user_id": "1560439256218861748",
+      "username": "partyghost420",
+      "global_name": "Partyghost420",
+      "nick": null,
+      "bot": false
+    },
+    {
+      "user_id": "1560485883638055024",
+      "username": "smotpokerz.420",
+      "global_name": "SmotPokerz",
+      "nick": null,
+      "bot": false
+    },
+    {
+      "user_id": "1562194460912259213",
+      "username": "The Weed Doctor",
+      "global_name": null,
+      "nick": null,
+      "bot": true
+    },
+    {
+      "user_id": "1564820868889059328",
+      "username": "RivaL",
+      "global_name": null,
+      "nick": null,
+      "bot": true
+    },
+    {
+      "user_id": "1568741159809851433",
+      "username": "sativa_diva3",
+      "global_name": "Sativa_Diva <3",
+      "nick": null,
+      "bot": false
+    },
+    {
+      "user_id": "1569429742514344059",
+      "username": "eli4.2.0",
+      "global_name": "eli",
+      "nick": null,
+      "bot": false
+    },
+    {
+      "user_id": "1573429054684663939",
+      "username": "somegirl0516",
+      "global_name": "Brianna",
+      "nick": null,
+      "bot": false
+    },
+    {
+      "user_id": "1576947914717139068",
+      "username": "thecore_399",
+      "global_name": "VELOCITY_420",
+      "nick": null,
+      "bot": false
+    },
+    {
+      "user_id": "1577954360279830601",
+      "username": "ammad932",
+      "global_name": "Ammad",
+      "nick": null,
+      "bot": false
+    }
+  ]
+}

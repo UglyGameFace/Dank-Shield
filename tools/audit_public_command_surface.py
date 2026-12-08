@@ -40,7 +40,7 @@ def main() -> int:
         )
     if PUBLIC_GLOBAL_COMMAND_NAMES != expected:
         errors.append(f"public global command names drifted: {PUBLIC_GLOBAL_COMMAND_NAMES!r}")
-    if not {"home", "purge", "setup", "upload", "protection", "voice-safety", "diagnostics", "help", "cheers", "birthdays"} <= PUBLIC_DANK_CHILDREN or len(PUBLIC_DANK_CHILDREN) != 19:
+    if not {"home", "purge", "setup", "upload", "protection", "voice-safety", "diagnostics", "help", "cheers", "birthdays"} <= PUBLIC_DANK_CHILDREN or len(PUBLIC_DANK_CHILDREN) != 20:
         errors.append(f"final /dank children drifted: {sorted(PUBLIC_DANK_CHILDREN)!r}")
 
     access = _read("stoney_verify/commands_ext/public_access_control.py")

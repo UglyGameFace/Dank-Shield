@@ -51,6 +51,7 @@ pings
 profile
 protection
 purge
+seasonal-names
 setup
 share
 stats

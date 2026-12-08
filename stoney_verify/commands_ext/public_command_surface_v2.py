@@ -362,6 +362,7 @@ _FEATURE_ROUTE_KEYS = frozenset(
         "community_hub",
         "tickets",
         "server_design",
+        "seasonal_names",
         "studio_hub",
         "soundboard_studio",
         "live_captions",
@@ -597,6 +598,10 @@ async def _route_feature(interaction: discord.Interaction, feature_key: str) -> 
     if key == "server_design":
         from . import public_design_bridge
         return await public_design_bridge.open_design_studio_from_setup(interaction)
+
+    if key == "seasonal_names":
+        from .public_seasonal_names import open_seasonal_names_staff
+        return await open_seasonal_names_staff(interaction)
 
     if key == "soundboard_studio":
         from .public_soundboard_studio import open_soundboard_studio
@@ -1727,6 +1732,7 @@ DANK_SHORTCUTS: tuple[tuple[str, str, str, str | None], ...] = (
     ("pings", "Manage community and notification ping roles.", "community_pings_manager", None),
     ("profile", "Open your member profile and privacy settings.", "my_member_setup", None),
     ("protection", "Open AntiNuke, Spam Guard, invites and Automod.", "protection", None),
+    ("seasonal-names", "Decorate everyone's server name for the season (staff).", "seasonal_names", None),
     ("share", "Open Share Router and inline media settings.", "share_router", None),
     ("stats", "Manage live server stats and accurate counters.", "status", "stats"),
     ("status", "View the bot's service and runtime status.", "status", "status"),
@@ -1848,6 +1854,8 @@ def install_compact_public_surface_v2(bot: Any, tree: Any) -> dict[str, Any]:
     from .public_toke import open_toke_command
     from stoney_verify.toke_live_ui import register_toke_runtime
     register_toke_runtime(bot)
+    from stoney_verify.seasonal_nicknames import register_seasonal_nicknames_runtime
+    register_seasonal_nicknames_runtime(bot)
     from .public_verify_command_center import open_verify_command_center
 
     replacements = (
