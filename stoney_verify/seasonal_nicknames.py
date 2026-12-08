@@ -5,7 +5,9 @@ from __future__ import annotations
 For the holiday season the bot decorates every human member's server
 nickname with a festive style that changes across December, and puts
 everyone's original name back on January 2. Members can take their own
-seasonal name off (or put it back) at any time from a persistent panel.
+seasonal name off (or put it back) at any time from a persistent panel,
+and can arrange the current phase's decoration pieces themselves —
+placement and piece choice only, never free text — from the same panel.
 
 State lives in one CAS-backed guild config blob (``seasonal_nicknames_v1``),
 the same store pattern as ``community_lfg_now`` — no new tables:
@@ -19,6 +21,16 @@ the same store pattern as ``community_lfg_now`` — no new tables:
   decorated name and can never stack across phases or re-applies.
 - ``opted_out``: user ids who took their seasonal name off. Phase
   re-applies always skip them.
+- ``layouts``: ``{user_id: {"placement": str, "pieces": list | None}}`` —
+  per-member "Make my own" arrangements. ``placement`` is one of
+  ``default`` / ``front`` / ``back`` / ``both``; ``pieces`` is the subset
+  of the current phase's decoration pieces the member picked, or None
+  for "all of this phase's pieces". Rollover rule (simple and
+  predictable): the placement carries into every later phase verbatim;
+  the piece subset is intersected with the new phase's pieces, and when
+  that intersection is empty the member gets the new phase's full piece
+  set. A member with a saved layout who puts their seasonal name back
+  gets their layout, not the phase default.
 - ``panel``: ``{"channel_id": int, "message_id": int}`` for the member panel.
 - ``last_run``: counts/reasons recorded by the most recent apply or restore.
 
@@ -47,6 +59,7 @@ from zoneinfo import ZoneInfo
 import discord
 
 from .guild_config import compare_and_swap_guild_config_key, get_guild_config
+from .ui.picker import DankMultiPickerView, DankPickerView, make_choice
 
 STATE_KEY = "seasonal_nicknames_v1"
 ALLOWED_GUILD_IDS = frozenset({1514374173517152418})
@@ -70,8 +83,28 @@ PHASE_TEMPLATES: dict[str, str] = {
 }
 RESTORE_PHASE = "restore"
 
+# Each phase's decoration pieces, split the way the default style places
+# them. "Make my own" layouts rearrange THESE pieces and no others — a
+# member can never type or invent decoration text.
+PHASE_PIECES: dict[str, dict[str, list[str]]] = {
+    "tree": {"front": ["🎄"], "back": []},
+    "snow": {"front": ["❄️"], "back": ["❄️"]},
+    "gift": {"front": [], "back": ["🎁"]},
+    "full": {"front": ["❄️", "🎄"], "back": ["🎁", "❄️"]},
+    "snow_single": {"front": ["❄️"], "back": []},
+}
+PIECE_NAMES: dict[str, str] = {"🎄": "Tree", "❄️": "Snowflake", "🎁": "Gift"}
+PLACEMENTS = ("default", "front", "back", "both")
+PLACEMENT_LABELS: dict[str, str] = {
+    "default": "This week's default",
+    "front": "In front",
+    "back": "At the back",
+    "both": "Both sides",
+}
+
 REMOVE_CUSTOM_ID = "dank:seasonal-names:remove:v1"
 BACK_CUSTOM_ID = "dank:seasonal-names:back:v1"
+CUSTOM_CUSTOM_ID = "dank:seasonal-names:custom:v1"
 
 
 class SeasonalNamesError(RuntimeError):
@@ -137,21 +170,92 @@ def _truncate_to(text: str, room: int) -> str:
     return "".join(out)
 
 
-def decorate(base: str, phase: str) -> str:
-    """Apply one phase's decoration to an ORIGINAL base name.
+def phase_pieces(phase: str) -> list[str]:
+    """A phase's distinct decoration pieces, in canonical order."""
+    layout = PHASE_PIECES.get(str(phase or ""))
+    if not layout:
+        return []
+    pieces: list[str] = []
+    for piece in layout["front"] + layout["back"]:
+        if piece not in pieces:
+            pieces.append(piece)
+    return pieces
+
+
+def normalize_layout(layout: Any) -> dict[str, Any] | None:
+    """Normalize a stored/chosen layout; None means "phase default"."""
+    if not isinstance(layout, Mapping):
+        return None
+    placement = str(layout.get("placement") or "default")
+    if placement not in PLACEMENTS:
+        placement = "default"
+    raw_pieces = layout.get("pieces")
+    pieces: list[str] | None = None
+    if isinstance(raw_pieces, (list, tuple)):
+        pieces = [str(piece) for piece in raw_pieces if str(piece or "")]
+    return {"placement": placement, "pieces": pieces}
+
+
+def layout_parts(phase: str, layout: Any) -> tuple[list[str], list[str]]:
+    """Resolve (front pieces, back pieces) for a phase + member layout.
+
+    Rollover rule: placement persists verbatim across phases. The saved
+    piece subset is intersected with the phase's own pieces; an empty
+    intersection (or no saved subset) means the phase's full piece set.
+    """
+    spec = PHASE_PIECES.get(str(phase or ""))
+    if not spec:
+        return [], []
+    available = phase_pieces(phase)
+    normalized = normalize_layout(layout)
+    if normalized is None:
+        return list(spec["front"]), list(spec["back"])
+    saved = normalized["pieces"]
+    if saved is None:
+        chosen = list(available)
+    else:
+        chosen = [piece for piece in available if piece in saved]
+        if not chosen:
+            chosen = list(available)
+    placement = normalized["placement"]
+    if placement == "front":
+        return chosen, []
+    if placement == "back":
+        return [], chosen
+    if placement == "both":
+        return list(chosen), list(chosen)
+    front = [piece for piece in spec["front"] if piece in chosen]
+    back = [piece for piece in spec["back"] if piece in chosen]
+    return front, back
+
+
+def decorate_with_layout(base: str, phase: str, layout: Any) -> str:
+    """Apply a phase's pieces (arranged by ``layout``) to an ORIGINAL base.
 
     The base is truncated so the finished nickname never exceeds Discord's
-    32-character limit. This function only ever receives the snapshot base,
-    never a current (possibly already decorated) nickname.
+    32-character limit, counted in UTF-16 units. The base is always the
+    snapshot original, never a current nickname, so nothing can stack.
     """
-    template = PHASE_TEMPLATES.get(str(phase or ""))
     text = str(base or "").strip()
-    if template is None or not text:
+    if str(phase or "") not in PHASE_PIECES or not text:
         return _truncate_to(text, NICK_LIMIT)
-    overhead = _display_len(template) - len("{base}")
+    front, back = layout_parts(phase, layout)
+    front_text = " ".join(front)
+    back_text = " ".join(back)
+    overhead = _display_len(front_text) + _display_len(back_text)
+    if front_text:
+        overhead += 1
+    if back_text:
+        overhead += 1
     room = max(1, NICK_LIMIT - overhead)
     trimmed = _truncate_to(text, room).rstrip()
-    return template.replace("{base}", trimmed)
+    parts = [part for part in (front_text, trimmed, back_text) if part]
+    return " ".join(parts)
+
+
+def decorate(base: str, phase: str) -> str:
+    """Apply one phase's default decoration to an ORIGINAL base name."""
+    return decorate_with_layout(base, phase, None)
 
 
 def build_snapshot(members: Any) -> dict[str, dict[str, Any]]:
@@ -183,6 +287,7 @@ def parse_state(cfg: Any) -> dict[str, Any]:
         "phase": "",
         "snapshot": {},
         "opted_out": set(),
+        "layouts": {},
         "panel": {"channel_id": 0, "message_id": 0},
         "last_run": {},
     }
@@ -207,6 +312,13 @@ def parse_state(cfg: Any) -> dict[str, Any]:
     raw_opted = row.get("opted_out")
     if isinstance(raw_opted, (list, tuple, set)):
         state["opted_out"] = {_id(item) for item in raw_opted if _id(item)}
+    raw_layouts = row.get("layouts")
+    if isinstance(raw_layouts, Mapping):
+        for user_key, entry in raw_layouts.items():
+            user_id = _id(user_key)
+            normalized = normalize_layout(entry)
+            if user_id and normalized is not None:
+                state["layouts"][str(user_id)] = normalized
     raw_panel = row.get("panel")
     if isinstance(raw_panel, Mapping):
         state["panel"] = {
@@ -230,6 +342,18 @@ def _state_payload(state: Mapping[str, Any]) -> dict[str, Any]:
             for user_id, entry in sorted((state.get("snapshot") or {}).items())
         },
         "opted_out": [str(user_id) for user_id in sorted(state.get("opted_out") or set())],
+        "layouts": {
+            str(user_id): {
+                "placement": str(entry.get("placement") or "default"),
+                "pieces": (
+                    [str(piece) for piece in entry["pieces"]]
+                    if isinstance(entry.get("pieces"), (list, tuple))
+                    else None
+                ),
+            }
+            for user_id, entry in sorted((state.get("layouts") or {}).items())
+            if isinstance(entry, Mapping)
+        },
         "panel": {
             "channel_id": str((state.get("panel") or {}).get("channel_id") or ""),
             "message_id": str((state.get("panel") or {}).get("message_id") or ""),
@@ -239,32 +363,58 @@ def _state_payload(state: Mapping[str, Any]) -> dict[str, Any]:
 
 
 async def _mutate_state(guild_id: int, mutate) -> dict[str, Any]:
-    """CAS loop: read state, apply ``mutate`` (may raise), write it back."""
+    """CAS loop: read state, apply ``mutate`` (may raise), write it back.
+
+    Persistence safeguard (from the 2026-12-08 first-apply incident, where
+    a CAS write reported success but did not stick): after a winning CAS
+    the stored key is re-read and compared against what was written. A
+    mismatch retries the whole mutation; success is only reported once
+    the re-read matches, so no caller can be told a choice was saved
+    when it was not.
+    """
     for _ in range(_MAX_ATTEMPTS):
         cfg = await get_guild_config(guild_id, refresh=True)
         if _is_unavailable(cfg):
             raise SeasonalNamesError("Server settings are unavailable. Try again shortly.")
         current = cfg.get(STATE_KEY) if isinstance(cfg, Mapping) else None
         state = parse_state(cfg)
+        # Snapshot BEFORE mutating: every mutator in this module edits the
+        # state dict in place and returns it, so comparing the mutated
+        # dict against itself would always look like "no change" and the
+        # write would silently never happen (the real mechanism behind
+        # the 2026-12-08 first-apply state loss).
+        before = _state_payload(state)
         updated = mutate(state)
-        if updated is None or _state_payload(updated) == _state_payload(state):
+        if updated is None or _state_payload(updated) == before:
             return state
         won, _ = await compare_and_swap_guild_config_key(
             guild_id, STATE_KEY, expected=current,
             value=_state_payload(updated),
             source="seasonal_nicknames",
         )
-        if won:
+        if not won:
+            continue
+        check = await get_guild_config(guild_id, refresh=True)
+        if _is_unavailable(check):
             return updated
+        if _state_payload(parse_state(check)) == _state_payload(updated):
+            return updated
+        # The write did not stick (or was overwritten). Loop and retry
+        # the mutation against the freshest stored state.
     raise SeasonalNamesError("Seasonal name settings changed repeatedly. Try again shortly.")
 
 
 def target_nick(state: Mapping[str, Any], user_id: int, phase: str) -> str | None:
-    """The nickname a member should carry in ``phase`` (None = no change set)."""
+    """The nickname a member should carry in ``phase`` (None = no change set).
+
+    A member's saved "Make my own" layout is honored when one exists;
+    everyone else gets the phase default.
+    """
     entry = (state.get("snapshot") or {}).get(str(int(user_id)))
     if not isinstance(entry, Mapping):
         return None
-    return decorate(str(entry.get("base") or ""), phase)
+    layout = (state.get("layouts") or {}).get(str(int(user_id)))
+    return decorate_with_layout(str(entry.get("base") or ""), phase, layout)
 
 
 def original_nick(state: Mapping[str, Any], user_id: int) -> Any:
@@ -322,7 +472,9 @@ async def apply_phase(guild: Any, phase: str, *, state: Mapping[str, Any] | None
         if reason:
             result["skipped"].append({"user_id": str(user_id), "reason": reason})
             continue
-        wanted = decorate(str(entry.get("base") or ""), phase)
+        wanted = target_nick(state, user_id, phase)
+        if wanted is None:
+            continue
         if getattr(member, "nick", None) == wanted:
             result["already"] += 1
             continue
@@ -465,7 +617,7 @@ async def member_opt_in(guild: Any, member: Any) -> str:
     if reason:
         raise SeasonalNamesError("Your name could not be changed right now. Try again shortly.")
 
-    failure = await _edit_nick(member, decorate(str(entry.get("base") or ""), phase))
+    failure = await _edit_nick(member, target_nick(state, user_id, phase))
     if failure:
         raise SeasonalNamesError("Discord would not change your name right now. Try again shortly.")
 
@@ -475,6 +627,61 @@ async def member_opt_in(guild: Any, member: Any) -> str:
 
     await _mutate_state(int(guild.id), apply)
     return "Your seasonal name is back on. Welcome back to the festivities!"
+
+
+async def member_make_own(guild: Any, member: Any, *, placement: str, pieces: Any) -> str:
+    """Panel action: save this member's own layout and put it on.
+
+    The member only ever chooses placement and which of the CURRENT
+    phase's pieces to use — never name text. The base is always the
+    snapshot original. Choosing a layout turns the seasonal name back
+    on for a member who had taken it off.
+    """
+    user_id = int(member.id)
+    cfg = await get_guild_config(int(guild.id), refresh=True)
+    if _is_unavailable(cfg):
+        raise SeasonalNamesError("Server settings are unavailable. Try again shortly.")
+    state = parse_state(cfg)
+    if not state.get("enabled"):
+        raise SeasonalNamesError("Seasonal names are not turned on right now.")
+    phase = phase_for_date(datetime.now(EASTERN))
+    if phase is None or phase == RESTORE_PHASE or phase not in PHASE_TEMPLATES:
+        raise SeasonalNamesError("There is no seasonal style to arrange today.")
+    entry = (state.get("snapshot") or {}).get(str(user_id))
+    if not isinstance(entry, Mapping):
+        raise SeasonalNamesError("You do not have a seasonal name to arrange.")
+    reason = _skip_reason(guild, member)
+    if reason == "guild_owner":
+        raise SeasonalNamesError("Discord does not let the bot change the server owner's name.")
+    if reason:
+        raise SeasonalNamesError("Your name could not be changed right now. Try again shortly.")
+    placement = str(placement or "default")
+    if placement not in PLACEMENTS:
+        raise SeasonalNamesError("That arrangement is not one of the choices.")
+    available = phase_pieces(phase)
+    if pieces is None:
+        chosen: list[str] | None = None
+    else:
+        chosen = [piece for piece in available if piece in {str(p) for p in pieces}]
+        if not chosen:
+            raise SeasonalNamesError("Pick at least one of this week's pieces.")
+    layout = {"placement": placement, "pieces": chosen}
+    wanted = decorate_with_layout(str(entry.get("base") or ""), phase, layout)
+    failure = await _edit_nick(member, wanted)
+    if failure:
+        raise SeasonalNamesError("Discord would not change your name right now. Try again shortly.")
+
+    def apply(state):
+        state.setdefault("layouts", {})[str(user_id)] = layout
+        state.setdefault("opted_out", set()).discard(user_id)
+        return state
+
+    await _mutate_state(int(guild.id), apply)
+    return (
+        f"Your seasonal name is now **{wanted}**. Your arrangement is saved "
+        "and carries into each new week's style — the placement stays, and "
+        "your pieces carry over when the new week uses them too."
+    )
 
 
 def panel_embed() -> discord.Embed:
@@ -489,7 +696,13 @@ def panel_embed() -> discord.Embed:
             "original name comes right back — and it stays off for the rest "
             "of the season.\n\n"
             "**Changed your mind?** Tap **Put my seasonal name back** any "
-            "time and the current festive style goes right back on."
+            "time and the current festive style goes right back on.\n\n"
+            "**Want it your way?** Tap **Make my own** to arrange this "
+            "week's style yourself — choose whether the decorations go in "
+            "front, at the back, or on both sides, and (in weeks with more "
+            "than one decoration) which pieces to use. You never type a "
+            "name; your original name stays the base, and your arrangement "
+            "is saved and follows each new week's style."
         ),
         color=discord.Color.green(),
     )
@@ -498,7 +711,7 @@ def panel_embed() -> discord.Embed:
 
 
 class SeasonalNamesPanelView(discord.ui.View):
-    """Persistent member panel: exactly two self-service buttons."""
+    """Persistent member panel: exactly three self-service buttons."""
 
     def __init__(self) -> None:
         super().__init__(timeout=None)
@@ -510,7 +723,7 @@ class SeasonalNamesPanelView(discord.ui.View):
         emoji="↩️",
     )
     async def remove_button(self, interaction: discord.Interaction, _button: discord.ui.Button) -> None:
-        await _panel_dispatch(interaction, opt_out=True)
+        await _panel_dispatch(interaction, action="remove")
 
     @discord.ui.button(
         label="Put my seasonal name back",
@@ -519,10 +732,19 @@ class SeasonalNamesPanelView(discord.ui.View):
         emoji="🎄",
     )
     async def back_button(self, interaction: discord.Interaction, _button: discord.ui.Button) -> None:
-        await _panel_dispatch(interaction, opt_out=False)
+        await _panel_dispatch(interaction, action="back")
+
+    @discord.ui.button(
+        label="Make my own",
+        style=discord.ButtonStyle.primary,
+        custom_id=CUSTOM_CUSTOM_ID,
+        emoji="✨",
+    )
+    async def custom_button(self, interaction: discord.Interaction, _button: discord.ui.Button) -> None:
+        await _panel_dispatch(interaction, action="custom")
 
 
-async def _panel_dispatch(interaction: discord.Interaction, *, opt_out: bool) -> None:
+async def _panel_dispatch(interaction: discord.Interaction, *, action: str) -> None:
     guild = interaction.guild
     member = interaction.user if isinstance(interaction.user, discord.Member) else None
     if guild is None or member is None:
@@ -537,17 +759,157 @@ async def _panel_dispatch(interaction: discord.Interaction, *, opt_out: bool) ->
         cfg = await get_guild_config(int(guild.id), refresh=True)
         if _is_unavailable(cfg):
             raise SeasonalNamesError("Server settings are unavailable. Try again shortly.")
-        if not parse_state(cfg).get("enabled"):
+        state = parse_state(cfg)
+        if not state.get("enabled"):
             raise SeasonalNamesError("Seasonal names are not turned on right now.")
-        if opt_out:
+        if action == "remove":
             message = await member_opt_out(guild, member)
-        else:
+            await interaction.followup.send(message, ephemeral=True)
+        elif action == "back":
             message = await member_opt_in(guild, member)
+            await interaction.followup.send(message, ephemeral=True)
+        else:
+            await _open_make_own(interaction, guild, member, state)
     except SeasonalNamesError as exc:
-        message = str(exc)
+        await interaction.followup.send(str(exc), ephemeral=True)
     except Exception:
-        message = "Something went wrong changing your name. Try again shortly."
-    await interaction.followup.send(message, ephemeral=True)
+        await interaction.followup.send(
+            "Something went wrong changing your name. Try again shortly.", ephemeral=True
+        )
+
+
+def _make_own_intro(phase: str) -> discord.Embed:
+    pieces = " ".join(phase_pieces(phase))
+    return discord.Embed(
+        title="✨ Make my own seasonal name",
+        description=(
+            f"This week's decorations are: {pieces}\n\n"
+            "Pick where they go — in front, at the back, or on both sides — "
+            "and, in a week with more than one piece, which pieces to use. "
+            "Your original name is always the base; you never type a name."
+        ),
+        color=discord.Color.green(),
+    )
+
+
+async def _open_make_own(
+    interaction: discord.Interaction, guild: Any, member: Any, state: Mapping[str, Any]
+) -> None:
+    """Open the ephemeral Make-my-own flow for the current phase.
+
+    Weeks with more than one piece start with a house multi-picker for
+    the pieces, then a house picker for placement. Single-piece weeks go
+    straight to placement. Pickers are ephemeral and owner-locked to the
+    pressing member by the house picker framework.
+    """
+    phase = phase_for_date(datetime.now(EASTERN))
+    if phase is None or phase == RESTORE_PHASE or phase not in PHASE_TEMPLATES:
+        raise SeasonalNamesError("There is no seasonal style to arrange today.")
+    entry = (state.get("snapshot") or {}).get(str(int(member.id)))
+    if not isinstance(entry, Mapping):
+        raise SeasonalNamesError("You do not have a seasonal name to arrange.")
+    pieces = phase_pieces(phase)
+    current = (state.get("layouts") or {}).get(str(int(member.id)))
+    if len(pieces) > 1:
+        saved = (current or {}).get("pieces")
+        effective = saved if isinstance(saved, list) and saved else pieces
+        choices = [
+            make_choice(
+                label=f"{piece} {PIECE_NAMES.get(piece, 'Decoration')}",
+                value=piece,
+                description="Tap to include this piece in your name.",
+                emoji=piece,
+                default=piece in effective,
+            )
+            for piece in pieces
+        ]
+
+        async def on_pieces(pick: discord.Interaction, values: list[str]) -> None:
+            chosen = [piece for piece in pieces if piece in set(values)]
+            if not chosen:
+                await pick.response.send_message(
+                    "Pick at least one of this week's pieces.", ephemeral=True
+                )
+                return
+            await _send_placement_picker(
+                pick, member=member, phase=phase, pieces=chosen, current=current
+            )
+
+        view = DankMultiPickerView(
+            author_id=int(member.id),
+            choices=choices,
+            on_pick=on_pieces,
+            custom_id="dank:seasonal-names:pieces",
+            placeholder="Which of this week's pieces do you want?",
+            title="Make my own — pick your pieces",
+            min_values=1,
+            max_values=len(pieces),
+        )
+        await interaction.followup.send(embed=_make_own_intro(phase), view=view, ephemeral=True)
+        return
+    await _send_placement_picker(
+        interaction, member=member, phase=phase, pieces=None, current=current, followup=True
+    )
+
+
+async def _send_placement_picker(
+    interaction: discord.Interaction,
+    *,
+    member: Any,
+    phase: str,
+    pieces: list[str] | None,
+    current: Mapping[str, Any] | None,
+    followup: bool = False,
+) -> None:
+    """Second (or only) Make-my-own step: placement, with live examples."""
+    cfg = await get_guild_config(int(interaction.guild.id), refresh=True)
+    state = parse_state(cfg)
+    entry = (state.get("snapshot") or {}).get(str(int(member.id)))
+    base = str((entry or {}).get("base") or "")
+    current_placement = str((current or {}).get("placement") or "default")
+    choices = []
+    for placement in PLACEMENTS:
+        example = decorate_with_layout(base, phase, {"placement": placement, "pieces": pieces})
+        choices.append(
+            make_choice(
+                label=PLACEMENT_LABELS[placement],
+                value=placement,
+                description=example,
+                default=placement == current_placement,
+            )
+        )
+
+    async def on_place(pick: discord.Interaction, value: str) -> None:
+        pick_member = pick.user if isinstance(pick.user, discord.Member) else member
+        try:
+            text = await member_make_own(
+                pick.guild, pick_member, placement=value, pieces=pieces
+            )
+        except SeasonalNamesError as exc:
+            text = str(exc)
+        except Exception:
+            text = "Something went wrong changing your name. Try again shortly."
+        if not pick.response.is_done():
+            await pick.response.edit_message(content=text, embed=None, view=None)
+        else:
+            await pick.edit_original_response(content=text, embed=None, view=None)
+
+    view = DankPickerView(
+        author_id=int(member.id),
+        choices=choices,
+        on_pick=on_place,
+        custom_id="dank:seasonal-names:placement",
+        placeholder="Where should the decorations go?",
+        title="Make my own — choose placement",
+    )
+    if followup:
+        await interaction.followup.send(embed=_make_own_intro(phase), view=view, ephemeral=True)
+    elif not interaction.response.is_done():
+        await interaction.response.send_message(
+            embed=_make_own_intro(phase), view=view, ephemeral=True
+        )
+    else:
+        await interaction.followup.send(embed=_make_own_intro(phase), view=view, ephemeral=True)
 
 
 async def post_panel(guild: Any) -> dict[str, Any]:

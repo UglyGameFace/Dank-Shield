@@ -180,7 +180,7 @@ HELP_GUIDES: dict[str, HelpGuide] = {
     "seasonal_names": HelpGuide(
         "Decorate everyone's server name for the holiday season, and put every original name back when it ends.",
         ("Open Seasonal Server Names (staff) and press Apply now. The bot first saves everyone's current server name, then applies today's festive style.",
-         "Press Post the member panel so members can take their own seasonal name off, or put it back, whenever they like.",
+         "Press Post the member panel so members can take their own seasonal name off, put it back, or arrange the current week's decorations themselves with Make my own, whenever they like.",
          "The style changes on its own through December. On January 2 every saved original name is restored and the feature turns off; Restore everyone now does the same thing early."),
         "Only human members are decorated. Members who took their name off are left alone for the rest of the season.",
         "Discord does not let the bot change the server owner's nickname, so the owner's name is never touched."),
