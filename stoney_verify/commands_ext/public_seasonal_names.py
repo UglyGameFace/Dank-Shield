@@ -48,8 +48,8 @@ def _staff_embed() -> discord.Embed:
             "**Apply now** snapshots everyone's current name first, then "
             "applies today's style. Members who used the panel to take "
             "their name off are never re-decorated.\n\n"
-            "**Post the member panel** puts the take-it-off / put-it-back "
-            "panel in the profile role selector channel.\n\n"
+            "**Post the member panel** puts the take-it-off / put-it-back / "
+            "make-my-own panel in the profile role selector channel.\n\n"
             "**Restore everyone now** puts every original name back and "
             "turns the feature off."
         ),

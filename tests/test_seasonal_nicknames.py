@@ -156,6 +156,144 @@ def test_build_snapshot_humans_only_and_prefers_nick():
     }
 
 
+# ---------------------------------------------------------------- member flows
+
+class _FakeStore:
+    """In-memory guild-config store honoring the CAS + re-read contract."""
+
+    def __init__(self, payload=None, *, drop_first_write: bool = False):
+        self.payload = payload
+        self.drop_first_write = drop_first_write
+        self.cas_calls = 0
+
+    async def get(self, guild_id, refresh=False):
+        import copy
+
+        return {sn.STATE_KEY: copy.deepcopy(self.payload)} if self.payload else {}
+
+    async def cas(self, guild_id, key, *, expected, value, source):
+        import copy
+
+        self.cas_calls += 1
+        if self.drop_first_write and self.cas_calls == 1:
+            return True, None  # claims success but does not persist
+        if copy.deepcopy(self.payload) != expected:
+            return False, None
+        self.payload = copy.deepcopy(value)
+        return True, None
+
+
+def _wire_store(monkeypatch, store: _FakeStore):
+    monkeypatch.setattr(sn, "get_guild_config", store.get)
+    monkeypatch.setattr(sn, "compare_and_swap_guild_config_key", store.cas)
+
+
+def _stored_state(store: _FakeStore):
+    return sn.parse_state({sn.STATE_KEY: store.payload})
+
+
+def test_make_own_reenables_opted_out_member_and_saves_layout(monkeypatch):
+    monkeypatch.setattr(sn, "phase_for_date", lambda day: "full")
+    payload = sn._state_payload(_state(
+        {"1": {"nick": None, "base": "User1"}}, opted_out={1},
+    ))
+    store = _FakeStore(payload)
+    _wire_store(monkeypatch, store)
+    member = _FakeMember(1, nick="User1")  # currently showing the original
+    guild = _FakeGuild({1: member})
+    message = asyncio.run(
+        sn.member_make_own(guild, member, placement="back", pieces=["🎁"])
+    )
+    assert member.nick == "User1 🎁"
+    assert "User1 🎁" in message
+    stored = _stored_state(store)
+    assert stored["layouts"]["1"] == {"placement": "back", "pieces": ["🎁"]}
+    assert 1 not in stored["opted_out"]  # choosing a layout turns it back on
+
+
+def test_make_own_requires_at_least_one_piece(monkeypatch):
+    monkeypatch.setattr(sn, "phase_for_date", lambda day: "full")
+    payload = sn._state_payload(_state({"1": {"nick": None, "base": "User1"}}))
+    store = _FakeStore(payload)
+    _wire_store(monkeypatch, store)
+    member = _FakeMember(1, nick="🎄 User1")
+    guild = _FakeGuild({1: member})
+    try:
+        asyncio.run(sn.member_make_own(guild, member, placement="front", pieces=[]))
+        raise AssertionError("expected SeasonalNamesError")
+    except sn.SeasonalNamesError:
+        pass
+    assert member.nick == "🎄 User1"  # unchanged
+    assert _stored_state(store)["layouts"] == {}
+
+
+def test_put_back_respects_saved_layout(monkeypatch):
+    monkeypatch.setattr(sn, "phase_for_date", lambda day: "tree")
+    state = _state({"1": {"nick": None, "base": "Alice"}}, opted_out={1})
+    state["layouts"] = {"1": {"placement": "back", "pieces": None}}
+    store = _FakeStore(sn._state_payload(state))
+    _wire_store(monkeypatch, store)
+    member = _FakeMember(1, nick=None)  # original restored while opted out
+    guild = _FakeGuild({1: member})
+    asyncio.run(sn.member_opt_in(guild, member))
+    assert member.nick == "Alice 🎄"  # their layout, not the phase default
+    assert 1 not in _stored_state(store)["opted_out"]
+
+
+def test_mutate_state_verifies_write_persisted(monkeypatch):
+    # First CAS claims success but the write does not stick (the
+    # 2026-12-08 incident). The mutation must retry, not report success.
+    store = _FakeStore(sn._state_payload(_state({})), drop_first_write=True)
+    _wire_store(monkeypatch, store)
+
+    def add_layout(state):
+        state["layouts"] = {"7": {"placement": "front", "pieces": None}}
+        return state
+
+    result = asyncio.run(sn._mutate_state(1514374173517152418, add_layout))
+    assert store.cas_calls >= 2
+    assert _stored_state(store)["layouts"]["7"]["placement"] == "front"
+    assert result["layouts"]["7"]["placement"] == "front"
+
+
+def test_apply_phase_rerenders_saved_layouts_at_rollover(monkeypatch):
+    monkeypatch.setattr(sn, "EDIT_DELAY_SECONDS", 0)
+    members = {1: _FakeMember(1, nick="❄️ 🎄 User1 🎁 ❄️")}
+    state = _state({"1": {"nick": None, "base": "User1"}})
+    state["layouts"] = {"1": {"placement": "back", "pieces": ["🎄", "🎁"]}}
+    guild = _FakeGuild(members)
+    result = asyncio.run(sn.apply_phase(guild, "snow_single", state=state))
+    assert result["applied"] == 1
+    # Placement persisted; the subset intersected to empty, so the new
+    # week's full set (snowflake) renders at the back, from the base.
+    assert members[1].nick == "User1 ❄️"
+
+
+def test_replay_saved_202_snapshot_with_layouts_stays_in_limit():
+    data = json.loads(FIXTURE.read_text(encoding="utf-8"))
+    members = [
+        SimpleNamespace(
+            id=int(m["user_id"]), bot=bool(m["bot"]), nick=m["nick"],
+            display_name=m["global_name"] or m["username"],
+        )
+        for m in data["members"]
+    ]
+    snapshot = sn.build_snapshot(members)
+    placements = list(sn.PLACEMENTS)
+    layouts = {
+        user_id: {"placement": placements[index % len(placements)], "pieces": None}
+        for index, user_id in enumerate(snapshot)
+    }
+    state = {
+        "snapshot": snapshot, "opted_out": set(), "enabled": True,
+        "phase": "", "layouts": layouts,
+    }
+    for user_id in snapshot:
+        for phase in sn.PHASE_TEMPLATES:
+            target = sn.target_nick(state, int(user_id), phase)
+            assert target is not None and sn._display_len(target) <= 32
+
+
 # ---------------------------------------------------------------- replay
 
 def test_replay_saved_202_snapshot_through_computation():
@@ -282,10 +420,13 @@ def test_panel_view_shape():
     view = sn.SeasonalNamesPanelView()
     assert view.timeout is None
     buttons = [child for child in view.children if getattr(child, "custom_id", None)]
-    assert [b.custom_id for b in buttons] == [sn.REMOVE_CUSTOM_ID, sn.BACK_CUSTOM_ID]
+    assert [b.custom_id for b in buttons] == [
+        sn.REMOVE_CUSTOM_ID, sn.BACK_CUSTOM_ID, sn.CUSTOM_CUSTOM_ID,
+    ]
     assert [b.label for b in buttons] == [
         "Take my seasonal name off",
         "Put my seasonal name back",
+        "Make my own",
     ]
 
 
@@ -294,4 +435,99 @@ def test_panel_embed_explains_both_buttons():
     text = f"{embed.title} {embed.description}"
     assert "Take my seasonal name off" in text
     assert "Put my seasonal name back" in text
+    assert "Make my own" in text
     assert "January 2" in text
+
+
+# ---------------------------------------------------------------- layouts
+
+def test_layout_placements_per_phase():
+    # tree week: one piece, four placements.
+    assert sn.decorate_with_layout("Budz", "tree", {"placement": "front", "pieces": None}) == "🎄 Budz"
+    assert sn.decorate_with_layout("Budz", "tree", {"placement": "back", "pieces": None}) == "Budz 🎄"
+    assert sn.decorate_with_layout("Budz", "tree", {"placement": "both", "pieces": None}) == "🎄 Budz 🎄"
+    assert sn.decorate_with_layout("Budz", "tree", {"placement": "default", "pieces": None}) == "🎄 Budz"
+    # full week: default arrangement vs rearranged.
+    assert sn.decorate_with_layout("Budz", "full", {"placement": "default", "pieces": None}) == "❄️ 🎄 Budz 🎁 ❄️"
+    assert sn.decorate_with_layout("Budz", "full", {"placement": "front", "pieces": None}) == "❄️ 🎄 🎁 Budz"
+    assert sn.decorate_with_layout("Budz", "full", {"placement": "back", "pieces": None}) == "Budz ❄️ 🎄 🎁"
+    assert sn.decorate_with_layout("Budz", "full", {"placement": "both", "pieces": None}) == "❄️ 🎄 🎁 Budz ❄️ 🎄 🎁"
+    # No layout at all is exactly the phase default, in every phase.
+    for phase in sn.PHASE_TEMPLATES:
+        assert sn.decorate_with_layout("Budz", phase, None) == sn.decorate("Budz", phase)
+
+
+def test_layout_subset_pieces():
+    # Only the gift, placed by the member at the front.
+    assert sn.decorate_with_layout("Budz", "full", {"placement": "front", "pieces": ["🎁"]}) == "🎁 Budz"
+    # Only the tree, in the phase's default arrangement (front).
+    assert sn.decorate_with_layout("Budz", "full", {"placement": "default", "pieces": ["🎄"]}) == "🎄 Budz"
+    # Snowflake + gift with default arrangement: snow front, gift back.
+    assert sn.decorate_with_layout("Budz", "full", {"placement": "default", "pieces": ["❄️", "🎁"]}) == "❄️ Budz 🎁 ❄️"
+    # Pieces that are not in this phase are ignored, never invented.
+    assert sn.decorate_with_layout("Budz", "tree", {"placement": "front", "pieces": ["🎁"]}) == "🎄 Budz"
+
+
+def test_layout_truncation_counts_utf16():
+    base = "A" * 40
+    for phase in sn.PHASE_TEMPLATES:
+        for placement in sn.PLACEMENTS:
+            result = sn.decorate_with_layout(base, phase, {"placement": placement, "pieces": None})
+            assert sn._display_len(result) <= 32, (phase, placement, result)
+    # Both-sides full week has the largest overhead: pieces twice + spaces.
+    result = sn.decorate_with_layout(base, "full", {"placement": "both", "pieces": None})
+    assert result == "❄️ 🎄 🎁 " + "A" * 14 + " ❄️ 🎄 🎁"
+    assert sn._display_len(result) == 32
+
+
+def test_layout_rollover_rule_placement_persists_subset_intersects():
+    # Saved during the full week: placement back, subset {tree, gift}.
+    layout = {"placement": "back", "pieces": ["🎄", "🎁"]}
+    # Snow-single week only has the snowflake: the subset intersection is
+    # empty, so the member gets the new week's full set, at the back.
+    assert sn.decorate_with_layout("Budz", "snow_single", layout) == "Budz ❄️"
+    # Gift week uses the gift: the subset keeps it, still at the back.
+    assert sn.decorate_with_layout("Budz", "gift", layout) == "Budz 🎁"
+    # Snow week: intersection empty again -> full set (snowflake), back.
+    assert sn.decorate_with_layout("Budz", "snow", layout) == "Budz ❄️"
+    # A subset that survives the intersection keeps only the shared piece.
+    layout2 = {"placement": "front", "pieces": ["❄️", "🎁"]}
+    assert sn.decorate_with_layout("Budz", "snow", layout2) == "❄️ Budz"
+    assert sn.decorate_with_layout("Budz", "tree", layout2) == "🎄 Budz"  # empty -> full set
+
+
+def test_state_round_trip_preserves_layouts():
+    cfg = {
+        sn.STATE_KEY: {
+            "enabled": True,
+            "phase": "tree",
+            "snapshot": {"111": {"nick": None, "base": "Alice"}},
+            "layouts": {
+                "111": {"placement": "both", "pieces": ["🎄"]},
+                "222": {"placement": "bogus", "pieces": None},
+                "bad": {"placement": "front", "pieces": None},
+            },
+        }
+    }
+    state = sn.parse_state(cfg)
+    assert state["layouts"]["111"] == {"placement": "both", "pieces": ["🎄"]}
+    assert state["layouts"]["222"] == {"placement": "default", "pieces": None}
+    assert "bad" not in state["layouts"]
+    payload = sn._state_payload(state)
+    again = sn.parse_state({sn.STATE_KEY: payload})
+    assert again["layouts"] == state["layouts"]
+
+
+def test_target_nick_honors_saved_layout():
+    state = sn.parse_state({
+        sn.STATE_KEY: {
+            "enabled": True,
+            "phase": "tree",
+            "snapshot": {"111": {"nick": None, "base": "Alice"}},
+            "layouts": {"111": {"placement": "back", "pieces": None}},
+        }
+    })
+    assert sn.target_nick(state, 111, "tree") == "Alice 🎄"
+    # The same layout re-renders on the next phase from the snapshot base.
+    assert sn.target_nick(state, 111, "snow") == "Alice ❄️"
+    assert sn.target_nick(state, 111, "full") == "Alice ❄️ 🎄 🎁"
