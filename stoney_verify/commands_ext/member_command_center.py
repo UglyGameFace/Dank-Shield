@@ -5,7 +5,11 @@ from typing import Any, Optional
 
 import discord
 
-from .member_role_browser_actions import MemberActionView, MemberRoleActionView, member_detail_embed
+from .member_role_browser_actions import (
+    MemberActionView,
+    MemberRoleActionView,
+    member_detail_embed_with_context,
+)
 from .member_role_browser_common import (
     OwnedView,
     ensure_member_cache,
@@ -525,7 +529,7 @@ class DirectMemberSelect(DankUserSelect):
         )
         await _replace_panel(
             interaction,
-            embed=member_detail_embed(member, None),
+            embed=await member_detail_embed_with_context(member, None),
             view=view,
         )
 
@@ -1018,7 +1022,7 @@ class IntelligenceTargetView(OwnedView):
             browser=back_view,
         )
         await _replace_panel(
-            interaction, embed=member_detail_embed(member, None), view=view,
+            interaction, embed=await member_detail_embed_with_context(member, None), view=view,
         )
 
     @discord.ui.button(label="Connections", emoji="🔗", style=discord.ButtonStyle.secondary, row=1)
@@ -2321,7 +2325,7 @@ class DirectMemberRoleView(OwnedView):
         if target is None:
             return
         await interaction.response.edit_message(
-            embed=member_detail_embed(target, None),
+            embed=await member_detail_embed_with_context(target, None),
             view=MemberActionView(
                 owner_id=self.owner_id,
                 member=target,

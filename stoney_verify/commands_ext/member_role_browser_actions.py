@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import asyncio
-from datetime import timedelta
+from datetime import datetime, timedelta
 from typing import Any, Optional
 
 import discord
@@ -70,9 +70,337 @@ def describe_minutes(minutes: int) -> str:
     return f"{minutes} minute(s)"
 
 
+# ---------------------------------------------------------------------------
+# Member panel context (verification provenance + stored member/entry facts)
+#
+# The stored facts come from the tickets member-context service
+# (guild_members + member_events). The embed builder below stays pure: it
+# takes plain dicts, so it is unit-testable without a database. Fetching
+# happens in fetch_member_panel_context(), called by the views/callers.
+# ---------------------------------------------------------------------------
+
+_PANEL_CONTEXT_TIMEOUT_SECONDS = 8.0
+
+_VERIFICATION_EVENT_TYPES = (
+    "verification_approved",
+    "verification_denied",
+    "verification_resubmit_requested",
+    "verification_updated",
+    "provider_verification_result",
+)
+
+# verification_source values recorded by verification_new/service.py.
+_VERIFICATION_METHOD_LABELS: dict[str, str] = {
+    "staff_appeal": "Manual staff ID review (staff appeal)",
+    "ticket_staff_approval": "Staff approval in ticket",
+    "vc_staff_approval": "Staff approval in VC",
+    "ticket_staff_denial": "Staff denial in ticket",
+    "vc_staff_denial": "Staff denial in VC",
+    "ticket_resubmit_requested": "Staff asked for a resubmission in ticket",
+}
+
+_PROVIDER_DISPLAY_NAMES: dict[str, str] = {
+    "didit": "Didit",
+    "shufti": "Shufti",
+}
+
+
+def _panel_text(value: Any) -> str:
+    return str(value or "").strip()
+
+
+def _panel_timestamp(value: Any) -> str:
+    """Render a datetime or an ISO timestamp string as a Discord timestamp."""
+    if isinstance(value, str) and value.strip():
+        try:
+            parsed = datetime.fromisoformat(value.strip().replace("Z", "+00:00"))
+        except ValueError:
+            return value.strip()
+        return timestamp(parsed)
+    return timestamp(value if isinstance(value, datetime) else None)
+
+
+def _verification_status_label(member_row: Optional[dict]) -> str:
+    """Mirror of tickets_new.member_context_service._derive_verification_label.
+
+    Mirrored (not imported) so this module keeps no import cycle with the
+    tickets package; the two must change together.
+    """
+    if not isinstance(member_row, dict):
+        return "Not Synced Yet"
+    if member_row.get("has_staff_role"):
+        return "Staff"
+    if member_row.get("has_verified_role"):
+        return "Verified"
+    if member_row.get("has_unverified"):
+        return "Pending Verification"
+    role_state = _panel_text(member_row.get("role_state")).lower()
+    if role_state == "staff_ok":
+        return "Staff"
+    if role_state == "verified_ok":
+        return "Verified"
+    if role_state == "unverified_only":
+        return "Pending Verification"
+    if role_state in {
+        "verified_conflict",
+        "staff_conflict",
+        "missing_verified_role",
+        "missing_unverified",
+    }:
+        return "Needs Review"
+    if role_state == "left_guild":
+        return "Left Guild"
+    return "Not Synced Yet"
+
+
+def _provider_from_actor(name: Any) -> str:
+    text = _panel_text(name).lower()
+    if text.startswith("system:provider:"):
+        return text.split(":", 2)[-1]
+    return ""
+
+
+def _latest_verification_events(events: Any) -> tuple[Optional[dict], Optional[dict]]:
+    """Return (latest provider event, latest approval event) from event rows."""
+    provider_event: Optional[dict] = None
+    approval_event: Optional[dict] = None
+    if isinstance(events, (list, tuple)):
+        for event in events:
+            if not isinstance(event, dict):
+                continue
+            meta = event.get("metadata") if isinstance(event.get("metadata"), dict) else {}
+            if provider_event is None and (
+                event.get("event_type") == "provider_verification_result"
+                or _panel_text(meta.get("provider"))
+            ):
+                provider_event = event
+            if approval_event is None and event.get("event_type") == "verification_approved":
+                approval_event = event
+    return provider_event, approval_event
+
+
+def _verification_field_value(context: Optional[dict]) -> str:
+    if context is None or context.get("lookup_failed"):
+        return "⚠️ Verification lookup unavailable."
+    row = context.get("member_row") if isinstance(context.get("member_row"), dict) else None
+    events = context.get("events")
+    provider_event, approval_event = _latest_verification_events(events)
+
+    lines = [f"**Status:** {_verification_status_label(row)}"]
+    if row is None and provider_event is None and approval_event is None:
+        lines.append("**Method:** Not recorded")
+        lines.append("**Verified by:** Not recorded")
+        return "\n".join(lines)
+
+    row = row or {}
+    provider = ""
+    if provider_event is not None:
+        meta = provider_event.get("metadata") or {}
+        provider = _panel_text(meta.get("provider")).lower()
+    if not provider:
+        provider = _provider_from_actor(row.get("approved_by_name"))
+    if not provider and approval_event is not None:
+        provider = _provider_from_actor(approval_event.get("actor_name"))
+    provider_label = _PROVIDER_DISPLAY_NAMES.get(provider, provider.title() if provider else "")
+
+    source = _panel_text(row.get("verification_source"))
+    if provider:
+        method = f"{provider_label} (ID provider)"
+    elif source in _VERIFICATION_METHOD_LABELS:
+        method = _VERIFICATION_METHOD_LABELS[source]
+    elif source:
+        method = source.replace("_", " ")
+    else:
+        method = "Not recorded"
+
+    if source in {"ticket_staff_denial", "vc_staff_denial", "ticket_resubmit_requested"}:
+        lines.append(f"**Last decision:** {_VERIFICATION_METHOD_LABELS[source]}")
+    else:
+        lines.append(f"**Method:** {method}")
+
+    approved_by = _panel_text(row.get("approved_by"))
+    approved_by_name = _panel_text(row.get("approved_by_name"))
+    if provider:
+        lines.append(f"**Verified by:** {provider_label} (automated ID check)")
+    elif approved_by_name and _provider_from_actor(approved_by_name):
+        lines.append(
+            "**Verified by:** "
+            + _PROVIDER_DISPLAY_NAMES.get(
+                _provider_from_actor(approved_by_name), "ID provider"
+            )
+            + " (automated ID check)"
+        )
+    elif approved_by_name:
+        if approved_by.isdigit() and int(approved_by) > 0:
+            lines.append(f"**Verified by:** {approved_by_name} (<@{approved_by}>)")
+        else:
+            lines.append(f"**Verified by:** {approved_by_name}")
+    else:
+        lines.append("**Verified by:** Not recorded")
+
+    when = ""
+    when_label = "Verified"
+    if approval_event is not None and approval_event.get("created_at"):
+        when = _panel_timestamp(approval_event.get("created_at"))
+    elif provider_event is not None:
+        meta = provider_event.get("metadata") or {}
+        if meta.get("decided_at"):
+            when = _panel_timestamp(meta.get("decided_at"))
+        elif provider_event.get("created_at"):
+            when = _panel_timestamp(provider_event.get("created_at"))
+    elif row.get("updated_at"):
+        when = _panel_timestamp(row.get("updated_at"))
+        when_label = "Record updated"
+    if when:
+        lines.append(f"**{when_label}:** {when}")
+
+    ticket_id = _panel_text(row.get("verification_ticket_id")) or _panel_text(
+        row.get("source_ticket_id")
+    )
+    if not ticket_id and approval_event is not None:
+        meta = approval_event.get("metadata") or {}
+        ticket_id = _panel_text(meta.get("channel_id"))
+    if ticket_id.isdigit():
+        lines.append(f"**Verification ticket:** <#{ticket_id}>")
+
+    if provider_event is not None:
+        meta = provider_event.get("metadata") or {}
+        detail_bits = []
+        if meta.get("result"):
+            detail_bits.append(f"Result: {_panel_text(meta.get('result'))}")
+        if meta.get("over_21") is not None:
+            detail_bits.append(f"21+: {'Yes' if meta.get('over_21') else 'No'}")
+        if meta.get("session_ref"):
+            ref = _panel_text(meta.get("session_ref"))
+            detail_bits.append(f"Session: `{trim(ref, 24)}`")
+        if detail_bits:
+            lines.append("**Provider result:** " + " · ".join(detail_bits))
+
+    reason = _panel_text(row.get("approval_reason"))
+    if reason and reason.upper() not in {"APPROVED", "APPROVED (STAFF APPEAL)"}:
+        lines.append(f"**Decision:** {trim(reason, 200)}")
+    return trim("\n".join(lines), 1024)
+
+
+def _member_details_field_value(
+    member: discord.Member,
+    context: Optional[dict],
+) -> str:
+    lines: list[str] = []
+    username = _panel_text(getattr(member, "name", ""))
+    if username:
+        lines.append(f"**Username:** `{trim(username, 64)}`")
+    nickname = _panel_text(getattr(member, "nick", "")) or ""
+    row = None
+    if isinstance(context, dict) and isinstance(context.get("member_row"), dict):
+        row = context["member_row"]
+    if not nickname and row is not None:
+        nickname = _panel_text(row.get("nickname"))
+    if nickname:
+        lines.append(f"**Nickname:** {trim(nickname, 64)}")
+    top_role = getattr(member, "top_role", None)
+    top_label = ""
+    try:
+        if top_role is not None and not top_role.is_default():
+            top_label = _panel_text(getattr(top_role, "mention", ""))
+    except Exception:
+        top_label = ""
+    if not top_label and row is not None:
+        top_label = _panel_text(row.get("top_role")) or _panel_text(
+            row.get("highest_role_name")
+        )
+    if top_label:
+        lines.append(f"**Top role:** {top_label}")
+    if row is not None:
+        times_joined = row.get("times_joined") or 0
+        times_left = row.get("times_left") or 0
+        if times_joined or times_left:
+            lines.append(f"**Joins:** {times_joined} joined · {times_left} left")
+        if row.get("first_seen_at"):
+            lines.append(f"**First seen:** {_panel_timestamp(row.get('first_seen_at'))}")
+        if row.get("last_seen_at"):
+            lines.append(f"**Last seen:** {_panel_timestamp(row.get('last_seen_at'))}")
+        previous: list[str] = []
+        for key in ("previous_usernames", "previous_display_names", "previous_nicknames"):
+            values = row.get(key)
+            if isinstance(values, (list, tuple)):
+                previous.extend(_panel_text(v) for v in values if _panel_text(v))
+        if previous:
+            lines.append(f"**Previously:** {trim(', '.join(previous[:5]), 200)}")
+        entry_bits: list[str] = []
+        if row.get("entry_method"):
+            entry_bits.append(f"Method: {_panel_text(row.get('entry_method'))}")
+        if row.get("invite_code"):
+            entry_bits.append(f"Invite: `{trim(_panel_text(row.get('invite_code')), 32)}`")
+        invited_by_name = _panel_text(row.get("invited_by_name"))
+        invited_by = _panel_text(row.get("invited_by"))
+        if invited_by_name or invited_by:
+            if invited_by.isdigit() and int(invited_by) > 0:
+                entry_bits.append(
+                    f"Invited by: {invited_by_name or 'Unknown'} (<@{invited_by}>)"
+                )
+            elif invited_by_name:
+                entry_bits.append(f"Invited by: {invited_by_name}")
+        vouched_by_name = _panel_text(row.get("vouched_by_name"))
+        if vouched_by_name:
+            entry_bits.append(f"Vouched by: {vouched_by_name}")
+        if entry_bits:
+            lines.append("**Entry:** " + " · ".join(entry_bits))
+    return trim("\n".join(lines), 1024)
+
+
+async def fetch_member_panel_context(guild_id: int, user_id: int) -> dict:
+    """Fetch the stored member row + verification events for the panel.
+
+    Never raises: a failed lookup returns lookup_failed=True so the panel
+    degrades to its live-Discord facts instead of blocking moderation.
+    """
+    try:
+        from stoney_verify.globals import get_supabase
+
+        if not get_supabase():
+            return {"member_row": None, "events": [], "lookup_failed": True}
+        from stoney_verify.tickets_new.member_context_service import (
+            get_guild_member_row,
+            list_member_event_rows,
+        )
+
+        row, events = await asyncio.wait_for(
+            asyncio.gather(
+                get_guild_member_row(guild_id=int(guild_id), user_id=int(user_id)),
+                list_member_event_rows(
+                    guild_id=int(guild_id),
+                    user_id=int(user_id),
+                    limit=20,
+                    event_types=list(_VERIFICATION_EVENT_TYPES),
+                ),
+            ),
+            timeout=_PANEL_CONTEXT_TIMEOUT_SECONDS,
+        )
+        return {"member_row": row, "events": events or [], "lookup_failed": False}
+    except Exception:
+        return {"member_row": None, "events": [], "lookup_failed": True}
+
+
+async def member_detail_embed_with_context(
+    member: discord.Member,
+    selected_role: Optional[discord.Role],
+) -> discord.Embed:
+    """member_detail_embed plus the stored verification/member context."""
+    guild_id = int(getattr(getattr(member, "guild", None), "id", 0) or 0)
+    context = (
+        await fetch_member_panel_context(guild_id, int(member.id))
+        if guild_id
+        else {"member_row": None, "events": [], "lookup_failed": True}
+    )
+    return member_detail_embed(member, selected_role, context=context)
+
+
 def member_detail_embed(
     member: discord.Member,
     selected_role: Optional[discord.Role],
+    *,
+    context: Optional[dict] = None,
 ) -> discord.Embed:
     # One compact facts line instead of a paragraph of status lines. A single
     # line reads the same on phones, where inline fields stack vertically.
@@ -115,6 +443,14 @@ def member_detail_embed(
         ),
         inline=False,
     )
+    embed.add_field(
+        name="Verification",
+        value=_verification_field_value(context),
+        inline=False,
+    )
+    details = _member_details_field_value(member, context)
+    if details:
+        embed.add_field(name="Member details", value=details, inline=False)
     if selected_role is not None:
         embed.add_field(
             name="Browser context",
@@ -583,7 +919,7 @@ class MemberActionView(OwnedView):
         target = await self._fresh_target(interaction)
         if target is not None:
             await interaction.edit_original_response(
-                embed=member_detail_embed(target, self.browser.role),
+                embed=await member_detail_embed_with_context(target, self.browser.role),
                 view=self,
             )
 
@@ -747,7 +1083,7 @@ class MemberRoleActionView(OwnedView):
         target = await self.parent._fresh_target(interaction)
         if target is not None:
             await interaction.edit_original_response(
-                embed=member_detail_embed(target, self.parent.browser.role),
+                embed=await member_detail_embed_with_context(target, self.parent.browser.role),
                 view=self.parent,
             )
 
@@ -851,7 +1187,7 @@ class MemberMessageChoiceView(OwnedView):
         await interaction.response.defer()
         target = await self.parent._fresh_target(interaction)
         if target is not None:
-            await interaction.edit_original_response(embed=member_detail_embed(target, self.parent.browser.role), view=self.parent)
+            await interaction.edit_original_response(embed=await member_detail_embed_with_context(target, self.parent.browser.role), view=self.parent)
 
 
 class MemberMessagePreviewView(OwnedView):
@@ -878,7 +1214,7 @@ class MemberMessagePreviewView(OwnedView):
         await interaction.response.defer()
         target = await self.parent._fresh_target(interaction)
         if target is not None:
-            await interaction.edit_original_response(embed=member_detail_embed(target, self.parent.browser.role), view=self.parent)
+            await interaction.edit_original_response(embed=await member_detail_embed_with_context(target, self.parent.browser.role), view=self.parent)
 
 
 class MemberMessageModal(discord.ui.Modal, title="Message member"):
@@ -1166,4 +1502,9 @@ class MemberDestructiveActionModal(discord.ui.Modal):
             )
 
 
-__all__ = ["MemberActionView", "member_detail_embed"]
+__all__ = [
+    "MemberActionView",
+    "fetch_member_panel_context",
+    "member_detail_embed",
+    "member_detail_embed_with_context",
+]

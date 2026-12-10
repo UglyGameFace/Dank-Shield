@@ -6,7 +6,7 @@ from typing import Any, Optional
 
 import discord
 
-from .member_role_browser_actions import MemberActionView, member_detail_embed
+from .member_role_browser_actions import MemberActionView, member_detail_embed_with_context
 from .member_role_browser_common import (
     OwnedView,
     display_name,
@@ -579,7 +579,7 @@ class RoleMemberBrowserView(OwnedView):
             browser=self,
         )
         await interaction.response.edit_message(
-            embed=member_detail_embed(member, self.role),
+            embed=await member_detail_embed_with_context(member, self.role),
             view=detail,
         )
 

@@ -129,12 +129,12 @@ async def open_member_actions_by_id(
     target, status = await resolve_current_mod_member(interaction.guild, user_id)
     if target is None:
         return await _private(interaction, _lookup_failure(status, user_id))
-    from .member_role_browser_actions import MemberActionView, member_detail_embed
+    from .member_role_browser_actions import MemberActionView, member_detail_embed_with_context
     from .member_role_browser_common import require_review
     if not await require_review(interaction):
         return
     parent = browser if browser is not None else ModerationCenterView(owner_id)
-    embed = member_detail_embed(target, getattr(parent, "role", None))
+    embed = await member_detail_embed_with_context(target, getattr(parent, "role", None))
     view = MemberActionView(owner_id=owner_id, member=target, browser=parent)
     if replace_original:
         await interaction.edit_original_response(

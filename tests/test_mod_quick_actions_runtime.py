@@ -85,7 +85,8 @@ def test_member_card_summary_is_one_facts_line() -> None:
 
     assert facts.startswith("Joined ")
     assert "Account made" in facts and facts.endswith("Active")
-    assert [field.name for field in embed.fields] == ["Roles (3)"]
+    assert [field.name for field in embed.fields] == ["Roles (3)", "Verification"]
+    assert "lookup unavailable" in embed.fields[-1].value
     assert "mellowjay" in embed.title
 
     timed_out = actions.member_detail_embed(_member(timed_out=True), None)
@@ -97,7 +98,7 @@ def test_member_card_summary_is_one_facts_line() -> None:
 
 def test_member_card_caps_long_role_lists() -> None:
     embed = actions.member_detail_embed(_member(role_count=30), None)
-    roles_field = embed.fields[-1]
+    roles_field = next(f for f in embed.fields if f.name.startswith("Roles"))
 
     assert roles_field.name == "Roles (30)"
     assert f"+{30 - actions._MEMBER_CARD_ROLE_LIMIT} more" in roles_field.value
