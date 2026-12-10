@@ -128,7 +128,7 @@ def test_browser_modules_are_wired_without_private_cross_module_calls() -> None:
     assert "async def ensure_member_cache" in common
     assert "ensure_member_cache(interaction.guild)" in roster
     assert "from .member_role_browser_bulk import BulkSelectView" in roster
-    assert "MemberActionView, member_detail_embed" in roster
+    assert "MemberActionView, member_detail_embed_with_context" in roster
     assert "self.browser.render_embed()" in bulk
     assert "_role_browser_embed" not in bulk
 
