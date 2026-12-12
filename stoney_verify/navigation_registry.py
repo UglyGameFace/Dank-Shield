@@ -497,13 +497,19 @@ RECENT_UPDATES: tuple[RecentFeatureUpdate, ...] = (
     # 2026-11-23: the share_router entry was rewritten in place for
     # Single-Door Mode (one entry per destination, per the convention
     # above). The headline stays pinned by the What's New embed test.
+    # 2026-12-12: rewritten in place for the yt-dlp 2026.12.6 extractor
+    # bump: Facebook posts that need sign-in now say so instead of failing
+    # with a generic parse error, and Download Settings names the current
+    # public hosting variable. Headline stays pinned by the What's New test.
     RecentFeatureUpdate(
         "share_router", "Share videos from regular channels",
         "Keep original posts and choose videos, images, links, or everything. "
         "Servers can also turn on Single-Door Mode: one share channel with a "
         "Share a Link / Download to DM panel — drop a link, tap the "
         "destination Dank Shield suggests, and it routes there or lands in "
-        "your DMs, without a row of separate share channels.", "2026-11-23",
+        "your DMs, without a row of separate share channels. Downloads use "
+        "the current video extractor, so Facebook posts that need sign-in "
+        "now say that plainly instead of failing with a parse error.", "2026-12-12",
     ),
     RecentFeatureUpdate(
         "welcome", "Welcome setup shows when cards are off",

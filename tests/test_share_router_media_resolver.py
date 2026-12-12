@@ -53,6 +53,9 @@ def test_provider_matrix(url: str, provider: str) -> None:
         ("Connection timed out", "provider_extract_timeout"),
         ("Some new provider issue with signed CDN token=SECRET", "extract_failed"),
         ("[facebook] 100: Cannot parse data; https://fbcdn.net/?oh=private", "provider_extractor_incompatible"),
+        # yt-dlp >= 2026.11.23 wording for a Facebook post that is not
+        # visible without login (replaces the old "Cannot parse data").
+        ("[facebook] 1847665676522390: No video found. Check if this post is accessible in your browser without being logged-in. If it is not, then use --cookies-from-browser or --cookies for the authentication.", "provider_login_required"),
         ("[facebook] 100: No video formats found!", "provider_no_downloadable_formats"),
     ],
 )
@@ -1356,7 +1359,7 @@ def test_yt_dlp_upgrade_uses_released_version_not_unpinned_nightly():
 
     root = Path(__file__).resolve().parents[1]
     pinned = (root / "requirements.txt").read_text(encoding="utf-8")
-    assert "yt-dlp[default]==2026.10.21" in pinned
+    assert "yt-dlp[default]==2026.12.6" in pinned
     assert "yt-dlp>=" not in pinned
 
 

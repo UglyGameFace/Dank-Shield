@@ -90,11 +90,14 @@ ordinary sources outside the managed Share Router hub.
 
 ## Facebook video grabber: known limits and fixes
 
-The bot uses the pinned stable `yt-dlp==2026.10.21` metadata extractor
+The bot uses the pinned stable `yt-dlp==2026.12.6` metadata extractor
 with pre-existing direct Discord/Facebook CDN fast paths, one guarded
 provider-declared alternate CDN for an unsuccessful Facebook transfer, and
-safe link fallback. This is an upgrade from the previous `2026.8.19`
+safe link fallback. This is an upgrade from the previous `2026.10.21`
 pin, **not** a claim that upstream Facebook Reel extraction is repaired.
+Since yt-dlp 2026.11.23, a Facebook post that is not visible without
+login reports "No video found" instead of the old "Cannot parse data";
+the bot classifies that wording as `provider_login_required`.
 
 - Facebook mobile-share **`/share/v/`** and **`/share/r/`**, along with
   `/share/video/`, `/share/reel/`, `fb.watch`, `watch/?v=`, and

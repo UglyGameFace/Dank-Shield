@@ -1170,7 +1170,7 @@ async def _download_settings_embed(guild: discord.Guild) -> discord.Embed:
     embed.add_field(
         name="External link hosting",
         value=("✅ Storage/public URL configured. Press Test HTTPS Hosting to confirm reachability."
-               if ready else f"⚠️ Not ready: {reason}. Set DANK_MEDIA_PUBLIC_BASE_URL to your existing HTTPS Discloud site URL, restart, and return here.")[:1024],
+               if ready else f"⚠️ Not ready: {reason}. Set DANK_SHARE_VIDEO_PUBLIC_BASE_URL to your existing HTTPS Discloud site URL, restart, and return here.")[:1024],
         inline=False,
     )
     try:
