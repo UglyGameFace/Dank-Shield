@@ -407,3 +407,74 @@ def test_service_failure_leaves_panel_live(harness, monkeypatch) -> None:
     assert run_handler(interaction) is True
     assert panel.edits == []  # not disabled — staff can retry
     assert sa.appeal_decision_for(CHANNEL_ID) is None
+
+
+# ----------------------------------------------------------------------
+# Staff gates: the real _is_staff_member helpers in verify_ui + service
+#
+# Regression for the ticket-0054 incident: globals.is_staff only passes
+# the guild owner, an Administrator, or the STAFF_ROLE_ID role — and
+# STAFF_ROLE_ID is unset in production, so a Moderator/Admin holding
+# Manage Channels + Manage Messages (no Administrator) was refused as
+# "Staff only". Both gates must treat those moderation permissions as
+# staff even when is_staff says no.
+# ----------------------------------------------------------------------
+
+GATE_GUILD_OWNER_ID = 333333333333333333
+
+
+def _gate_member(user_id: int, perms: discord.Permissions, monkeypatch) -> discord.Member:
+    """A real discord.Member shell whose guild_permissions are pinned.
+
+    Roles resolve to [] (fake guild has no roles), so the STAFF_ROLE_ID
+    role branch can never match — exactly the production setup.
+    """
+    monkeypatch.setattr(
+        discord.Member,
+        "guild_permissions",
+        property(lambda self: self._permissions),
+    )
+    guild = SimpleNamespace(
+        id=GUILD_ID,
+        owner_id=GATE_GUILD_OWNER_ID,
+        get_role=lambda role_id: None,
+        default_role=None,
+    )
+    member = object.__new__(discord.Member)
+    member._user = SimpleNamespace(id=user_id)
+    member.guild = guild
+    member._roles = []
+    member.timed_out_until = None
+    member._permissions = perms
+    return member
+
+
+def test_staff_gate_permission_holder_passes_both_gates(monkeypatch) -> None:
+    perms = discord.Permissions(manage_channels=True, manage_messages=True)
+    member = _gate_member(STAFF_ID, perms, monkeypatch)
+    # The narrow checker alone refuses this member (no Administrator, no
+    # configured staff role) — the permission OR-branch is what saves it.
+    from stoney_verify.globals import is_staff as narrow_is_staff
+
+    assert narrow_is_staff(member) is False
+    assert verify_ui._is_staff_member(member) is True
+    assert verification_service._is_staff_member(member) is True
+
+
+def test_staff_gate_plain_member_fails_both_gates(monkeypatch) -> None:
+    member = _gate_member(OWNER_ID, discord.Permissions.none(), monkeypatch)
+    assert verify_ui._is_staff_member(member) is False
+    assert verification_service._is_staff_member(member) is False
+
+
+def test_staff_gate_guild_owner_passes_both_gates(monkeypatch) -> None:
+    member = _gate_member(GATE_GUILD_OWNER_ID, discord.Permissions.none(), monkeypatch)
+    assert verify_ui._is_staff_member(member) is True
+    assert verification_service._is_staff_member(member) is True
+
+
+def test_staff_gate_non_member_fails_closed() -> None:
+    assert verify_ui._is_staff_member(None) is False
+    assert verification_service._is_staff_member(None) is False
+    assert verify_ui._is_staff_member(SimpleNamespace(id=STAFF_ID)) is False
+    assert verification_service._is_staff_member(SimpleNamespace(id=STAFF_ID)) is False

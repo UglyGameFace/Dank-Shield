@@ -205,15 +205,16 @@ def _is_staff_member(member: Optional[discord.Member]) -> bool:
         checker = globals().get("is_staff")
         if callable(checker):
             try:
-                return bool(checker(member))
+                if bool(checker(member)):
+                    return True
             except Exception:
                 pass
 
         if member.guild_permissions.administrator:
             return True
-        if member.guild_permissions.manage_guild:
-            return True
         if member.guild_permissions.manage_channels:
+            return True
+        if member.guild_permissions.manage_messages:
             return True
 
         staff_role_id = _safe_int(globals().get("STAFF_ROLE_ID"), 0)
