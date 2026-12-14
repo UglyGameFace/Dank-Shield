@@ -19,6 +19,7 @@ from discord import app_commands
 from discord.ext import tasks
 
 from .globals import *  # noqa: F401,F403
+from . import link_threat_feed
 from .guild_sweep import run_bounded_guild_sweep
 from .spam_content_signals import (
     classify_unsolicited_promotion,
@@ -78,6 +79,7 @@ EVIDENCE_BLOCKED_INVITE = "blocked_invite"
 EVIDENCE_NON_INVITE_URL = "non_invite_url"
 EVIDENCE_EVERYONE_PING = "everyone_ping"
 EVIDENCE_CONTENT_PROMO = "content_promo"
+EVIDENCE_THREAT_FEED_LISTED = "threat_feed_listed"
 
 _SETTINGS_TABLE_AVAILABLE: Optional[bool] = None
 _CASES_TABLE_AVAILABLE: Optional[bool] = None
@@ -561,6 +563,41 @@ def _counted_non_invite_urls(
     return [u for u in urls if not _is_safe_link_url(u, safe_domains)]
 
 
+def _threat_feed_hits(
+    urls: List[str], settings: Optional[Dict[str, Any]]
+) -> List[str]:
+    """URLs whose effective host is threat-listed (feed or cached VT verdict).
+
+    The safe list is checked first and always wins — for the posted host and
+    for an unmasked shortener's final destination alike. Shorteners are
+    judged by their cached unmasked destination when one is known; an
+    uncached shortener schedules a background unmask and is not a hit (it
+    still counts as risky under the normal shortener rule). All checks are
+    local set/cache reads: no network happens here, and an unloaded feed
+    simply produces no hits (fail-open to the pre-feed behavior).
+    """
+    safe_domains = _safe_link_domains(settings)
+    hits: List[str] = []
+    for url in urls or []:
+        if _is_safe_link_url(url, safe_domains):
+            continue
+        host, _unmasked = link_threat_feed.effective_host(
+            url, KNOWN_URL_SHORTENER_DOMAINS
+        )
+        if not host:
+            continue
+        if any(_host_matches_domain(host, d) for d in safe_domains):
+            continue
+        if link_threat_feed.is_listed_host(host):
+            hits.append(url)
+            continue
+        if link_threat_feed.vt_cached_malicious(host):
+            hits.append(url)
+            continue
+        link_threat_feed.schedule_vt_lookup(host)
+    return hits
+
+
 def _message_mentions_everyone(message: discord.Message) -> bool:
     try:
         return bool(message.mention_everyone)
@@ -807,6 +844,7 @@ def _select_cleanup_refs(
     fired_url_rule: bool,
     fired_channel_flood_rule: bool,
     fired_content_rule: bool = False,
+    fired_threat_rule: bool = False,
 ) -> List[Dict[str, Any]]:
     if delete_limit <= 0:
         return []
@@ -829,6 +867,9 @@ def _select_cleanup_refs(
             selected.append(row)
             if len(selected) >= delete_limit:
                 return
+
+    if fired_threat_rule:
+        add_rows([r for r in ordered if _row_has_evidence(r, EVIDENCE_THREAT_FEED_LISTED)])
 
     if fired_content_rule:
         add_rows([r for r in ordered if _row_has_evidence(r, EVIDENCE_CONTENT_PROMO)])
@@ -1643,7 +1684,8 @@ def _build_panel_embed(
             name="Built-in URL flood protection",
             value=(
                 "For non-verified users, rapid posting of normal URLs across channels can also trigger protection.\n"
-                "This helps catch likely compromised accounts dropping phishing links."
+                "This helps catch likely compromised accounts dropping phishing links.\n"
+                f"**Threat feed:** {link_threat_feed.feed_status_text()} — listed phishing/scam links trigger protection for every member."
             ),
             inline=False,
         )
@@ -2828,8 +2870,23 @@ async def handle_incoming_spam_message(message: discord.Message) -> bool:
         # Safe-platform links (Spotify, YouTube, ...) never count toward the
         # unverified-member link rules; only counted URLs feed the evidence,
         # the burst window and the URL triggers below.
-        non_invite_urls = _counted_non_invite_urls(
-            _extract_non_invite_urls(message.content or ""), settings
+        all_non_invite_urls = _extract_non_invite_urls(message.content or "")
+        non_invite_urls = _counted_non_invite_urls(all_non_invite_urls, settings)
+        # Threat-feed scan (owner-approved 2026-12-14): a feed-listed link
+        # counts for EVERY member, not just unverified ones. The check is a
+        # local cache/set read — it never touches the network here, and an
+        # unloaded feed yields no hits, leaving behavior exactly as before.
+        try:
+            link_threat_feed.ensure_started()
+        except Exception:
+            pass
+        threat_urls = _threat_feed_hits(all_non_invite_urls, settings)
+        threat_hosts = sorted(
+            {
+                link_threat_feed.effective_host(u, KNOWN_URL_SHORTENER_DOMAINS)[0]
+                for u in threat_urls
+            }
+            - {""}
         )
         guild_invite_codes: Set[str] = set()
 
@@ -2875,6 +2932,8 @@ async def handle_incoming_spam_message(message: discord.Message) -> bool:
             )
             if content_finding is not None:
                 message_evidence.append(EVIDENCE_CONTENT_PROMO)
+            if threat_urls:
+                message_evidence.append(EVIDENCE_THREAT_FEED_LISTED)
 
             messages.append(
                 {
@@ -2886,6 +2945,7 @@ async def handle_incoming_spam_message(message: discord.Message) -> bool:
                     "allowed_invites": int(allowed_invite_count),
                     "invite_count": len(invite_codes),
                     "non_invite_url_count": len(non_invite_urls),
+                    "threat_feed_url_count": len(threat_urls),
                     "mention_everyone": mentions_everyone,
                     "evidence": list(message_evidence),
                 }
@@ -2955,6 +3015,16 @@ async def handle_incoming_spam_message(message: discord.Message) -> bool:
             fired_url_rule = False
             fired_channel_flood_rule = False
             fired_content_rule = False
+            fired_threat_rule = False
+
+            if threat_urls:
+                should_fire = True
+                fired_threat_rule = True
+                reasons.append(
+                    f"message contained `{len(threat_urls)}` link(s) on the "
+                    f"phishing/scam threat feed (host: "
+                    f"{', '.join(f'`{h}`' for h in threat_hosts) or 'unknown'})"
+                )
 
             if content_finding is not None:
                 should_fire = True
@@ -3074,7 +3144,7 @@ async def handle_incoming_spam_message(message: discord.Message) -> bool:
 
             other_rules_fired = any((
                 fired_invite_rule, fired_duplicate_rule, fired_everyone_rule,
-                fired_url_rule, fired_channel_flood_rule,
+                fired_url_rule, fired_channel_flood_rule, fired_threat_rule,
             ))
             enforcement_settings = settings
             if fired_content_rule and not other_rules_fired:
@@ -3098,6 +3168,7 @@ async def handle_incoming_spam_message(message: discord.Message) -> bool:
                     fired_url_rule=fired_url_rule,
                     fired_channel_flood_rule=fired_channel_flood_rule,
                     fired_content_rule=fired_content_rule,
+                    fired_threat_rule=fired_threat_rule,
                 )
                 delete_count = await _delete_recent_messages(
                     guild=guild,
@@ -4167,6 +4238,10 @@ def register_spam_guard_persistent_views(bot_instance: Any = None) -> bool:
 
 @bot.listen("on_ready")
 async def _register_spam_guard_views():
+    try:
+        link_threat_feed.ensure_started()
+    except Exception:
+        pass
     if not cleanup_stale_memory.is_running():
         try:
             cleanup_stale_memory.start()
