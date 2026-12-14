@@ -145,18 +145,23 @@ def _is_staff_member(member: Optional[discord.Member]) -> bool:
     try:
         if not isinstance(member, discord.Member):
             return False
-        return bool(is_staff(member))  # type: ignore[name-defined]
     except Exception:
-        try:
-            return bool(
-                member and (
-                    member.guild_permissions.manage_channels
-                    or member.guild_permissions.manage_messages
-                    or member.guild_permissions.administrator
-                )
-            )
-        except Exception:
-            return False
+        return False
+
+    try:
+        if bool(is_staff(member)):  # type: ignore[name-defined]
+            return True
+    except Exception:
+        pass
+
+    try:
+        return bool(
+            member.guild_permissions.manage_channels
+            or member.guild_permissions.manage_messages
+            or member.guild_permissions.administrator
+        )
+    except Exception:
+        return False
 
 
 def _member_mention_or_fallback(
