@@ -21,6 +21,7 @@ from .tickets_new.member_intelligence_cache import invalidate_member_intelligenc
 # Split-out admin slash commands
 from . import verify_admin_commands  # noqa: F401
 from . import spam_guard  # noqa: F401
+from . import stoner_chat  # noqa: F401
 
 from .raidguard import (
     assess_member_join_risk,
