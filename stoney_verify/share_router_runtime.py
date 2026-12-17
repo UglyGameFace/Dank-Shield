@@ -544,11 +544,40 @@ def _video_filename(url: str, content_type: str) -> str:
     return f"share-router-video{extension or '.mp4'}"
 
 
+def _session_cookie_header(
+    request_cookies: Optional[Mapping[str, str]],
+    host: str,
+    origin_host: str,
+) -> str:
+    """Build a Cookie header for one request, scoped to the origin host.
+
+    Extractor-session cookies are replayed only while the transfer stays on
+    the exact host they were captured for; a redirect to any other host drops
+    them. Names/values are sanitized so they can never break header framing,
+    and the result is never logged.
+    """
+    if not request_cookies or not host or host != origin_host:
+        return ""
+    parts: list[str] = []
+    for name, value in dict(request_cookies).items():
+        safe_name = _safe_str(name)
+        safe_value = _safe_str(value)
+        if not safe_name or not safe_value:
+            continue
+        if any(char in safe_name for char in "=; \t\r\n"):
+            continue
+        if any(char in safe_value for char in "; \t\r\n"):
+            continue
+        parts.append(f"{safe_name[:200]}={safe_value[:2000]}")
+    return "; ".join(parts)
+
+
 async def _download_trusted_video(
     url: str,
     *,
     max_bytes: int,
     request_headers: Optional[Mapping[str, str]] = None,
+    request_cookies: Optional[Mapping[str, str]] = None,
 ) -> Optional[RoutedVideo]:
     if not is_safe_media_download_url(url):
         return None
@@ -568,6 +597,8 @@ async def _download_trusted_video(
             if safe_name and safe_value:
                 headers[safe_name] = safe_value[:1000]
 
+        origin_host = str(urlsplit(url).hostname or "").lower()
+
         connector = public_tcp_connector(ttl_dns_cache=60)
         async with aiohttp.ClientSession(
             timeout=timeout,
@@ -577,7 +608,16 @@ async def _download_trusted_video(
             for _ in range(4):
                 if not is_safe_media_download_url(current):
                     return None
-                async with session.get(current, allow_redirects=False) as response:
+                current_host = str(urlsplit(current).hostname or "").lower()
+                cookie_header = _session_cookie_header(
+                    request_cookies, current_host, origin_host,
+                )
+                request_overrides = (
+                    {"Cookie": cookie_header} if cookie_header else None
+                )
+                async with session.get(
+                    current, allow_redirects=False, headers=request_overrides,
+                ) as response:
                     if response.status in {301, 302, 303, 307, 308}:
                         location = _safe_str(response.headers.get("Location"))
                         if not location:
@@ -585,6 +625,13 @@ async def _download_trusted_video(
                         current = urljoin(current, location)
                         continue
                     if response.status != 200:
+                        # Log only status + host so a CDN refusal (e.g. a
+                        # session-bound 403) is diagnosable server-side.
+                        # Never the URL query, headers or cookies.
+                        _log(
+                            "media transfer rejected "
+                            f"status={response.status} host={current_host or 'unknown'}"
+                        )
                         return None
                     if not is_safe_media_download_url(str(response.url)):
                         return None
@@ -644,10 +691,21 @@ async def _download_resolved_progressive(
     existing byte cap, public-only DNS and bounded timeout. No new extraction,
     arbitrary page scraping or unbounded transfer retries.
     """
-    candidates = [(resolution.media_url, resolution.request_headers)]
-    candidates.extend(tuple(resolution.alternate_progressive)[:1])
+    candidates = [(
+        resolution.media_url,
+        resolution.request_headers,
+        tuple(getattr(resolution, "request_cookies", ()) or ()),
+    )]
+    alternate_cookies = tuple(
+        getattr(resolution, "alternate_request_cookies", ()) or ()
+    )
+    for index, (alt_url, alt_headers) in enumerate(
+        tuple(resolution.alternate_progressive)[:1]
+    ):
+        alt_cookies = alternate_cookies[index] if index < len(alternate_cookies) else ()
+        candidates.append((alt_url, alt_headers, tuple(alt_cookies or ())))
     attempted: set[str] = set()
-    for candidate, headers in candidates:
+    for candidate, headers, cookies in candidates:
         if not candidate or candidate in attempted or not is_safe_media_download_url(candidate):
             continue
         attempted.add(candidate)
@@ -655,6 +713,7 @@ async def _download_resolved_progressive(
             candidate,
             max_bytes=max_bytes,
             request_headers=dict(headers),
+            **({"request_cookies": dict(cookies)} if cookies else {}),
         )
         if result is not None:
             return result

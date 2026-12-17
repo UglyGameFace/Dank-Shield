@@ -121,11 +121,20 @@ class MediaResolution:
     audio_known_size: int = 0
     request_headers: tuple[tuple[str, str], ...] = ()
     audio_request_headers: tuple[tuple[str, str], ...] = ()
+    # Anonymous extractor-session cookies (e.g. TikTok's ttwid), already
+    # filtered to the media URL's host. Some provider CDNs bind their signed
+    # URLs to the extraction session and refuse cookie-less transfers (403),
+    # so the downloader must replay these for that host only. Never logged,
+    # never stored persistently, never sent to another host.
+    request_cookies: tuple[tuple[str, str], ...] = ()
+    audio_request_cookies: tuple[tuple[str, str], ...] = ()
     reason: str = ""
     # Provider metadata can include one safer/lower-quality progressive option.
     # Keep at most one same-container candidate if the first CDN transfer fails.
     # This requires no second extractor request and is byte/time-capped.
     alternate_progressive: tuple[tuple[str, tuple[tuple[str, str], ...]], ...] = ()
+    # Session cookies for each alternate_progressive entry, same order.
+    alternate_request_cookies: tuple[tuple[tuple[str, str], ...], ...] = ()
     title: str = ""
 
     @property
@@ -674,6 +683,40 @@ def _safe_request_headers(*sources: Mapping[str, Any]) -> tuple[tuple[str, str],
     return tuple(sorted(merged.items(), key=lambda item: item[0].lower()))
 
 
+def _session_cookies_for_url(
+    session_cookies: Any,
+    url: str,
+) -> tuple[tuple[str, str], ...]:
+    """Filter extractor-session cookies to one media URL's host.
+
+    ``session_cookies`` carries (domain, name, value) triples captured from
+    the extractor's cookie jar. A cookie is kept only when its domain matches
+    the URL host (exact host or a parent domain of it), so session state for
+    one provider host can never ride along to another host.
+    """
+    try:
+        host = str(urlsplit(url).hostname or "").lower().strip(".")
+    except Exception:
+        return ()
+    if not host or not session_cookies:
+        return ()
+    merged: dict[str, str] = {}
+    for item in session_cookies:
+        try:
+            domain, name, value = item
+        except (TypeError, ValueError):
+            continue
+        domain = _safe_str(domain).lower().lstrip(".").strip(".")
+        name = _safe_str(name)
+        value = _safe_str(value)
+        if not domain or not name or not value:
+            continue
+        if host != domain and not host.endswith("." + domain):
+            continue
+        merged[name[:200]] = value[:2000]
+    return tuple(sorted(merged.items()))
+
+
 def _manifest_candidate(fmt: Mapping[str, Any]) -> tuple[str, str, str]:
     protocol = _safe_str(fmt.get("protocol")).lower()
     url = _safe_str(fmt.get("manifest_url") or fmt.get("url"))
@@ -728,6 +771,7 @@ def select_media_resolution(
     source_url: str,
     provider: str,
     max_bytes: int,
+    session_cookies: Any = (),
 ) -> MediaResolution:
     canonical = canonicalize_media_url(source_url)
     identity = media_url_identity(canonical)
@@ -754,12 +798,14 @@ def select_media_resolution(
             str,
             int,
             tuple[tuple[str, str], ...],
+            tuple[tuple[str, str], ...],
         ]
     ] = []
     manifest: tuple[
         str,
         str,
         str,
+        tuple[tuple[str, str], ...],
         tuple[tuple[str, str], ...],
     ] | None = None
     video_only: list[
@@ -770,6 +816,7 @@ def select_media_resolution(
             str,
             int,
             tuple[tuple[str, str], ...],
+            tuple[tuple[str, str], ...],
         ]
     ] = []
     audio_only: list[
@@ -779,6 +826,7 @@ def select_media_resolution(
             str,
             str,
             int,
+            tuple[tuple[str, str], ...],
             tuple[tuple[str, str], ...],
         ]
     ] = []
@@ -809,11 +857,13 @@ def select_media_resolution(
                 if manifest is None and is_safe_media_download_url(
                     _safe_str(fmt.get("manifest_url") or url)
                 ):
+                    manifest_url = _safe_str(fmt.get("manifest_url") or url)
                     manifest = (
-                        _safe_str(fmt.get("manifest_url") or url),
+                        manifest_url,
                         protocol or "fragmented",
                         ext,
                         _safe_request_headers(entry, fmt),
+                        _session_cookies_for_url(session_cookies, manifest_url),
                     )
 
             if (
@@ -828,6 +878,8 @@ def select_media_resolution(
                 if size > max_bytes > 0:
                     continue
                 headers = _safe_request_headers(entry, fmt)
+
+                cookies = _session_cookies_for_url(session_cookies, url)
 
                 if vcodec == "none" and acodec != "none":
                     if not ext or ext in _AUDIO_EXTENSIONS:
@@ -844,6 +896,7 @@ def select_media_resolution(
                                 ext,
                                 size,
                                 headers,
+                                cookies,
                             )
                         )
                     continue
@@ -873,6 +926,7 @@ def select_media_resolution(
                                 ext,
                                 size,
                                 headers,
+                                cookies,
                             )
                         )
                     else:
@@ -896,6 +950,7 @@ def select_media_resolution(
                                 ext,
                                 size,
                                 headers,
+                                cookies,
                             )
                         )
 
@@ -907,12 +962,14 @@ def select_media_resolution(
                         candidate[1],
                         candidate[2],
                         _safe_request_headers(entry, fmt),
+                        _session_cookies_for_url(session_cookies, candidate[0]),
                     )
 
     if progressive:
         progressive.sort(key=lambda item: item[0], reverse=True)
-        _, url, protocol, ext, size, request_headers = progressive[0]
+        _, url, protocol, ext, size, request_headers, request_cookies = progressive[0]
         alternatives: list[tuple[str, tuple[tuple[str, str], ...]]] = []
+        alternative_cookies: list[tuple[tuple[str, str], ...]] = []
         # An HD CDN may expire or be larger than its declared size; an SD or
         # alternate format from the SAME metadata response can still work.
         # No new extraction, arbitrary URL or unlimited fallback waterfall.
@@ -920,6 +977,7 @@ def select_media_resolution(
             if candidate[3] != ext or candidate[1] == url:
                 continue
             alternatives.append((candidate[1], candidate[5]))
+            alternative_cookies.append(candidate[6])
             break
         return MediaResolution(
             source_url=source_url,
@@ -932,7 +990,9 @@ def select_media_resolution(
             ext=ext,
             known_size=size,
             request_headers=request_headers,
+            request_cookies=request_cookies,
             alternate_progressive=tuple(alternatives),
+            alternate_request_cookies=tuple(alternative_cookies),
         )
 
     if video_only and audio_only:
@@ -959,11 +1019,13 @@ def select_media_resolution(
                     audio_known_size=audio[4],
                     request_headers=video[5],
                     audio_request_headers=audio[5],
+                    request_cookies=video[6],
+                    audio_request_cookies=audio[6],
                     reason="separate_audio_video_requires_merge",
                 )
 
     if manifest is not None:
-        url, protocol, ext, request_headers = manifest
+        url, protocol, ext, request_headers, request_cookies = manifest
         return MediaResolution(
             source_url=source_url,
             canonical_url=canonical,
@@ -974,6 +1036,7 @@ def select_media_resolution(
             protocol=protocol,
             ext=ext,
             request_headers=request_headers,
+            request_cookies=request_cookies,
             reason="manifest_requires_controlled_transcode_or_player",
         )
 
@@ -992,13 +1055,51 @@ def select_media_resolution(
     )
 
 
-def _extract_info_guarded_sync(canonical_url: str) -> Any:
-    if not _EXTRACT_THREAD_SLOTS.acquire(blocking=False):
-        return ExtractionFailure("extractor_thread_capacity_busy")
+# The real _extract_info_sync records its yt-dlp session cookies here (same
+# worker thread) so the guarded session variant can hand them to the
+# resolver without changing _extract_info_sync's long-standing return
+# contract. Test doubles that replace _extract_info_sync never set this, so
+# they simply yield no cookies.
+_EXTRACT_SESSION = threading.local()
+
+
+def _cookiejar_snapshot(ydl: Any) -> tuple[tuple[str, str, str], ...]:
+    """(domain, name, value) triples from a yt-dlp cookie jar. Never logged."""
+    jar = getattr(ydl, "cookiejar", None)
+    if jar is None:
+        return ()
+    snapshot: list[tuple[str, str, str]] = []
     try:
-        return _extract_info_sync(canonical_url)
+        cookies = list(jar)
+    except Exception:
+        return ()
+    for cookie in cookies:
+        domain = _safe_str(getattr(cookie, "domain", ""))
+        name = _safe_str(getattr(cookie, "name", ""))
+        value = _safe_str(getattr(cookie, "value", ""))
+        if domain and name and value:
+            snapshot.append((domain, name, value))
+    return tuple(snapshot)
+
+
+def _extract_info_with_session_guarded_sync(
+    canonical_url: str,
+) -> tuple[Any, tuple[tuple[str, str, str], ...]]:
+    if not _EXTRACT_THREAD_SLOTS.acquire(blocking=False):
+        return ExtractionFailure("extractor_thread_capacity_busy"), ()
+    try:
+        _EXTRACT_SESSION.cookies = ()
+        info = _extract_info_sync(canonical_url)
+        cookies = tuple(getattr(_EXTRACT_SESSION, "cookies", ()) or ())
+        return info, cookies
     finally:
+        _EXTRACT_SESSION.cookies = ()
         _EXTRACT_THREAD_SLOTS.release()
+
+
+def _extract_info_guarded_sync(canonical_url: str) -> Any:
+    info, _cookies = _extract_info_with_session_guarded_sync(canonical_url)
+    return info
 
 
 def _extract_info_sync(canonical_url: str) -> Any:
@@ -1029,7 +1130,13 @@ def _extract_info_sync(canonical_url: str) -> Any:
         options["js_runtimes"] = {js_runtime: {}}
     try:
         with yt_dlp.YoutubeDL(options) as ydl:
-            return ydl.extract_info(canonical_url, download=False)
+            info = ydl.extract_info(canonical_url, download=False)
+            # Capture the anonymous session cookies before the context
+            # manager discards the jar: some provider CDNs (TikTok) bind
+            # their signed media URLs to this exact session and refuse
+            # cookie-less transfers. Values are never logged or persisted.
+            _EXTRACT_SESSION.cookies = _cookiejar_snapshot(ydl)
+            return info
     except Exception as exc:
         return ExtractionFailure(_classify_extraction_failure(exc))
 
@@ -1126,10 +1233,11 @@ async def _resolve_extracted(
 ) -> MediaResolution:
     semaphore = _ensure_async_state()
     _record(provider, "attempts")
+    session_cookies: tuple[tuple[str, str, str], ...] = ()
     async with semaphore:
         try:
-            info = await asyncio.wait_for(
-                asyncio.to_thread(_extract_info_guarded_sync, canonical),
+            info, session_cookies = await asyncio.wait_for(
+                asyncio.to_thread(_extract_info_with_session_guarded_sync, canonical),
                 timeout=_extract_timeout_seconds(),
             )
         except asyncio.TimeoutError:
@@ -1155,6 +1263,7 @@ async def _resolve_extracted(
             source_url=canonical,
             provider=provider,
             max_bytes=max_bytes,
+            session_cookies=session_cookies,
         )
         # Keep the real provider title with the already-cached resolution.
         # No second extractor request is needed for Discord presentation.

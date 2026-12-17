@@ -1402,3 +1402,115 @@ def test_yt_dlp_adapter_selects_existing_js_runtime_without_network(monkeypatch)
     media._extract_info_sync("https://youtu.be/Test")
     assert "js_runtimes" not in options_seen[-1]
     assert "remote_components" not in options_seen[-1]
+
+
+_TIKTOK_SESSION_COOKIES = (
+    (".tiktok.com", "ttwid", "TTWID-SECRET"),
+    ("v16-webapp-prime.us.tiktok.com", "tt_chain_token", "CHAIN-SECRET"),
+    ("www.facebook.com", "fr", "OTHER-PROVIDER-SECRET"),
+    ("evil.example.net", "track", "OFFSITE-SECRET"),
+)
+
+
+def _tiktok_info() -> dict:
+    return {"formats": [
+        {
+            "url": "https://v16-webapp-prime.us.tiktok.com/hd.mp4?token=<redacted>",
+            "protocol": "https", "ext": "mp4", "vcodec": "avc1.64001f",
+            "acodec": "mp4a.40.2", "height": 720, "filesize": 2_500_000,
+            "http_headers": {"Referer": "https://www.tiktok.com/"},
+        },
+        {
+            "url": "https://v19-webapp-prime.us.tiktok.com/sd.mp4?token=<redacted>",
+            "protocol": "https", "ext": "mp4", "vcodec": "avc1.64001f",
+            "acodec": "mp4a.40.2", "height": 480, "filesize": 1_500_000,
+        },
+    ]}
+
+
+def test_session_cookies_are_scoped_to_each_media_host() -> None:
+    resolved = media.select_media_resolution(
+        _tiktok_info(),
+        source_url="https://www.tiktok.com/@mega_flicks/video/7718866957616925982",
+        provider="tiktok", max_bytes=19 * 1024 * 1024,
+        session_cookies=_TIKTOK_SESSION_COOKIES,
+    )
+    assert resolved.progressive
+    # Parent-domain and exact-host cookies ride with the primary candidate;
+    # other providers' and offsite cookies never do.
+    assert dict(resolved.request_cookies) == {
+        "ttwid": "TTWID-SECRET",
+        "tt_chain_token": "CHAIN-SECRET",
+    }
+    # The alternate lives on a sibling host: the parent-domain cookie still
+    # applies, the v16-exact-host cookie does not.
+    assert len(resolved.alternate_progressive) == 1
+    assert len(resolved.alternate_request_cookies) == 1
+    assert dict(resolved.alternate_request_cookies[0]) == {"ttwid": "TTWID-SECRET"}
+
+
+def test_no_session_cookies_means_no_request_cookies() -> None:
+    resolved = media.select_media_resolution(
+        _tiktok_info(),
+        source_url="https://www.tiktok.com/@mega_flicks/video/7718866957616925982",
+        provider="tiktok", max_bytes=19 * 1024 * 1024,
+    )
+    assert resolved.progressive
+    assert resolved.request_cookies == ()
+    assert resolved.alternate_request_cookies == ((),)
+
+
+def test_extractor_session_cookies_thread_through_resolution(monkeypatch) -> None:
+    def fake_extract(_url):
+        # The real _extract_info_sync records the jar in this thread-local;
+        # a test double must do the same to simulate a live extraction.
+        media._EXTRACT_SESSION.cookies = _TIKTOK_SESSION_COOKIES
+        return _tiktok_info()
+
+    monkeypatch.setattr(media, "_extract_info_sync", fake_extract)
+
+    async def scenario():
+        return await media.resolve_media_url(
+            "https://www.tiktok.com/@mega_flicks/video/7718866957616925982",
+            max_bytes=19 * 1024 * 1024,
+        )
+
+    resolved = asyncio.run(scenario())
+    assert resolved.progressive
+    assert dict(resolved.request_cookies)["ttwid"] == "TTWID-SECRET"
+    # The thread-local is cleared after the guarded call.
+    assert getattr(media._EXTRACT_SESSION, "cookies", ()) == ()
+
+
+def test_cookiejar_snapshot_and_extract_contract_preserved(monkeypatch) -> None:
+    import sys
+    from types import SimpleNamespace
+
+    jar = [
+        SimpleNamespace(domain=".tiktok.com", name="ttwid", value="TTWID-SECRET"),
+        SimpleNamespace(domain="", name="skip", value=""),
+    ]
+
+    class YoutubeDL:
+        def __init__(self, options):
+            self.cookiejar = jar
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_args):
+            return None
+
+        def extract_info(self, url, *, download):
+            assert download is False
+            return {"id": "x", "formats": []}
+
+    monkeypatch.setitem(sys.modules, "yt_dlp", SimpleNamespace(YoutubeDL=YoutubeDL))
+    info, cookies = media._extract_info_with_session_guarded_sync(
+        "https://www.tiktok.com/@mega_flicks/video/7718866957616925982"
+    )
+    # _extract_info_sync's historical contract is untouched: it returns the
+    # info dict itself, while the session variant also yields the jar.
+    assert isinstance(media._extract_info_sync("https://youtu.be/Test"), dict)
+    assert isinstance(info, dict)
+    assert cookies == ((".tiktok.com", "ttwid", "TTWID-SECRET"),)

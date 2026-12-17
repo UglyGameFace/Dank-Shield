@@ -757,7 +757,7 @@ def test_facebook_failed_hd_tries_one_sd_before_link_fallback(monkeypatch) -> No
     )
     attempts = []
 
-    async def fake_download(url, *, max_bytes, request_headers=None):
+    async def fake_download(url, *, max_bytes, request_headers=None, request_cookies=None):
         attempts.append((url, max_bytes, request_headers))
         if url == sd:
             return SimpleNamespace(source_url=url, size_bytes=10, file="video")
@@ -788,7 +788,7 @@ def test_other_providers_retry_one_safe_lower_quality_candidate(monkeypatch) -> 
     )
     calls = []
 
-    async def guarded_download(url, *, max_bytes, request_headers=None):
+    async def guarded_download(url, *, max_bytes, request_headers=None, request_cookies=None):
         calls.append((url, max_bytes))
         if url == fallback:
             return SimpleNamespace(source_url=url, size_bytes=256, file="video")
@@ -814,7 +814,7 @@ def test_facebook_backup_never_bypasses_host_security(monkeypatch) -> None:
     )
     calls = []
 
-    async def fake_download(url, *, max_bytes, request_headers=None):
+    async def fake_download(url, *, max_bytes, request_headers=None, request_cookies=None):
         calls.append(url)
         # The production guarded downloader validates each URL separately.
         return None
@@ -1092,3 +1092,156 @@ def test_boost_downgrade_during_download_skips_oversize_upload(
     assert fake_file.closed
     assert not cleanup_path.exists()
     assert share_runtime._share_video_limit_bytes(message.guild) == 50 * mib
+
+
+class _FakeTransferContent:
+    def __init__(self, payload: bytes) -> None:
+        self._payload = payload
+
+    async def iter_chunked(self, _size: int):
+        yield self._payload
+
+
+class _FakeTransferResponse:
+    def __init__(self, *, status: int, url: str, headers=None, payload: bytes = b"") -> None:
+        self.status = status
+        self.url = url
+        self.headers = dict(headers or {})
+        self.content = _FakeTransferContent(payload)
+
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, *_args):
+        return None
+
+
+def _install_fake_transfer(monkeypatch, handler) -> list:
+    """Replace the runtime's HTTP session with a scripted transfer server."""
+    calls: list = []
+
+    class FakeSession:
+        def __init__(self, *, timeout=None, headers=None, connector=None) -> None:
+            self._headers = dict(headers or {})
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *_args):
+            return None
+
+        def get(self, url, *, allow_redirects=True, headers=None):
+            merged = dict(self._headers)
+            merged.update(dict(headers or {}))
+            calls.append((url, merged))
+            return handler(url, merged)
+
+    monkeypatch.setattr(share_runtime.aiohttp, "ClientSession", FakeSession)
+    monkeypatch.setattr(share_runtime, "public_tcp_connector", lambda **_kw: None)
+    return calls
+
+
+def test_trusted_video_download_requires_and_sends_session_cookies(monkeypatch, capsys) -> None:
+    payload = b"\x00\x00\x00\x18ftypmp42" + b"v" * 256
+    url = "https://v16-webapp-prime.us.tiktok.com/video.mp4?token=<redacted>"
+
+    def handler(req_url, headers):
+        if "ttwid=TTWID-SECRET" in str(headers.get("Cookie") or ""):
+            return _FakeTransferResponse(
+                status=200, url=req_url,
+                headers={"Content-Type": "video/mp4", "Content-Length": str(len(payload))},
+                payload=payload,
+            )
+        return _FakeTransferResponse(
+            status=403, url=req_url,
+            headers={"Content-Type": "text/html"}, payload=b"Access Denied",
+        )
+
+    calls = _install_fake_transfer(monkeypatch, handler)
+
+    # Cookie-less transfer is refused, exactly like the live TikTok CDN.
+    refused = asyncio.run(
+        share_runtime._download_trusted_video(url, max_bytes=19 * 1024 * 1024)
+    )
+    assert refused is None
+    out = capsys.readouterr().out
+    # The rejection is diagnosable server-side: status + host only, and the
+    # log line never carries the signed URL query or any cookie value.
+    assert "status=403" in out
+    assert "host=v16-webapp-prime.us.tiktok.com" in out
+    assert "token=<redacted>" not in out
+
+    # The same transfer with the extractor-session cookies succeeds.
+    delivered = asyncio.run(
+        share_runtime._download_trusted_video(
+            url, max_bytes=19 * 1024 * 1024,
+            request_cookies={"ttwid": "TTWID-SECRET"},
+        )
+    )
+    assert delivered is not None
+    assert delivered.size_bytes == len(payload)
+    delivered.file.close()
+    assert "ttwid=TTWID-SECRET" in str(calls[-1][1].get("Cookie") or "")
+    assert "TTWID-SECRET" not in capsys.readouterr().out
+
+
+def test_session_cookies_are_dropped_on_cross_host_redirect(monkeypatch) -> None:
+    payload = b"\x00\x00\x00\x18ftypmp42" + b"v" * 64
+    origin = "https://v16-webapp-prime.us.tiktok.com/video.mp4?token=<redacted>"
+    other = "https://cdn.other-example.net/video.mp4"
+
+    def handler(req_url, headers):
+        if req_url == origin:
+            return _FakeTransferResponse(
+                status=302, url=req_url, headers={"Location": other},
+            )
+        return _FakeTransferResponse(
+            status=200, url=req_url,
+            headers={"Content-Type": "video/mp4", "Content-Length": str(len(payload))},
+            payload=payload,
+        )
+
+    calls = _install_fake_transfer(monkeypatch, handler)
+    delivered = asyncio.run(
+        share_runtime._download_trusted_video(
+            origin, max_bytes=19 * 1024 * 1024,
+            request_cookies={"ttwid": "TTWID-SECRET"},
+        )
+    )
+    assert delivered is not None
+    delivered.file.close()
+    assert "ttwid=TTWID-SECRET" in str(calls[0][1].get("Cookie") or "")
+    # The redirected request to a different host must not carry the cookies.
+    assert "Cookie" not in calls[1][1]
+
+
+def test_resolved_progressive_passes_cookies_to_downloader(monkeypatch) -> None:
+    from stoney_verify.share_router_media_resolver import MediaResolution
+
+    primary = "https://v16-webapp-prime.us.tiktok.com/hd.mp4?token=<redacted>"
+    alternate = "https://v19-webapp-prime.us.tiktok.com/sd.mp4?token=<redacted>"
+    resolution = MediaResolution(
+        source_url="https://www.tiktok.com/@mega_flicks/video/7718866957616925982",
+        canonical_url="https://www.tiktok.com/@mega_flicks/video/7718866957616925982",
+        identity="tiktok:7718866957616925982",
+        provider="tiktok", delivery="progressive",
+        media_url=primary, ext="mp4",
+        request_cookies=(("ttwid", "TTWID-SECRET"),),
+        alternate_progressive=((alternate, ()),),
+        alternate_request_cookies=((("ttwid", "TTWID-SECRET"),),),
+    )
+    attempts = []
+
+    async def fake_download(url, *, max_bytes, request_headers=None, request_cookies=None):
+        attempts.append((url, request_cookies))
+        if url == alternate and request_cookies == {"ttwid": "TTWID-SECRET"}:
+            return SimpleNamespace(source_url=url, size_bytes=10, file="video")
+        return None
+
+    monkeypatch.setattr(share_runtime, "_download_trusted_video", fake_download)
+    result = asyncio.run(
+        share_runtime._download_resolved_progressive(resolution, max_bytes=19 * 1024 * 1024)
+    )
+    assert result.source_url == alternate
+    assert attempts[0] == (primary, {"ttwid": "TTWID-SECRET"})
+    assert attempts[1] == (alternate, {"ttwid": "TTWID-SECRET"})
