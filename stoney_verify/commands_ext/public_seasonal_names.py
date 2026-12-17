@@ -24,9 +24,14 @@ def _summary(result: dict[str, Any]) -> str:
         lines.append(f"Already correct: **{result.get('already', 0)}**")
         lines.append(f"Opted out (left alone): **{result.get('opted_out', 0)}**")
     else:
-        lines.append("Original names restored.")
+        if result.get("retry_pending"):
+            lines.append(f"Restore will retry automatically for **{result['retry_pending']}** member(s).")
+        else:
+            lines.append("Seasonal restore finished.")
         lines.append(f"Names changed: **{result.get('restored', 0)}**")
         lines.append(f"Already correct: **{result.get('already', 0)}**")
+    if result.get("preserved"):
+        lines.append(f"Names left as they were: **{result['preserved']}**")
     if skipped:
         reasons: dict[str, int] = {}
         for entry in skipped:
@@ -44,14 +49,14 @@ def _staff_embed() -> discord.Embed:
         description=(
             "Decorate every human member's server name for the holiday "
             "season. The style changes on its own through December and "
-            "every original name is restored on January 2.\n\n"
-            "**Apply now** snapshots everyone's current name first, then "
-            "applies today's style. Members who used the panel to take "
-            "their name off are never re-decorated.\n\n"
+            "the bot's names start being restored on January 2. Manual "
+            "nickname changes and opt-outs are left alone.\n\n"
+            "**Apply now** starts a season with one snapshot and applies "
+            "today's style. It cannot replace this season's saved names.\n\n"
             "**Post the member panel** puts the take-it-off / put-it-back / "
             "make-my-own panel in the profile role selector channel.\n\n"
-            "**Restore everyone now** puts every original name back and "
-            "turns the feature off."
+            "**Restore everyone now** starts restoring the names the bot "
+            "still controls. Temporary failures retry before it turns off."
         ),
         color=discord.Color.green(),
     )

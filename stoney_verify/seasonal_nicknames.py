@@ -33,6 +33,10 @@ the same store pattern as ``community_lfg_now`` — no new tables:
   gets their layout, not the phase default.
 - ``panel``: ``{"channel_id": int, "message_id": int}`` for the member panel.
 - ``last_run``: counts/reasons recorded by the most recent apply or restore.
+- ``last_applied``: nicknames the bot successfully set and still owns.
+- ``ownership_tracked``: distinguishes migrated state from a legacy receipt.
+- ``restore_due``: the season's Eastern restore date. A restore in progress
+  keeps only retryable members in ``last_applied``.
 
 The feature is enabled for The 420 Lobby only. Other guilds are refused by
 ``ALLOWED_GUILD_IDS`` no matter what their config says.
@@ -52,7 +56,9 @@ and anyone Discord refuses is recorded in the run result with the reason.
 
 import asyncio
 import time
-from datetime import datetime
+from collections import defaultdict
+from datetime import date, datetime
+from functools import wraps
 from typing import Any, Mapping
 from zoneinfo import ZoneInfo
 
@@ -73,6 +79,10 @@ WORKER_SWEEP_SECONDS = 1800
 _MAX_ATTEMPTS = 3
 _TASK: asyncio.Task | None = None
 _STARTED_BOTS: set[int] = set()
+_GUILD_LOCKS: defaultdict[int, asyncio.Lock] = defaultdict(asyncio.Lock)
+# The only season that could have been written before restore_due existed.
+_LEGACY_RESTORE_DUE = date(2027, 1, 2)
+_OWNERSHIP_CHECKPOINT_EDITS = 16
 
 PHASE_TEMPLATES: dict[str, str] = {
     "tree": "🎄 {base}",
@@ -290,6 +300,9 @@ def parse_state(cfg: Any) -> dict[str, Any]:
         "layouts": {},
         "panel": {"channel_id": 0, "message_id": 0},
         "last_run": {},
+        "last_applied": {},
+        "ownership_tracked": False,
+        "restore_due": "",
     }
     if not isinstance(row, Mapping):
         return state
@@ -327,6 +340,17 @@ def parse_state(cfg: Any) -> dict[str, Any]:
         }
     if isinstance(row.get("last_run"), Mapping):
         state["last_run"] = dict(row["last_run"])
+    state["ownership_tracked"] = row.get("ownership_tracked") is True
+    raw_applied = row.get("last_applied")
+    if state["ownership_tracked"] and isinstance(raw_applied, Mapping):
+        state["last_applied"] = {
+            key: nick for key, nick in raw_applied.items()
+            if key in state["snapshot"] and isinstance(nick, str) and 0 < _display_len(nick) <= NICK_LIMIT
+        }
+    try:
+        state["restore_due"] = date.fromisoformat(str(row.get("restore_due", ""))).isoformat()
+    except ValueError:
+        pass
     return state
 
 
@@ -359,6 +383,9 @@ def _state_payload(state: Mapping[str, Any]) -> dict[str, Any]:
             "message_id": str((state.get("panel") or {}).get("message_id") or ""),
         },
         "last_run": dict(state.get("last_run") or {}),
+        "last_applied": dict(state.get("last_applied") or {}),
+        "ownership_tracked": state.get("ownership_tracked") is True,
+        "restore_due": str(state.get("restore_due") or ""),
     }
 
 
@@ -396,7 +423,8 @@ async def _mutate_state(guild_id: int, mutate) -> dict[str, Any]:
             continue
         check = await get_guild_config(guild_id, refresh=True)
         if _is_unavailable(check):
-            return updated
+            # CAS alone does not verify that the settings persisted.
+            continue
         if _state_payload(parse_state(check)) == _state_payload(updated):
             return updated
         # The write did not stick (or was overwritten). Loop and retry
@@ -435,95 +463,238 @@ def _skip_reason(guild: Any, member: Any) -> str | None:
     return None
 
 
+def _serialized(func):
+    @wraps(func)
+    async def run(guild, *args, **kwargs):
+        async with _GUILD_LOCKS[int(guild.id)]:
+            return await func(guild, *args, **kwargs)
+    return run
+
+
+async def _load_state(guild: Any) -> dict[str, Any]:
+    cfg = await get_guild_config(int(guild.id), refresh=True)
+    if _is_unavailable(cfg):
+        raise SeasonalNamesError("Server settings are unavailable. Try again shortly.")
+    return parse_state(cfg)
+
+
+def _due_date(state: Mapping[str, Any]) -> date:
+    return date.fromisoformat(state["restore_due"]) if state.get("restore_due") else _LEGACY_RESTORE_DUE
+
+
+def _legacy_ownership(state: Mapping[str, Any]) -> dict[str, str]:
+    """Infer only unambiguous candidates from the previous full apply receipt.
+
+    A matching festive string on its own is not sufficient evidence. Trust a
+    same-phase receipt only when every snapshot member is accounted for by an
+    acknowledged edit or named skip; no unknown "already" or opt-out bucket.
+    Layouts can have changed after the receipt, so don't infer those entries.
+    """
+    phase = state.get("phase")
+    receipt = state.get("last_run") or {}
+    snapshot = state.get("snapshot") or {}
+    if (
+        phase not in PHASE_TEMPLATES or receipt.get("action") != "apply"
+        or receipt.get("phase") != phase or receipt.get("already") != 0
+        or receipt.get("opted_out") != 0 or type(receipt.get("applied")) is not int
+    ):
+        return {}
+    skips = receipt.get("skipped")
+    if not isinstance(skips, list) or not all(isinstance(x, Mapping) for x in skips):
+        return {}
+    excluded = {str(row.get("user_id")) for row in skips}
+    if not excluded <= snapshot.keys() or len(excluded) != len(skips):
+        return {}
+    if receipt["applied"] != len(snapshot) - len(excluded):
+        return {}
+    layouts = state.get("layouts") or {}
+    opted_out = state.get("opted_out") or set()
+    return {
+        key: decorate(str(entry.get("base") or ""), phase)
+        for key, entry in snapshot.items()
+        if key not in excluded and key not in layouts and _id(key) not in opted_out
+    }
+
+
+def _ensure_ownership(state: dict[str, Any]) -> dict[str, Any]:
+    if not state.get("ownership_tracked"):
+        state["last_applied"] = _legacy_ownership(state)
+        state["ownership_tracked"] = True
+    if not state.get("restore_due"):
+        state["restore_due"] = _LEGACY_RESTORE_DUE.isoformat()
+    return state
+
+
+def _discord_failure(exc: Exception) -> str:
+    if isinstance(exc, discord.NotFound):
+        return "not_in_guild"
+    if isinstance(exc, discord.Forbidden):
+        return "forbidden"
+    if isinstance(exc, discord.HTTPException):
+        return f"http_{exc.status}"
+    return type(exc).__name__
+
+
+def _retryable(reason: str) -> bool:
+    if reason in {"not_in_guild", "bot", "guild_owner", "forbidden"}:
+        return False
+    if reason.startswith("http_") and reason[5:].isdigit():
+        status = int(reason[5:])
+        return status >= 500 or status in {408, 409, 425, 429}
+    return True
+
+
+async def _current_member(guild: Any, user_id: int) -> tuple[Any, str | None]:
+    # Discord's cache can trail a manual nickname change. Read the member
+    # immediately before comparing, and never edit if that read isn't safe.
+    try:
+        if hasattr(guild, "fetch_member"):
+            member = await guild.fetch_member(user_id)
+        else:
+            member = guild.get_member(user_id) if hasattr(guild, "get_member") else None
+    except Exception as exc:
+        return None, _discord_failure(exc)
+    return member, _skip_reason(guild, member)
+
+
 async def _edit_nick(member: Any, nick: str | None) -> str | None:
     """Edit one nickname; return None on success or a short skip reason."""
     try:
         await member.edit(nick=nick, reason="Seasonal server names")
         return None
-    except discord.Forbidden:
-        return "forbidden"
-    except discord.HTTPException as exc:
-        return f"http_{exc.status}"
     except Exception as exc:  # never let one member abort the sweep
-        return type(exc).__name__
+        return _discord_failure(exc)
 
 
-async def apply_phase(guild: Any, phase: str, *, state: Mapping[str, Any] | None = None) -> dict[str, Any]:
-    """Apply one phase's decoration to every snapshotted human member."""
+async def apply_phase(
+    guild: Any, phase: str, *, state: Mapping[str, Any] | None = None,
+    initial: bool = False, checkpoint=None,
+) -> dict[str, Any]:
+    """Initial enrollment uses the snapshot; rollover edits bot-owned names only."""
     if phase not in PHASE_TEMPLATES:
         raise SeasonalNamesError(f"Unknown seasonal phase: {phase!r}")
     if state is None:
-        cfg = await get_guild_config(int(guild.id), refresh=True)
-        if _is_unavailable(cfg):
-            raise SeasonalNamesError("Server settings are unavailable. Try again shortly.")
-        state = parse_state(cfg)
+        state = await _load_state(guild)
+    owned = dict(state.get("last_applied") or {})
     result: dict[str, Any] = {
         "action": "apply", "phase": phase, "applied": 0, "already": 0,
-        "opted_out": 0, "skipped": [],
+        "opted_out": 0, "preserved": 0, "skipped": [],
     }
     opted_out = state.get("opted_out") or set()
+    dirty = 0
     for user_key, entry in sorted((state.get("snapshot") or {}).items()):
         user_id = _id(user_key)
         if user_id in opted_out:
             result["opted_out"] += 1
             continue
-        member = guild.get_member(user_id) if hasattr(guild, "get_member") else None
-        reason = _skip_reason(guild, member)
+        if not initial and user_key not in owned:
+            result["preserved"] += 1
+            continue
+        member, reason = await _current_member(guild, user_id)
         if reason:
-            result["skipped"].append({"user_id": str(user_id), "reason": reason})
+            result["skipped"].append({"user_id": user_key, "reason": reason})
             continue
         wanted = target_nick(state, user_id, phase)
         if wanted is None:
             continue
-        if getattr(member, "nick", None) == wanted:
+        current = getattr(member, "nick", None)
+        expected = entry.get("nick") if initial and user_key not in owned else owned.get(user_key)
+        if current != expected:
+            # A manual edit (including clearing a nickname) beats the bot.
+            if user_key in owned:
+                del owned[user_key]
+                dirty += 1
+            result["preserved"] += 1
+        elif current == wanted:
             result["already"] += 1
-            continue
-        reason = await _edit_nick(member, wanted)
-        if reason:
-            result["skipped"].append({"user_id": str(user_id), "reason": reason})
         else:
-            result["applied"] += 1
-        await asyncio.sleep(EDIT_DELAY_SECONDS)
+            reason = await _edit_nick(member, wanted)
+            if reason:
+                result["skipped"].append({"user_id": user_key, "reason": reason})
+            else:
+                owned[user_key] = wanted
+                dirty += 1
+                result["applied"] += 1
+            await asyncio.sleep(EDIT_DELAY_SECONDS)
+        if checkpoint is not None and dirty >= _OWNERSHIP_CHECKPOINT_EDITS:
+            await checkpoint(owned)
+            dirty = 0
+    if checkpoint is not None and dirty:
+        await checkpoint(owned)
     return result
 
 
-async def restore_all(guild: Any, *, state: Mapping[str, Any] | None = None) -> dict[str, Any]:
-    """Restore every snapshot original exactly (None clears the nickname)."""
+async def restore_all(
+    guild: Any, *, state: Mapping[str, Any] | None = None, pending: dict[str, str] | None = None,
+) -> dict[str, Any]:
+    """Restore only proven bot edits; retain temporary failures for another sweep."""
     if state is None:
-        cfg = await get_guild_config(int(guild.id), refresh=True)
-        if _is_unavailable(cfg):
-            raise SeasonalNamesError("Server settings are unavailable. Try again shortly.")
-        state = parse_state(cfg)
+        state = await _load_state(guild)
+    owned = state.get("last_applied") or {}
     result: dict[str, Any] = {
-        "action": "restore", "restored": 0, "already": 0, "skipped": [],
+        "action": "restore", "restored": 0, "already": 0, "preserved": 0,
+        "retry_pending": 0, "skipped": [],
     }
-    for user_key, entry in sorted((state.get("snapshot") or {}).items()):
-        user_id = _id(user_key)
-        member = guild.get_member(user_id) if hasattr(guild, "get_member") else None
-        reason = _skip_reason(guild, member)
-        if reason:
-            result["skipped"].append({"user_id": str(user_id), "reason": reason})
+    opted_out = state.get("opted_out") or set()
+    for key, expected in sorted(owned.items()):
+        entry = (state.get("snapshot") or {}).get(key)
+        if not isinstance(entry, Mapping) or _id(key) in opted_out:
+            result["preserved"] += 1
             continue
-        original = entry.get("nick")
-        if getattr(member, "nick", None) == original:
-            result["already"] += 1
-            continue
-        reason = await _edit_nick(member, original)
-        if reason:
-            result["skipped"].append({"user_id": str(user_id), "reason": reason})
-        else:
+        member, reason = await _current_member(guild, _id(key))
+        if not reason:
+            current = getattr(member, "nick", None)
+            original = entry.get("nick")
+            if current == original:
+                result["already"] += 1
+                continue
+            if current != expected:
+                result["preserved"] += 1
+                continue
+            reason = await _edit_nick(member, original)
+            await asyncio.sleep(EDIT_DELAY_SECONDS)
+        if not reason:
             result["restored"] += 1
-        await asyncio.sleep(EDIT_DELAY_SECONDS)
+        elif _retryable(reason):
+            if pending is not None:
+                pending[key] = expected
+            result["retry_pending"] += 1
+        else:
+            result["skipped"].append({"user_id": key, "reason": reason})
     return result
 
 
+async def _apply_and_record(guild: Any, phase: str, state: Mapping[str, Any], *, initial=False):
+    async def checkpoint(owned):
+        def record(latest):
+            latest["last_applied"] = dict(owned)
+            return latest
+        await _mutate_state(int(guild.id), record)
+
+    result = await apply_phase(guild, phase, state=state, initial=initial, checkpoint=checkpoint)
+
+    def finish(latest):
+        latest["phase"] = phase
+        latest["last_run"] = result
+        return latest
+
+    await _mutate_state(int(guild.id), finish)
+    return result
+
+
+@_serialized
 async def enable_and_apply(guild: Any) -> dict[str, Any]:
-    """Staff action: snapshot everyone live, enable, apply today's phase."""
+    """Staff action: enroll once without replacing an active season's snapshot."""
     if int(guild.id) not in ALLOWED_GUILD_IDS:
         raise SeasonalNamesError("Seasonal server names are only enabled for The 420 Lobby.")
-    phase = phase_for_date(datetime.now(EASTERN))
-    if phase is None or phase == RESTORE_PHASE:
+    today = datetime.now(EASTERN).date()
+    phase = phase_for_date(today)
+    if phase not in PHASE_TEMPLATES:
         raise SeasonalNamesError("Today is outside the seasonal name window (Dec 8 - Jan 1).")
+    due = date(today.year + (today.month == 12), 1, 2)
+    existing = await _load_state(guild)
+    if existing.get("enabled") or (existing.get("snapshot") and _due_date(existing) == due):
+        raise SeasonalNamesError("This season already has a snapshot. Apply now will not replace it.")
     members = list(getattr(guild, "members", []) or [])
     if not members and hasattr(guild, "fetch_members"):
         members = [member async for member in guild.fetch_members(limit=None)]
@@ -531,79 +702,101 @@ async def enable_and_apply(guild: Any) -> dict[str, Any]:
     if not snapshot:
         raise SeasonalNamesError("No human members were found to snapshot.")
 
-    def apply(state):
+    def enroll(state):
+        if state.get("enabled") or (state.get("snapshot") and _due_date(state) == due):
+            raise SeasonalNamesError("This season already has a snapshot. Apply now will not replace it.")
+        state.update({
+            "enabled": True, "phase": "", "snapshot": snapshot, "opted_out": set(),
+            "layouts": {}, "last_applied": {}, "ownership_tracked": True,
+            "restore_due": due.isoformat(), "last_run": {},
+        })
+        return state
+
+    state = await _mutate_state(int(guild.id), enroll)
+    return await _apply_and_record(guild, phase, state, initial=True)
+
+
+async def _restore_and_record(guild: Any) -> dict[str, Any]:
+    def start(state):
+        if not state.get("snapshot"):
+            raise SeasonalNamesError("There is no seasonal name snapshot to restore from.")
+        _ensure_ownership(state)
+        state["phase"] = RESTORE_PHASE  # persist manual restore intent across a restart
         state["enabled"] = True
-        state["phase"] = phase
-        state["snapshot"] = snapshot
-        state["opted_out"] = set()
         return state
 
-    state = await _mutate_state(int(guild.id), apply)
-    result = await apply_phase(guild, phase, state=state)
+    state = await _mutate_state(int(guild.id), start)
+    pending: dict[str, str] = {}
+    result = await restore_all(guild, state=state, pending=pending)
+    previous = state.get("last_run") or {}
+    if previous.get("action") == "restore":
+        for key in ("restored", "already", "preserved"):
+            count = previous.get(key)
+            if type(count) is int and count >= 0:
+                result[key] += count
+        skips = previous.get("skipped")
+        if isinstance(skips, list):
+            result["skipped"] = [row for row in skips if isinstance(row, Mapping)] + result["skipped"]
 
-    def record(state):
-        state["last_run"] = result
-        return state
-
-    await _mutate_state(int(guild.id), record)
-    return result
-
-
-async def restore_everyone_now(guild: Any) -> dict[str, Any]:
-    """Staff action: restore all originals now and disable the feature."""
-    cfg = await get_guild_config(int(guild.id), refresh=True)
-    if _is_unavailable(cfg):
-        raise SeasonalNamesError("Server settings are unavailable. Try again shortly.")
-    state = parse_state(cfg)
-    if not state.get("snapshot"):
-        raise SeasonalNamesError("There is no seasonal name snapshot to restore from.")
-    result = await restore_all(guild, state=state)
-
-    def finish(state):
-        state["enabled"] = False
-        state["phase"] = ""
-        state["last_run"] = result
-        return state
+    def finish(latest):
+        latest["enabled"] = bool(pending)
+        latest["phase"] = RESTORE_PHASE if pending else ""
+        latest["last_applied"] = pending
+        latest["last_run"] = result
+        return latest
 
     await _mutate_state(int(guild.id), finish)
     return result
 
 
+@_serialized
+async def restore_everyone_now(guild: Any) -> dict[str, Any]:
+    """Staff action: restore bot-owned names and keep temporary failures queued."""
+    if int(guild.id) not in ALLOWED_GUILD_IDS:
+        raise SeasonalNamesError("Seasonal server names are only enabled for The 420 Lobby.")
+    return await _restore_and_record(guild)
+
+
+@_serialized
 async def member_opt_out(guild: Any, member: Any) -> str:
     """Panel action: restore this member's original name and remember it."""
     user_id = int(member.id)
-    cfg = await get_guild_config(int(guild.id), refresh=True)
-    if _is_unavailable(cfg):
-        raise SeasonalNamesError("Server settings are unavailable. Try again shortly.")
-    state = parse_state(cfg)
+    state = _ensure_ownership(await _load_state(guild))
+    if not state.get("enabled") or state.get("phase") == RESTORE_PHASE:
+        raise SeasonalNamesError("Seasonal names are not turned on right now.")
     entry = (state.get("snapshot") or {}).get(str(user_id))
     if not isinstance(entry, Mapping):
         raise SeasonalNamesError("You do not have a seasonal name to take off.")
-    reason = _skip_reason(guild, member)
+    member, reason = await _current_member(guild, user_id)
     if reason == "guild_owner":
         raise SeasonalNamesError("Discord does not let the bot change the server owner's name.")
     if reason:
         raise SeasonalNamesError("Your name could not be changed right now. Try again shortly.")
-    failure = await _edit_nick(member, entry.get("nick"))
-    if failure:
-        raise SeasonalNamesError("Discord would not change your name right now. Try again shortly.")
+    expected = state["last_applied"].get(str(user_id))
+    changed = expected is not None and getattr(member, "nick", None) == expected
+    if changed:
+        failure = await _edit_nick(member, entry.get("nick"))
+        if failure:
+            raise SeasonalNamesError("Discord would not change your name right now. Try again shortly.")
 
     def apply(state):
-        state.setdefault("opted_out", set()).add(user_id)
+        _ensure_ownership(state)
+        state["opted_out"].add(user_id)
+        state["last_applied"].pop(str(user_id), None)
         return state
 
     await _mutate_state(int(guild.id), apply)
-    return "Your seasonal name is off and your original name is back. It will stay off for the rest of the season."
+    if changed:
+        return "Your original name is back, and seasonal names are off for you."
+    return "Seasonal names are off for you. Your current name was left as it is."
 
 
+@_serialized
 async def member_opt_in(guild: Any, member: Any) -> str:
     """Panel action: re-apply the current phase style for this member."""
     user_id = int(member.id)
-    cfg = await get_guild_config(int(guild.id), refresh=True)
-    if _is_unavailable(cfg):
-        raise SeasonalNamesError("Server settings are unavailable. Try again shortly.")
-    state = parse_state(cfg)
-    if not state.get("enabled"):
+    state = _ensure_ownership(await _load_state(guild))
+    if not state.get("enabled") or state.get("phase") == RESTORE_PHASE:
         raise SeasonalNamesError("Seasonal names are not turned on right now.")
     phase = phase_for_date(datetime.now(EASTERN))
     if phase is None or phase == RESTORE_PHASE or phase not in PHASE_TEMPLATES:
@@ -611,24 +804,28 @@ async def member_opt_in(guild: Any, member: Any) -> str:
     entry = (state.get("snapshot") or {}).get(str(user_id))
     if not isinstance(entry, Mapping):
         raise SeasonalNamesError("You do not have a seasonal name to put back.")
-    reason = _skip_reason(guild, member)
+    member, reason = await _current_member(guild, user_id)
     if reason == "guild_owner":
         raise SeasonalNamesError("Discord does not let the bot change the server owner's name.")
     if reason:
         raise SeasonalNamesError("Your name could not be changed right now. Try again shortly.")
 
-    failure = await _edit_nick(member, target_nick(state, user_id, phase))
+    wanted = target_nick(state, user_id, phase)
+    failure = await _edit_nick(member, wanted)
     if failure:
         raise SeasonalNamesError("Discord would not change your name right now. Try again shortly.")
 
     def apply(state):
-        state.setdefault("opted_out", set()).discard(user_id)
+        _ensure_ownership(state)
+        state["opted_out"].discard(user_id)
+        state["last_applied"][str(user_id)] = wanted
         return state
 
     await _mutate_state(int(guild.id), apply)
     return "Your seasonal name is back on. Welcome back to the festivities!"
 
 
+@_serialized
 async def member_make_own(guild: Any, member: Any, *, placement: str, pieces: Any) -> str:
     """Panel action: save this member's own layout and put it on.
 
@@ -638,11 +835,8 @@ async def member_make_own(guild: Any, member: Any, *, placement: str, pieces: An
     on for a member who had taken it off.
     """
     user_id = int(member.id)
-    cfg = await get_guild_config(int(guild.id), refresh=True)
-    if _is_unavailable(cfg):
-        raise SeasonalNamesError("Server settings are unavailable. Try again shortly.")
-    state = parse_state(cfg)
-    if not state.get("enabled"):
+    state = _ensure_ownership(await _load_state(guild))
+    if not state.get("enabled") or state.get("phase") == RESTORE_PHASE:
         raise SeasonalNamesError("Seasonal names are not turned on right now.")
     phase = phase_for_date(datetime.now(EASTERN))
     if phase is None or phase == RESTORE_PHASE or phase not in PHASE_TEMPLATES:
@@ -650,7 +844,7 @@ async def member_make_own(guild: Any, member: Any, *, placement: str, pieces: An
     entry = (state.get("snapshot") or {}).get(str(user_id))
     if not isinstance(entry, Mapping):
         raise SeasonalNamesError("You do not have a seasonal name to arrange.")
-    reason = _skip_reason(guild, member)
+    member, reason = await _current_member(guild, user_id)
     if reason == "guild_owner":
         raise SeasonalNamesError("Discord does not let the bot change the server owner's name.")
     if reason:
@@ -672,8 +866,10 @@ async def member_make_own(guild: Any, member: Any, *, placement: str, pieces: An
         raise SeasonalNamesError("Discord would not change your name right now. Try again shortly.")
 
     def apply(state):
-        state.setdefault("layouts", {})[str(user_id)] = layout
-        state.setdefault("opted_out", set()).discard(user_id)
+        _ensure_ownership(state)
+        state["layouts"][str(user_id)] = layout
+        state["opted_out"].discard(user_id)
+        state["last_applied"][str(user_id)] = wanted
         return state
 
     await _mutate_state(int(guild.id), apply)
@@ -690,11 +886,11 @@ def panel_embed() -> discord.Embed:
         description=(
             "For the holiday season, everyone in the server got a festive "
             "version of their server name. The style changes a few times "
-            "through December, and on January 2 every name goes back to "
-            "exactly what it was before.\n\n"
+            "through December. Starting January 2, the bot restores the names "
+            "it still controls. A name you changed yourself is left alone.\n\n"
             "**Do not love it?** Tap **Take my seasonal name off** and your "
-            "original name comes right back — and it stays off for the rest "
-            "of the season.\n\n"
+            "name goes back if it still has the bot's decoration. Your "
+            "opt-out lasts for the rest of the season.\n\n"
             "**Changed your mind?** Tap **Put my seasonal name back** any "
             "time and the current festive style goes right back on.\n\n"
             "**Want it your way?** Tap **Make my own** to arrange this "
@@ -929,45 +1125,37 @@ async def post_panel(guild: Any) -> dict[str, Any]:
     return {"channel_id": int(channel.id), "message_id": int(message.id)}
 
 
+@_serialized
+async def _advance_guild(guild: Any) -> None:
+    state = await _load_state(guild)
+    if not state.get("enabled") or not state.get("snapshot"):
+        return
+    now = datetime.now(EASTERN)
+    guild_id = int(guild.id)
+    if state.get("phase") == RESTORE_PHASE or now.date() >= _due_date(state):
+        result = await _restore_and_record(guild)
+        print(
+            f"🎄 seasonal_names guild={guild_id} restored={result['restored']}"
+            f" pending={result['retry_pending']}"
+        )
+        return
+    phase = phase_for_date(now)
+    if phase not in PHASE_TEMPLATES or phase == state.get("phase"):
+        return
+    state = await _mutate_state(guild_id, _ensure_ownership)
+    result = await _apply_and_record(guild, phase, state)
+    print(f"🎄 seasonal_names guild={guild_id} phase={phase} applied={result['applied']}")
+
+
 async def _daily_check(bot: Any) -> None:
-    """One rollover pass: apply a new phase, or restore on Jan 2."""
+    """Roll over or resume overdue restoration without a same-day dependency."""
     for guild_id in sorted(ALLOWED_GUILD_IDS):
         guild = bot.get_guild(guild_id)
-        if guild is None:
-            continue
-        try:
-            cfg = await get_guild_config(guild_id, refresh=True)
-            if _is_unavailable(cfg):
-                continue
-            state = parse_state(cfg)
-            if not state.get("enabled") or not state.get("snapshot"):
-                continue
-            phase = phase_for_date(datetime.now(EASTERN))
-            if phase is None or phase == state.get("phase"):
-                continue
-            if phase == RESTORE_PHASE:
-                result = await restore_all(guild, state=state)
-
-                def finish(state, result=result):
-                    state["enabled"] = False
-                    state["phase"] = ""
-                    state["last_run"] = result
-                    return state
-
-                await _mutate_state(guild_id, finish)
-                print(f"🎄 seasonal_names guild={guild_id} restored={result.get('restored')} season over")
-            else:
-                result = await apply_phase(guild, phase, state=state)
-
-                def advance(state, result=result, phase=phase):
-                    state["phase"] = phase
-                    state["last_run"] = result
-                    return state
-
-                await _mutate_state(guild_id, advance)
-                print(f"🎄 seasonal_names guild={guild_id} phase={phase} applied={result.get('applied')}")
-        except Exception as exc:
-            print(f"⚠️ seasonal_names guild={guild_id} err={type(exc).__name__}")
+        if guild is not None:
+            try:
+                await _advance_guild(guild)
+            except Exception as exc:
+                print(f"⚠️ seasonal_names guild={guild_id} err={type(exc).__name__}")
 
 
 async def _worker(bot: Any) -> None:

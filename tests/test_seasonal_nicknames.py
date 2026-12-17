@@ -261,6 +261,7 @@ def test_apply_phase_rerenders_saved_layouts_at_rollover(monkeypatch):
     members = {1: _FakeMember(1, nick="❄️ 🎄 User1 🎁 ❄️")}
     state = _state({"1": {"nick": None, "base": "User1"}})
     state["layouts"] = {"1": {"placement": "back", "pieces": ["🎄", "🎁"]}}
+    state["last_applied"] = {"1": members[1].nick}
     guild = _FakeGuild(members)
     result = asyncio.run(sn.apply_phase(guild, "snow_single", state=state))
     assert result["applied"] == 1
@@ -378,7 +379,7 @@ def test_apply_phase_skips_and_reasons(monkeypatch):
     }
     snapshot["5"] = {"nick": None, "base": "User5"}  # left the guild
     guild = _FakeGuild(members)
-    result = asyncio.run(sn.apply_phase(guild, "tree", state=_state(snapshot, opted_out={2})))
+    result = asyncio.run(sn.apply_phase(guild, "tree", state=_state(snapshot, opted_out={2}), initial=True))
     assert result["applied"] == 1
     assert result["opted_out"] == 1
     reasons = {entry["user_id"]: entry["reason"] for entry in result["skipped"]}
@@ -398,7 +399,9 @@ def test_restore_all_restores_exact_originals(monkeypatch):
         "2": {"nick": "Ally", "base": "Ally"},
     }
     guild = _FakeGuild(members)
-    result = asyncio.run(sn.restore_all(guild, state=_state(snapshot)))
+    state = _state(snapshot)
+    state["last_applied"] = {str(uid): member.nick for uid, member in members.items()}
+    result = asyncio.run(sn.restore_all(guild, state=state))
     assert result["restored"] == 2
     assert members[1].nick is None  # cleared, not replaced
     assert members[2].nick == "Ally"
@@ -409,7 +412,9 @@ def test_apply_phase_is_idempotent(monkeypatch):
     members = {1: _FakeMember(1, nick="🎄 Alice")}
     snapshot = {"1": {"nick": None, "base": "Alice"}}
     guild = _FakeGuild(members)
-    result = asyncio.run(sn.apply_phase(guild, "tree", state=_state(snapshot)))
+    state = _state(snapshot)
+    state["last_applied"] = {"1": "🎄 Alice"}
+    result = asyncio.run(sn.apply_phase(guild, "tree", state=state))
     assert result["applied"] == 0 and result["already"] == 1
     assert members[1].edits == []
 
@@ -531,3 +536,259 @@ def test_target_nick_honors_saved_layout():
     # The same layout re-renders on the next phase from the snapshot base.
     assert sn.target_nick(state, 111, "snow") == "Alice ❄️"
     assert sn.target_nick(state, 111, "full") == "Alice ❄️ 🎄 🎁"
+
+
+# ---------------------------------------------------------------- safe rollover and restart recovery
+
+def _clock(monkeypatch, year, month, day):
+    instant = _et(year, month, day)
+
+    class Frozen(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return instant.astimezone(tz) if tz else instant.replace(tzinfo=None)
+
+    monkeypatch.setattr(sn, "datetime", Frozen)
+
+
+def _owned_state(snapshot, owned, *, opted_out=(), due="2027-01-02"):
+    return {
+        **_state(snapshot, opted_out), "ownership_tracked": True,
+        "last_applied": owned, "restore_due": due,
+    }
+
+
+def test_legacy_same_phase_full_receipt_migrates_without_resnapshot(monkeypatch):
+    _clock(monkeypatch, 2026, 12, 15)
+    monkeypatch.setattr(sn, "EDIT_DELAY_SECONDS", 0)
+    snapshot = {str(i): {"nick": None, "base": f"User{i}"} for i in range(1, 6)}
+    legacy = {
+        **_state(snapshot, opted_out={5}),
+        "panel": {"channel_id": 33, "message_id": 44},
+        "last_run": {
+            "action": "apply", "phase": "tree", "applied": 4,
+            "already": 0, "opted_out": 0,
+            "skipped": [{"user_id": "4", "reason": "forbidden"}],
+        },
+    }
+    store = _FakeStore(legacy)
+    _wire_store(monkeypatch, store)
+    members = {
+        1: _FakeMember(1, "🎄 User1"),
+        2: _FakeMember(2, "My own name"),
+        3: _FakeMember(3, None),  # member cleared the nickname after bot applied
+        4: _FakeMember(4, "🎄 User4"),  # matches the old target only by coincidence
+        5: _FakeMember(5, "Keep this"),
+    }
+    asyncio.run(sn._advance_guild(_FakeGuild(members)))
+    state = _stored_state(store)
+    assert state["snapshot"] == snapshot
+    assert state["opted_out"] == {5}
+    assert state["panel"] == {"channel_id": 33, "message_id": 44}
+    assert state["last_applied"] == {"1": "❄️ User1 ❄️"}
+    assert state["restore_due"] == "2027-01-02"
+    assert members[1].edits == ["❄️ User1 ❄️"]
+    assert all(not members[i].edits for i in (2, 3, 4, 5))
+
+
+def test_legacy_uncertain_or_custom_names_are_not_claimed():
+    state = _state({
+        "1": {"nick": None, "base": "One"}, "2": {"nick": None, "base": "Two"},
+    })
+    state["last_run"] = {
+        "action": "apply", "phase": "tree", "applied": 1,
+        "already": 1, "opted_out": 0, "skipped": [],
+    }
+    assert sn._legacy_ownership(state) == {}
+    state["last_run"].update(applied=2, already=0)
+    state["layouts"] = {"1": {"placement": "back", "pieces": None}}
+    assert sn._legacy_ownership(state) == {"2": "🎄 Two"}
+    state["last_run"]["phase"] = "snow"
+    assert sn._legacy_ownership(state) == {}
+
+
+def test_rollover_checks_discord_fresh_then_retires_manual_override(monkeypatch):
+    _clock(monkeypatch, 2026, 12, 15)
+    stale = _FakeMember(1, "🎄 Alice")
+    live = _FakeMember(1, "Manual")
+    guild = _FakeGuild({1: stale})
+
+    async def fetch_member(user_id):
+        assert user_id == 1
+        return live
+
+    guild.fetch_member = fetch_member
+    state = _owned_state({"1": {"nick": None, "base": "Alice"}}, {"1": "🎄 Alice"})
+    store = _FakeStore(sn._state_payload(state))
+    _wire_store(monkeypatch, store)
+    asyncio.run(sn._advance_guild(guild))
+    assert live.edits == stale.edits == []
+    assert _stored_state(store)["last_applied"] == {}
+    # Returning to the same text later doesn't hand ownership back to the bot.
+    live.nick = "🎄 Alice"
+    _clock(monkeypatch, 2026, 12, 22)
+    asyncio.run(sn._advance_guild(guild))
+    assert live.edits == []
+
+
+def test_missed_restore_day_catches_up_and_retries_only_pending(monkeypatch):
+    _clock(monkeypatch, 2027, 1, 3)
+    monkeypatch.setattr(sn, "EDIT_DELAY_SECONDS", 0)
+    members = {i: _FakeMember(i, f"🎄 User{i}") for i in range(1, 7)}
+    members[2].nick = "My manual choice"
+    members[5].fail = True  # Discord permanently forbids this write
+    members[6].nick = None  # original already restored
+    guild = _FakeGuild(members)
+    touched = []
+
+    async def first_fetch(user_id):
+        touched.append(user_id)
+        if user_id == 4:
+            raise TimeoutError("Discord is temporarily unavailable")
+        return members[user_id]
+
+    guild.fetch_member = first_fetch
+    snapshot = {str(i): {"nick": None, "base": f"User{i}"} for i in members}
+    owned = {str(i): f"🎄 User{i}" for i in members}
+    store = _FakeStore(sn._state_payload(_owned_state(snapshot, owned, opted_out={3})))
+    _wire_store(monkeypatch, store)
+    asyncio.run(sn._advance_guild(guild))
+    state = _stored_state(store)
+    assert state["enabled"] is True
+    assert state["phase"] == sn.RESTORE_PHASE
+    assert state["last_applied"] == {"4": "🎄 User4"}
+    assert state["last_run"]["retry_pending"] == 1
+    assert state["last_run"]["skipped"] == [{"user_id": "5", "reason": "forbidden"}]
+    assert touched == [1, 2, 4, 5, 6]
+    assert members[1].edits == [None]
+    assert not any(members[i].edits for i in (2, 3, 4, 5, 6))
+
+    async def recovered_fetch(user_id):
+        assert user_id == 4
+        return members[user_id]
+
+    # Reload through the persisted config, as on a fresh worker.
+    guild.fetch_member = recovered_fetch
+    _clock(monkeypatch, 2027, 1, 4)
+    asyncio.run(sn._advance_guild(guild))
+    state = _stored_state(store)
+    assert state["enabled"] is False
+    assert state["last_run"]["restored"] == 2
+    assert state["last_run"]["retry_pending"] == 0
+    assert len(state["last_run"]["skipped"]) == 1
+    assert state["last_applied"] == {}
+    assert state["snapshot"] == snapshot
+    assert state["opted_out"] == {3}
+    assert members[4].edits == [None]
+    asyncio.run(sn._advance_guild(guild))
+    assert members[4].edits == [None]
+
+
+def test_staff_enabling_again_cannot_replace_original_snapshot(monkeypatch):
+    _clock(monkeypatch, 2026, 12, 15)
+    snapshot = {"1": {"nick": None, "base": "Alice"}}
+    store = _FakeStore(sn._state_payload(_owned_state(snapshot, {}, opted_out={1})))
+    _wire_store(monkeypatch, store)
+    import pytest
+
+    with pytest.raises(sn.SeasonalNamesError, match="will not replace"):
+        asyncio.run(sn.enable_and_apply(_FakeGuild({1: _FakeMember(1, "manual")})))
+    assert store.cas_calls == 0
+    assert _stored_state(store)["snapshot"] == snapshot
+    assert _stored_state(store)["opted_out"] == {1}
+
+
+def test_opt_out_does_not_undo_newer_manual_change(monkeypatch):
+    member = _FakeMember(1, "Manual")
+    guild = _FakeGuild({1: member})
+    snapshot = {"1": {"nick": None, "base": "Alice"}}
+    state = _owned_state(snapshot, {"1": "🎄 Alice"})
+    store = _FakeStore(sn._state_payload(state))
+    _wire_store(monkeypatch, store)
+    message = asyncio.run(sn.member_opt_out(guild, member))
+    assert "left as it is" in message
+    assert member.edits == []
+    assert _stored_state(store)["opted_out"] == {1}
+    assert _stored_state(store)["last_applied"] == {}
+
+
+def test_staff_manual_restore_stays_queued_on_retryable_write(monkeypatch):
+    _clock(monkeypatch, 2026, 12, 15)
+    monkeypatch.setattr(sn, "EDIT_DELAY_SECONDS", 0)
+    snapshot = {"1": {"nick": "Original", "base": "Original"}}
+    state = _owned_state(snapshot, {"1": "🎄 Original"})
+    store = _FakeStore(sn._state_payload(state))
+    _wire_store(monkeypatch, store)
+    member = _FakeMember(1, "🎄 Original")
+    guild = _FakeGuild({1: member})
+    original_edit = member.edit
+
+    async def transient(**kwargs):
+        raise TimeoutError("restoration temporarily unavailable")
+
+    member.edit = transient
+    result = asyncio.run(sn.restore_everyone_now(guild))
+    assert result["retry_pending"] == 1
+    assert _stored_state(store)["phase"] == sn.RESTORE_PHASE
+    member.edit = original_edit
+    _clock(monkeypatch, 2026, 12, 16)
+    asyncio.run(sn._advance_guild(guild))
+    assert member.nick == "Original"
+    assert not _stored_state(store)["enabled"]
+
+
+def test_state_write_does_not_claim_success_on_unavailable_readback(monkeypatch):
+    payload = sn._state_payload(_state({}))
+    store = _FakeStore(payload)
+    _wire_store(monkeypatch, store)
+
+    async def get(guild_id, refresh=False):
+        if store.cas_calls:
+            return {"source": "unavailable:test"}
+        return await store.get(guild_id, refresh=refresh)
+
+    monkeypatch.setattr(sn, "get_guild_config", get)
+    import pytest
+
+    with pytest.raises(sn.SeasonalNamesError, match="unavailable"):
+        asyncio.run(sn._mutate_state(1, lambda state: {**state, "enabled": False}))
+
+
+def test_first_enrollment_sets_due_date_and_tracks_success(monkeypatch):
+    _clock(monkeypatch, 2027, 12, 10)
+    monkeypatch.setattr(sn, "EDIT_DELAY_SECONDS", 0)
+    store = _FakeStore()
+    _wire_store(monkeypatch, store)
+    member = _FakeMember(1, "Original")
+    guild = _FakeGuild({1: member})
+    guild.members = [member]
+    result = asyncio.run(sn.enable_and_apply(guild))
+    assert result["applied"] == 1
+    state = _stored_state(store)
+    assert state["last_applied"] == {"1": "🎄 Original"}
+    assert state["restore_due"] == "2028-01-02"
+    assert state["snapshot"] == {"1": {"nick": "Original", "base": "Original"}}
+
+
+def test_daily_worker_does_not_wait_for_january_2_again(monkeypatch):
+    _clock(monkeypatch, 2027, 12, 16)
+    monkeypatch.setattr(sn, "EDIT_DELAY_SECONDS", 0)
+    member = _FakeMember(1, "🎄 Old")
+    guild = _FakeGuild({1: member})
+    bot = SimpleNamespace(get_guild=lambda guild_id: guild if guild_id == guild.id else None)
+    snapshot = {"1": {"nick": "Old", "base": "Old"}}
+    store = _FakeStore(sn._state_payload(_owned_state(snapshot, {"1": "🎄 Old"})))
+    _wire_store(monkeypatch, store)
+    # Last year's active flag didn't turn off because of a missed restore.
+    # December's new phase must not run over that old snapshot.
+    asyncio.run(sn._daily_check(bot))
+    assert member.edits == ["Old"]
+    assert not _stored_state(store)["enabled"]
+
+
+def test_staff_summary_does_not_report_pending_restore_completed():
+    from stoney_verify.commands_ext.public_seasonal_names import _summary
+
+    summary = _summary({"action": "restore", "retry_pending": 1, "restored": 2})
+    assert "retry automatically" in summary
+    assert "restore finished" not in summary.lower()
