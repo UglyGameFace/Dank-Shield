@@ -58,6 +58,23 @@ POSITIVES = [
     "dead in here",
     "DEAD SERVER",
     "wow, dead chat again",
+    # slang pack (2026-12-18)
+    "ts shii dead af",
+    "ts shii dead",
+    "nah ts dead",
+    "ts is ded",
+    "this shit dead",
+    "this shii is dead",
+    "this place dead",
+    "dead asf",
+    "dead asl",
+    "ts dead asl",
+    "dead as hell",
+    "server ded",
+    "chat ded",
+    "vc ded rn",
+    "ded af",
+    "ded in here",
 ]
 
 NEGATIVES = [
@@ -77,6 +94,16 @@ NEGATIVES = [
     "this chat is great",
     "",
     "dead",
+    # slang pack negatives: the laughing sense and other non-complaints
+    "im dead af",
+    "i'm dead af rn 😭",
+    "that clip got me dead af",
+    "he had me dead",
+    "that movie was dead af funny",
+    "bro fell dead af",
+    "my phone ded",
+    "dedicated to the grind",
+    "whats dead may never die",
 ]
 
 
