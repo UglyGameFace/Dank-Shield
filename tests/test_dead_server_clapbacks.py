@@ -976,10 +976,10 @@ def test_status_embed_shows_total_only_when_positive() -> None:
             {clap.ENABLED_KEY: True, clap.STATS_KEY: {"users": {}, "total": 7}}
         )
     )
-    joined = "\n".join(str(field.value) for field in with_total.fields)
-    assert "7" in joined
-    names = [str(field.name) for field in with_total.fields]
-    assert "Clapbacks fired" in names
+    # The total rides in the description: the mobile panel enforcer caps
+    # this embed's field count, so it must not add a field.
+    assert "7" in str(with_total.description or "")
 
     zero = clapback_status_embed(parse_clapback_config({clap.ENABLED_KEY: True}))
-    assert "Clapbacks fired" not in [str(field.name) for field in zero.fields]
+    assert "fired so far" not in str(zero.description or "")
+    assert len(with_total.fields) == len(zero.fields)
