@@ -24,6 +24,16 @@ Design notes:
 - A member who joined within the last 24 hours gets the new-joiner lines
   only: "you just got here" is the most specific fact about them, so it
   wins over every other category, including DIDNT_PING.
+- Receipts + escalation: every actual fire increments a durable per-user
+  complaint count stored in guild config under
+  ``dead_server_clapback_stats`` (written with the guild-config
+  compare-and-swap, in-memory fallback on any storage failure). The
+  count tiers the reply: 1 = normal rotation, 2 = REPEAT, 3+ = CHRONIC.
+  Tier lines may state measured receipts -- the complainer's days since
+  their last observed non-complaint message, and how many distinct
+  people typed in the channel in the last 15 minutes (both tracked
+  in-memory by this listener; unknown after a restart, and a template
+  needing an unknown fact is skipped, never guessed).
 """
 
 import random
@@ -36,7 +46,7 @@ from typing import Any, Awaitable, Callable, Mapping, Optional
 import discord
 
 from .community_pings_service import parse_community_pings, toke_role_ids
-from .guild_config import get_guild_config
+from .guild_config import compare_and_swap_guild_config_key, get_guild_config
 
 
 ENABLED_KEY = "dead_server_clapbacks_enabled"
@@ -44,6 +54,10 @@ PING_ROLE_KEY = "clapback_ping_role_id"
 CHANNEL_COOLDOWN_KEY = "dead_server_clapback_channel_cooldown_seconds"
 USER_COOLDOWN_KEY = "dead_server_clapback_user_cooldown_seconds"
 LINES_KEY = "dead_server_clapback_lines"
+STATS_KEY = "dead_server_clapback_stats"
+STATS_WRITE_SOURCE = "dead_server_clapbacks_stats"
+STATS_MAX_USERS = 200
+STATS_CAS_ATTEMPTS = 3
 
 DEFAULT_CHANNEL_COOLDOWN_SECONDS = 10 * 60
 DEFAULT_USER_COOLDOWN_SECONDS = 60 * 60
@@ -56,6 +70,8 @@ CATEGORY_ORIGINS = "origins"
 CATEGORY_VC_PARADOX = "vc_paradox"
 CATEGORY_GENERIC = "generic"
 CATEGORY_NEW_JOINER = "new_joiner"
+CATEGORY_REPEAT = "repeat"
+CATEGORY_CHRONIC = "chronic"
 CATEGORIES = (
     CATEGORY_DIDNT_PING,
     CATEGORY_LIVES,
@@ -63,7 +79,16 @@ CATEGORIES = (
     CATEGORY_VC_PARADOX,
     CATEGORY_GENERIC,
     CATEGORY_NEW_JOINER,
+    CATEGORY_REPEAT,
+    CATEGORY_CHRONIC,
 )
+
+# Receipt windows for the in-memory observations this listener keeps.
+RECENT_TYPERS_WINDOW_SECONDS = 15 * 60
+DAYS_AWAY_MIN_SECONDS = 2 * 24 * 60 * 60
+_LAST_SEEN_CAP = 2000
+_RECENT_CHANNELS_CAP = 500
+_RECENT_TYPERS_PER_CHANNEL_CAP = 200
 
 # A member whose join is younger than this is a "new joiner": if they
 # immediately call the server dead, only the new-joiner lines are eligible.
@@ -117,6 +142,20 @@ BUILTIN_LINES: dict[str, tuple[str, ...]] = {
         "you just joined. you haven't even seen the server yet and it's dead? ok",
         "walked in 2 minutes ago and declared the party over. stay awhile, you ARE the party",
         "brand new and already complaining. at least look around first, damn",
+    ),
+    CATEGORY_REPEAT: (
+        "'dead server' count for you: {count}. conversations started by you: still 0",
+        "back again with 'dead server'? that's {count} now. starting a conversation is also an option",
+        "your last message in here was {days_away} days ago and it's 'dead server'. YOU are the quiet part 💀",
+        "{recent_typers} people just typed in here in the last 15 minutes. dead to who, exactly?",
+        "second verse, same as the first. say something worth answering and watch it come alive",
+    ),
+    CATEGORY_CHRONIC: (
+        "that's {count} 'dead server' complaints now. it's your whole personality in here at this point",
+        "your last message in here was {days_away} days ago, but sure, the SERVER is the inactive one",
+        "{recent_typers} people typed in here in the last 15 minutes and you still typed 'dead'. incredible scenes",
+        "at {count} complaints the server gets a restraining order. start a conversation instead",
+        "you've spent more time declaring this server dead than actually talking in it. {count} declarations and counting",
     ),
 }
 
@@ -276,6 +315,65 @@ def _custom_lines(raw: Any) -> dict[str, tuple[str, ...]]:
     return out
 
 
+def parse_clapback_stats(raw: Any) -> dict[str, Any]:
+    """Normalize the durable stats blob: {"users": {uid: {...}}, "total": int}.
+
+    Tolerant by design -- a malformed blob reads as empty rather than
+    breaking the runtime; the next successful CAS write replaces it.
+    """
+    users: dict[str, dict[str, Any]] = {}
+    total = 0
+    if isinstance(raw, Mapping):
+        total = max(0, _safe_int(raw.get("total"), 0))
+        raw_users = raw.get("users")
+        if isinstance(raw_users, Mapping):
+            for key, entry in raw_users.items():
+                uid = _safe_int(key, 0)
+                if uid <= 0 or not isinstance(entry, Mapping):
+                    continue
+                users[str(uid)] = {
+                    "count": max(0, _safe_int(entry.get("count"), 0)),
+                    "last_at": str(entry.get("last_at") or ""),
+                }
+    return {"users": users, "total": total}
+
+
+def stats_user_count(stats: Mapping[str, Any], user_id: int) -> int:
+    users = stats.get("users") if isinstance(stats, Mapping) else None
+    if isinstance(users, Mapping):
+        entry = users.get(str(int(user_id)))
+        if isinstance(entry, Mapping):
+            return max(0, _safe_int(entry.get("count"), 0))
+    return 0
+
+
+def build_updated_stats(
+    stats: Mapping[str, Any], user_id: int, *, last_at: str
+) -> tuple[dict[str, Any], int]:
+    """Return (new blob, this user's new count) with one fire added.
+
+    Prunes to at most ``STATS_MAX_USERS`` users, dropping the lowest
+    counts first and, among equals, the oldest ``last_at``.
+    """
+    normalized = parse_clapback_stats(stats)
+    users: dict[str, dict[str, Any]] = dict(normalized["users"])
+    uid = str(int(user_id))
+    new_count = stats_user_count(normalized, user_id) + 1
+    users[uid] = {"count": new_count, "last_at": str(last_at or "")}
+    if len(users) > STATS_MAX_USERS:
+        def prune_rank(item: tuple[str, dict[str, Any]]) -> tuple[int, str, str]:
+            entry = item[1]
+            return (
+                _safe_int(entry.get("count"), 0),
+                str(entry.get("last_at") or ""),
+                item[0],
+            )
+
+        keep = sorted(users.items(), key=prune_rank, reverse=True)[:STATS_MAX_USERS]
+        users = dict(keep)
+    return {"users": users, "total": int(normalized["total"]) + 1}, new_count
+
+
 @dataclass(frozen=True)
 class ClapbackConfig:
     enabled: bool = False
@@ -283,9 +381,14 @@ class ClapbackConfig:
     channel_cooldown_seconds: int = DEFAULT_CHANNEL_COOLDOWN_SECONDS
     user_cooldown_seconds: int = DEFAULT_USER_COOLDOWN_SECONDS
     lines: Mapping[str, tuple[str, ...]] = field(default_factory=dict)
+    stats: Mapping[str, Any] = field(default_factory=dict)
 
     def lines_for(self, category: str) -> tuple[str, ...]:
         return tuple(self.lines.get(category) or BUILTIN_LINES.get(category) or ())
+
+    @property
+    def stats_total(self) -> int:
+        return max(0, _safe_int(self.stats.get("total"), 0)) if self.stats else 0
 
 
 def parse_clapback_config(config: Optional[Mapping[str, Any]]) -> ClapbackConfig:
@@ -302,6 +405,7 @@ def parse_clapback_config(config: Optional[Mapping[str, Any]]) -> ClapbackConfig
         ),
         user_cooldown_seconds=max(0, min(int(user_cooldown), MAX_USER_COOLDOWN_SECONDS)),
         lines=_custom_lines(source.get(LINES_KEY)),
+        stats=parse_clapback_stats(source.get(STATS_KEY)),
     )
 
 
@@ -367,11 +471,58 @@ def eligible_categories(
     return tuple(categories)
 
 
-def render_line(template: str, *, ping_role_name: str = "") -> str:
+_PLACEHOLDER_PATTERN = re.compile(r"\{(count|days_away|recent_typers)\}")
+
+
+def _line_facts(
+    *, count: int, days_away: Optional[int], recent_typers: Optional[int]
+) -> dict[str, int]:
+    facts: dict[str, int] = {"count": int(count)}
+    if days_away is not None:
+        facts["days_away"] = int(days_away)
+    if recent_typers is not None:
+        facts["recent_typers"] = int(recent_typers)
+    return facts
+
+
+def _fillable_lines(
+    lines: tuple[str, ...], facts: Mapping[str, int]
+) -> list[str]:
+    """Lines whose placeholders can all be filled from measured facts."""
+    return [
+        line
+        for line in lines
+        if all(name in facts for name in _PLACEHOLDER_PATTERN.findall(line))
+    ]
+
+
+def tier_category(count: int) -> Optional[str]:
+    """Escalation category for this fire's complaint count (None = tier 1)."""
+    if int(count) >= 3:
+        return CATEGORY_CHRONIC
+    if int(count) == 2:
+        return CATEGORY_REPEAT
+    return None
+
+
+def render_line(
+    template: str,
+    *,
+    ping_role_name: str = "",
+    count: Optional[int] = None,
+    days_away: Optional[int] = None,
+    recent_typers: Optional[int] = None,
+) -> str:
     name = " ".join(str(ping_role_name or "").split()).strip()
+    text = str(template)
     if name and name != "Stoners":
-        return str(template).replace("Stoners", name)
-    return str(template)
+        text = text.replace("Stoners", name)
+    facts = _line_facts(
+        count=int(count or 0), days_away=days_away, recent_typers=recent_typers
+    )
+    for key, value in facts.items():
+        text = text.replace("{" + key + "}", str(value))
+    return text
 
 
 def pick_clapback_line(
@@ -382,22 +533,54 @@ def pick_clapback_line(
     last_line: str = "",
     rng: Optional[random.Random] = None,
     new_joiner: bool = False,
+    count: int = 1,
+    days_away: Optional[int] = None,
+    recent_typers: Optional[int] = None,
 ) -> Optional[tuple[str, str]]:
-    """Pick (category, rendered line); never repeats ``last_line`` if avoidable."""
+    """Pick (category, rendered line); never repeats ``last_line`` if avoidable.
+
+    New joiners draw only NEW_JOINER (existing precedence). Otherwise a
+    repeat/chronic tier (by this fire's complaint ``count``) wins over
+    the normal categories when it has a line whose placeholders can all
+    be filled from the measured facts; a tier with no fillable line
+    falls back to normal selection.
+    """
     picker = rng or random
-    categories = [
-        category
-        for category in eligible_categories(
-            ping_role_id=config.ping_role_id, did_ping=did_ping, new_joiner=new_joiner
+    facts = _line_facts(count=count, days_away=days_away, recent_typers=recent_typers)
+
+    def render(template: str) -> str:
+        return render_line(
+            template,
+            ping_role_name=ping_role_name,
+            count=count,
+            days_away=days_away,
+            recent_typers=recent_typers,
         )
-        if config.lines_for(category)
-    ]
+
+    if not new_joiner:
+        tier = tier_category(count)
+        if tier is not None:
+            tier_lines = _fillable_lines(config.lines_for(tier), facts)
+            if tier_lines:
+                rendered = [render(line) for line in tier_lines]
+                choices = [line for line in rendered if line != last_line] or rendered
+                return tier, picker.choice(choices)
+
+    categories = []
+    fillable: dict[str, list[str]] = {}
+    for category in eligible_categories(
+        ping_role_id=config.ping_role_id, did_ping=did_ping, new_joiner=new_joiner
+    ):
+        lines = _fillable_lines(config.lines_for(category), facts)
+        if lines:
+            categories.append(category)
+            fillable[category] = lines
     if not categories:
         return None
     category = picker.choice(categories)
-    lines = config.lines_for(category)
-    choices = [line for line in lines if line != last_line] or list(lines)
-    return category, render_line(picker.choice(choices), ping_role_name=ping_role_name)
+    rendered = [render(line) for line in fillable[category]]
+    choices = [line for line in rendered if line != last_line] or rendered
+    return category, picker.choice(choices)
 
 
 # ---------------------------------------------------------------------------
@@ -481,19 +664,141 @@ class DeadServerClapbackRuntime:
         config_loader: Optional[Callable[[int], Awaitable[Mapping[str, Any]]]] = None,
         rng: Optional[random.Random] = None,
         clock: Optional[Callable[[], float]] = None,
+        stats_writer: Optional[Callable[..., Awaitable[tuple[bool, Any]]]] = None,
     ) -> None:
         self.bot = bot
         self._config_loader = config_loader
         self._rng = rng or random.Random()
         self._clock = clock or time.monotonic
+        self._stats_writer = stats_writer
         self._channel_last: dict[tuple[int, int], float] = {}
         self._user_last: dict[tuple[int, int], float] = {}
         self._last_line: dict[int, str] = {}
+        # Receipt observations (in-memory only; unknown after a restart).
+        self._last_seen: dict[tuple[int, int], float] = {}
+        self._recent_typers: dict[tuple[int, int], dict[int, float]] = {}
+        # In-memory complaint counts, used only when durable stats fail.
+        self._fallback_counts: dict[tuple[int, int], int] = {}
 
     async def _load_config(self, guild_id: int) -> Mapping[str, Any]:
         if self._config_loader is not None:
             return await self._config_loader(int(guild_id))
         return await get_guild_config(int(guild_id))
+
+    # -- receipts ------------------------------------------------------
+
+    def _observe_message(
+        self, *, guild_id: int, channel_id: int, user_id: int
+    ) -> None:
+        """Remember a NON-complaint message for later receipts."""
+        now = float(self._clock())
+        key = (guild_id, user_id)
+        self._last_seen[key] = now
+        if len(self._last_seen) > _LAST_SEEN_CAP:
+            oldest = sorted(self._last_seen.items(), key=lambda item: item[1])
+            for stale_key, _ in oldest[: len(self._last_seen) - _LAST_SEEN_CAP]:
+                self._last_seen.pop(stale_key, None)
+        channel_key = (guild_id, channel_id)
+        typers = self._recent_typers.setdefault(channel_key, {})
+        typers[user_id] = now
+        cutoff = now - RECENT_TYPERS_WINDOW_SECONDS
+        for typer_id, seen_at in list(typers.items()):
+            if seen_at < cutoff:
+                typers.pop(typer_id, None)
+        if len(typers) > _RECENT_TYPERS_PER_CHANNEL_CAP:
+            oldest = sorted(typers.items(), key=lambda item: item[1])
+            for stale_id, _ in oldest[: len(typers) - _RECENT_TYPERS_PER_CHANNEL_CAP]:
+                typers.pop(stale_id, None)
+        if len(self._recent_typers) > _RECENT_CHANNELS_CAP:
+            active = sorted(
+                self._recent_typers.items(),
+                key=lambda item: max(item[1].values(), default=0.0),
+            )
+            for stale_key, _ in active[: len(self._recent_typers) - _RECENT_CHANNELS_CAP]:
+                self._recent_typers.pop(stale_key, None)
+
+    def _receipts(
+        self, *, guild_id: int, channel_id: int, user_id: int
+    ) -> tuple[Optional[int], Optional[int]]:
+        """(days_away, recent_typers) -- each None when not measured/eligible."""
+        now = float(self._clock())
+        days_away: Optional[int] = None
+        last_seen = self._last_seen.get((guild_id, user_id))
+        if last_seen is not None:
+            gap = now - last_seen
+            if gap >= DAYS_AWAY_MIN_SECONDS:
+                days_away = int(gap // (24 * 60 * 60))
+        recent_typers: Optional[int] = None
+        typers = self._recent_typers.get((guild_id, channel_id)) or {}
+        cutoff = now - RECENT_TYPERS_WINDOW_SECONDS
+        distinct = {
+            typer_id
+            for typer_id, seen_at in typers.items()
+            if seen_at >= cutoff and typer_id != user_id
+        }
+        if len(distinct) >= 3:
+            recent_typers = len(distinct)
+        return days_away, recent_typers
+
+    # -- durable complaint counts --------------------------------------
+
+    async def _increment_complaint_count(
+        self, guild_id: int, user_id: int, raw_config: Mapping[str, Any]
+    ) -> int:
+        """Add one fire to the durable stats blob; return the user's count.
+
+        CAS loop (up to ``STATS_CAS_ATTEMPTS``): read the current blob,
+        build the incremented one, compare-and-swap. Any storage failure
+        or exhausted contention falls back to an in-memory count for
+        this process -- the clapback still fires either way.
+        """
+        writer = self._stats_writer or compare_and_swap_guild_config_key
+        current_raw: Any = (
+            raw_config.get(STATS_KEY) if isinstance(raw_config, Mapping) else None
+        )
+        known = parse_clapback_stats(current_raw)
+        for _attempt in range(STATS_CAS_ATTEMPTS):
+            new_blob, new_count = build_updated_stats(
+                known,
+                user_id,
+                last_at=datetime.now(timezone.utc).isoformat(),
+            )
+            try:
+                applied, _saved = await writer(
+                    int(guild_id),
+                    STATS_KEY,
+                    expected=current_raw,
+                    value=new_blob,
+                    source=STATS_WRITE_SOURCE,
+                )
+            except Exception as exc:
+                _log(
+                    f"stats write failed guild={guild_id}: "
+                    f"{type(exc).__name__}: {exc}"
+                )
+                break
+            if applied:
+                self._fallback_counts[(guild_id, user_id)] = new_count
+                return new_count
+            # Contention: someone else wrote first. Reload and retry
+            # from their blob so neither fire is lost.
+            try:
+                fresh = await self._load_config(guild_id)
+            except Exception:
+                break
+            if not isinstance(fresh, Mapping):
+                break
+            current_raw = fresh.get(STATS_KEY)
+            known = parse_clapback_stats(current_raw)
+        fallback_key = (guild_id, user_id)
+        count = max(
+            self._fallback_counts.get(fallback_key, 0),
+            stats_user_count(parse_clapback_stats(raw_config.get(STATS_KEY)), user_id)
+            if isinstance(raw_config, Mapping)
+            else 0,
+        ) + 1
+        self._fallback_counts[fallback_key] = count
+        return count
 
     def _cooldown_blocked(
         self, config: ClapbackConfig, *, guild_id: int, channel_id: int, user_id: int
@@ -546,13 +851,21 @@ class DeadServerClapbackRuntime:
         elif not isinstance(channel, (discord.TextChannel, discord.Thread)):
             return False
 
-        content = str(getattr(message, "content", "") or "")
-        if not matches_dead_server_complaint(content):
-            return False
-
         guild_id = _safe_int(getattr(guild, "id", 0), 0)
         author_id = _safe_int(getattr(author, "id", 0), 0)
         channel_id = _safe_int(getattr(channel, "id", 0), 0)
+
+        content = str(getattr(message, "content", "") or "")
+        if not matches_dead_server_complaint(content):
+            # Ordinary chat: remember it for receipts, nothing more.
+            # Complaints never update these maps -- a complainer's
+            # "last message" means their last real message.
+            if guild_id > 0 and author_id > 0 and channel_id > 0:
+                self._observe_message(
+                    guild_id=guild_id, channel_id=channel_id, user_id=author_id
+                )
+            return False
+
         if guild_id <= 0 or author_id <= 0 or channel_id <= 0:
             return False
 
@@ -599,6 +912,16 @@ class DeadServerClapbackRuntime:
                 if role is not None:
                     role_name = str(getattr(role, "name", "") or "")
 
+        # This fire counts (guardrails and cooldowns have passed, so
+        # blocked/exempt attempts never reach here). The count tiers
+        # the reply; receipts come from this process's observations.
+        days_away, recent_typers = self._receipts(
+            guild_id=guild_id, channel_id=channel_id, user_id=author_id
+        )
+        complaint_count = await self._increment_complaint_count(
+            guild_id, author_id, raw_config
+        )
+
         picked = pick_clapback_line(
             config,
             did_ping=did_ping,
@@ -606,6 +929,9 @@ class DeadServerClapbackRuntime:
             last_line=self._last_line.get(guild_id, ""),
             rng=self._rng,
             new_joiner=new_joiner,
+            count=complaint_count,
+            days_away=days_away,
+            recent_typers=recent_typers,
         )
         if picked is None:
             return False
@@ -650,11 +976,13 @@ def dead_server_clapback_runtime(bot: Any) -> Optional[DeadServerClapbackRuntime
 __all__ = [
     "BUILTIN_LINES",
     "CATEGORIES",
+    "CATEGORY_CHRONIC",
     "CATEGORY_DIDNT_PING",
     "CATEGORY_GENERIC",
     "CATEGORY_LIVES",
     "CATEGORY_NEW_JOINER",
     "CATEGORY_ORIGINS",
+    "CATEGORY_REPEAT",
     "CATEGORY_VC_PARADOX",
     "CHANNEL_COOLDOWN_KEY",
     "ClapbackConfig",
@@ -665,7 +993,9 @@ __all__ = [
     "LINES_KEY",
     "NEW_JOINER_WINDOW",
     "PING_ROLE_KEY",
+    "STATS_KEY",
     "USER_COOLDOWN_KEY",
+    "build_updated_stats",
     "dead_server_clapback_runtime",
     "eligible_categories",
     "ensure_dead_server_clapback_runtime",
@@ -674,7 +1004,10 @@ __all__ = [
     "message_mentions_ping_role",
     "normalize_message_text",
     "parse_clapback_config",
+    "parse_clapback_stats",
     "pick_clapback_line",
     "render_line",
     "resolve_ping_role_id",
+    "stats_user_count",
+    "tier_category",
 ]

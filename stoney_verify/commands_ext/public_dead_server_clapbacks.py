@@ -81,6 +81,10 @@ def clapback_status_embed(
     ping_role_name: str = "",
 ) -> discord.Embed:
     state = "▶️ On" if config.enabled else "⏸️ Off"
+    if config.stats_total > 0:
+        # Folded into the description, not a new field: the mobile panel
+        # enforcer caps this embed's field count at its base of 4.
+        state += f" • **{config.stats_total}** fired so far in this server"
     embed = discord.Embed(
         title="💀 Dead Server Clapbacks",
         description=(
