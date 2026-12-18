@@ -108,6 +108,12 @@ def clapback_status_embed(
             ),
             inline=False,
         )
+    if config.stats_total > 0:
+        embed.add_field(
+            name="Clapbacks fired",
+            value=f"**{config.stats_total}** so far in this server.",
+            inline=False,
+        )
     embed.add_field(
         name="Cooldowns",
         value=(

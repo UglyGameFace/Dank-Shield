@@ -620,3 +620,366 @@ def test_clapback_destination_routes_to_existing_panel(monkeypatch) -> None:
     asyncio.run(surface._route_feature(interaction, "dead_server_clapbacks"))
 
     fake_open.assert_awaited_once_with(interaction)
+
+
+# ---------------------------------------------------------------------------
+# Receipts + escalation: stats blob, tiers, receipts
+# ---------------------------------------------------------------------------
+
+NO_COOLDOWNS = {
+    clap.CHANNEL_COOLDOWN_KEY: 0,
+    clap.USER_COOLDOWN_KEY: 0,
+}
+ENABLED_NO_CD = {**ENABLED, **NO_COOLDOWNS}
+
+
+class _StatsStore:
+    """Fake durable stats store shared by a CAS writer and a loader."""
+
+    def __init__(self, initial=None, *, fail: bool = False, contention_once: bool = False):
+        self.blob = initial
+        self.fail = fail
+        self.contention_once = contention_once
+        self.writes: list = []
+
+    async def cas(self, guild_id, key, *, expected, value, source):
+        assert key == clap.STATS_KEY
+        if self.fail:
+            raise RuntimeError("supabase is down")
+        if self.contention_once:
+            self.contention_once = False
+            # Another process fires first: blob moves, this CAS loses.
+            other, _ = clap.build_updated_stats(
+                clap.parse_clapback_stats(self.blob), 4242, last_at="2026-12-18T00:00:00+00:00"
+            )
+            self.blob = other
+            return False, {}
+        if self.blob != expected:
+            return False, {}
+        self.blob = value
+        self.writes.append(value)
+        return True, {}
+
+    def loader(self, base: dict):
+        store = self
+
+        async def load(_guild_id: int):
+            config = dict(base)
+            if store.blob is not None:
+                config[clap.STATS_KEY] = store.blob
+            return config
+
+        return load
+
+
+def _runtime_with_store(store: _StatsStore, config: dict, clock=None):
+    return DeadServerClapbackRuntime(
+        SimpleNamespace(),
+        config_loader=store.loader(config),
+        rng=random.Random(11),
+        clock=clock or _Clock(),
+        stats_writer=store.cas,
+    )
+
+
+def test_stats_blob_shape_and_parse() -> None:
+    blob, count = clap.build_updated_stats({}, USER_ID, last_at="2026-12-18T00:00:00+00:00")
+    assert count == 1
+    assert blob == {
+        "users": {str(USER_ID): {"count": 1, "last_at": "2026-12-18T00:00:00+00:00"}},
+        "total": 1,
+    }
+    blob2, count2 = clap.build_updated_stats(blob, USER_ID, last_at="2026-12-18T01:00:00+00:00")
+    assert count2 == 2
+    assert blob2["total"] == 2
+    # Malformed blobs read as empty, never crash.
+    assert clap.parse_clapback_stats(None) == {"users": {}, "total": 0}
+    assert clap.parse_clapback_stats({"users": {"x": {"count": "no"}}, "total": -5}) == {
+        "users": {},
+        "total": 0,
+    }
+    config = parse_clapback_config({clap.STATS_KEY: blob2})
+    assert config.stats_total == 2
+    assert clap.stats_user_count(config.stats, USER_ID) == 2
+
+
+def test_stats_pruning_drops_lowest_count_then_oldest() -> None:
+    users = {
+        str(1000 + i): {"count": 1, "last_at": f"2026-12-{(i % 28) + 1:02d}T00:00:00+00:00"}
+        for i in range(200)
+    }
+    # The brand-new user makes 201; one of the count-1 users must go.
+    blob, count = clap.build_updated_stats(
+        {"users": users, "total": 200}, 9999, last_at="2026-12-18T00:00:00+00:00"
+    )
+    assert count == 1
+    assert len(blob["users"]) == clap.STATS_MAX_USERS == 200
+    assert "9999" in blob["users"]
+    assert blob["total"] == 201
+    # A high-count user is never pruned over a low-count one.
+    users2 = {str(2000 + i): {"count": 1, "last_at": "2026-12-01T00:00:00+00:00"} for i in range(199)}
+    users2["7"] = {"count": 50, "last_at": "2026-01-01T00:00:00+00:00"}
+    blob2, _ = clap.build_updated_stats(
+        {"users": users2, "total": 248}, 9999, last_at="2026-12-18T00:00:00+00:00"
+    )
+    assert len(blob2["users"]) == 200
+    assert blob2["users"]["7"]["count"] == 50
+
+
+def test_count_increments_only_on_actual_fire() -> None:
+    store = _StatsStore()
+    runtime = _runtime_with_store(store, ENABLED)  # default cooldowns on
+    first = _message("dead server")
+    assert asyncio.run(runtime.on_message(first)) is True
+    assert clap.stats_user_count(store.blob, USER_ID) == 1
+    assert store.blob["total"] == 1
+
+    # Cooldown-blocked attempt: no increment.
+    blocked = _message("dead server")
+    assert asyncio.run(runtime.on_message(blocked)) is False
+    assert clap.stats_user_count(store.blob, USER_ID) == 1
+
+    # Exempt attempt (bot author): no increment.
+    exempt = _message("dead server", author=_member(777, bot=True))
+    assert asyncio.run(runtime.on_message(exempt)) is False
+    assert store.blob["total"] == 1
+
+    # Non-complaint: no increment.
+    plain = _message("hello everyone")
+    assert asyncio.run(runtime.on_message(plain)) is False
+    assert store.blob["total"] == 1
+
+
+def test_cas_contention_retries_and_counts_both_fires() -> None:
+    store = _StatsStore(contention_once=True)
+    runtime = _runtime_with_store(store, ENABLED_NO_CD)
+    message = _message("dead server")
+    assert asyncio.run(runtime.on_message(message)) is True
+    # The competing fire landed (user 4242) AND ours did too.
+    assert clap.stats_user_count(store.blob, 4242) == 1
+    assert clap.stats_user_count(store.blob, USER_ID) == 1
+    assert store.blob["total"] == 2
+
+
+def test_cas_failure_still_fires_with_in_memory_count() -> None:
+    store = _StatsStore(fail=True)
+    config = {
+        **ENABLED_NO_CD,
+        clap.LINES_KEY: {clap.CATEGORY_REPEAT: ["repeat fire number {count}"]},
+    }
+    runtime = _runtime_with_store(store, config)
+    first = _message("dead server")
+    assert asyncio.run(runtime.on_message(first)) is True
+    second = _message("dead server")
+    assert asyncio.run(runtime.on_message(second)) is True
+    # Second fire is tier 2 purely from the in-memory fallback count.
+    assert _reply_line(second) == "repeat fire number 2"
+    assert store.blob is None
+
+
+def test_tier_selection_at_counts_1_2_3() -> None:
+    config = parse_clapback_config(
+        {
+            clap.ENABLED_KEY: True,
+            clap.LINES_KEY: {
+                clap.CATEGORY_REPEAT: ["tier two, complaint {count}"],
+                clap.CATEGORY_CHRONIC: ["tier three, complaint {count}"],
+            },
+        }
+    )
+    picked = pick_clapback_line(config, did_ping=True, count=2, rng=random.Random(1))
+    assert picked == (clap.CATEGORY_REPEAT, "tier two, complaint 2")
+    picked = pick_clapback_line(config, did_ping=True, count=3, rng=random.Random(1))
+    assert picked == (clap.CATEGORY_CHRONIC, "tier three, complaint 3")
+    picked = pick_clapback_line(config, did_ping=True, count=9, rng=random.Random(1))
+    assert picked == (clap.CATEGORY_CHRONIC, "tier three, complaint 9")
+    # Count 1 never touches the tier categories.
+    for seed in range(30):
+        picked = pick_clapback_line(config, did_ping=True, count=1, rng=random.Random(seed))
+        assert picked is not None
+        assert picked[0] not in (clap.CATEGORY_REPEAT, clap.CATEGORY_CHRONIC)
+    assert clap.tier_category(1) is None
+    assert clap.tier_category(2) == clap.CATEGORY_REPEAT
+    assert clap.tier_category(3) == clap.CATEGORY_CHRONIC
+
+
+def test_runtime_escalates_across_fires() -> None:
+    store = _StatsStore()
+    config = {
+        **ENABLED_NO_CD,
+        clap.LINES_KEY: {
+            clap.CATEGORY_REPEAT: ["second time, {count} complaints"],
+            clap.CATEGORY_CHRONIC: ["chronic, {count} complaints"],
+        },
+    }
+    runtime = _runtime_with_store(store, config)
+    lines = []
+    for _ in range(3):
+        message = _message("dead server")
+        assert asyncio.run(runtime.on_message(message)) is True
+        lines.append(_reply_line(message))
+    assert lines[1] == "second time, 2 complaints"
+    assert lines[2] == "chronic, 3 complaints"
+    assert clap.stats_user_count(store.blob, USER_ID) == 3
+
+
+def test_new_joiner_beats_tier_3() -> None:
+    store = _StatsStore()
+    runtime = _runtime_with_store(store, ENABLED_NO_CD)
+    joined = datetime.now(timezone.utc) - timedelta(minutes=10)
+    for _ in range(3):
+        message = _message("dead server", author=_member(USER_ID, joined_at=joined))
+        assert asyncio.run(runtime.on_message(message)) is True
+        assert _reply_line(message) in BUILTIN_LINES[clap.CATEGORY_NEW_JOINER]
+    # The fires still counted -- escalation was outranked, not skipped.
+    assert clap.stats_user_count(store.blob, USER_ID) == 3
+
+
+def test_receipt_template_needs_its_fact_pick_level() -> None:
+    config = parse_clapback_config(
+        {
+            clap.ENABLED_KEY: True,
+            clap.LINES_KEY: {
+                clap.CATEGORY_REPEAT: ["your last message was {days_away} days ago"],
+            },
+        }
+    )
+    # Fact unknown: the only repeat line is ineligible -> normal fallback.
+    picked = pick_clapback_line(config, did_ping=True, count=2, rng=random.Random(1))
+    assert picked is not None
+    assert picked[0] != clap.CATEGORY_REPEAT
+    # Fact known: the receipt line renders with the real number.
+    picked = pick_clapback_line(
+        config, did_ping=True, count=2, days_away=9, rng=random.Random(1)
+    )
+    assert picked == (clap.CATEGORY_REPEAT, "your last message was 9 days ago")
+
+
+def test_days_away_receipt_at_runtime() -> None:
+    store = _StatsStore()
+    clock = _Clock()
+    config = {
+        **ENABLED_NO_CD,
+        clap.LINES_KEY: {
+            clap.CATEGORY_REPEAT: ["{days_away} days away, then 'dead server'"],
+        },
+    }
+    runtime = _runtime_with_store(store, config, clock=clock)
+    # A real message, then 9 days of silence.
+    assert asyncio.run(runtime.on_message(_message("hello everyone"))) is False
+    clock.now += 9 * 24 * 60 * 60
+    first = _message("dead server")
+    assert asyncio.run(runtime.on_message(first)) is True
+    second = _message("dead server")
+    assert asyncio.run(runtime.on_message(second)) is True
+    assert _reply_line(second) == "9 days away, then 'dead server'"
+
+
+def test_days_away_receipt_needs_two_full_days() -> None:
+    store = _StatsStore()
+    clock = _Clock()
+    config = {
+        **ENABLED_NO_CD,
+        clap.LINES_KEY: {
+            clap.CATEGORY_REPEAT: ["{days_away} days away"],
+        },
+    }
+    runtime = _runtime_with_store(store, config, clock=clock)
+    assert asyncio.run(runtime.on_message(_message("hello everyone"))) is False
+    clock.now += int(1.5 * 24 * 60 * 60)  # 1.5 days: below the 2-day floor
+    assert asyncio.run(runtime.on_message(_message("dead server"))) is True
+    second = _message("dead server")
+    assert asyncio.run(runtime.on_message(second)) is True
+    # Tier-2 line was ineligible, so a normal line fired instead.
+    assert _reply_line(second) != "1 days away"
+    assert "{" not in _reply_line(second)
+
+
+def test_recent_typers_receipt_at_runtime() -> None:
+    store = _StatsStore()
+    clock = _Clock()
+    config = {
+        **ENABLED_NO_CD,
+        clap.LINES_KEY: {
+            clap.CATEGORY_REPEAT: ["{recent_typers} people just typed in here"],
+        },
+    }
+    runtime = _runtime_with_store(store, config, clock=clock)
+    first = _message("dead server")
+    assert asyncio.run(runtime.on_message(first)) is True
+    # Only 2 other typers: below the >=3 threshold, tier line ineligible.
+    for uid in (401, 402):
+        assert asyncio.run(runtime.on_message(_message("hi", author=_member(uid)))) is False
+    second = _message("dead server")
+    assert asyncio.run(runtime.on_message(second)) is True
+    assert _reply_line(second) != "2 people just typed in here"
+    # A third distinct typer inside the window makes the receipt true.
+    assert asyncio.run(runtime.on_message(_message("hi", author=_member(403)))) is False
+    third = _message("dead server")
+    assert asyncio.run(runtime.on_message(third)) is True
+    # Third fire is tier 3; chronic has no override, but the repeat
+    # receipt line must not leak into it -- chronic built-ins render
+    # only with facts they can fill, and {recent_typers} IS known, so a
+    # chronic receipt line is acceptable; anything else must be a plain
+    # chronic/normal line with no unfilled placeholders.
+    assert "{" not in _reply_line(third)
+
+
+def test_recent_typers_receipt_line_at_repeat_tier() -> None:
+    store = _StatsStore()
+    clock = _Clock()
+    config = {
+        **ENABLED_NO_CD,
+        clap.LINES_KEY: {
+            clap.CATEGORY_REPEAT: ["{recent_typers} people just typed in here"],
+        },
+    }
+    runtime = _runtime_with_store(store, config, clock=clock)
+    for uid in (401, 402, 403):
+        assert asyncio.run(runtime.on_message(_message("hi", author=_member(uid)))) is False
+    assert asyncio.run(runtime.on_message(_message("dead server"))) is True
+    second = _message("dead server")
+    assert asyncio.run(runtime.on_message(second)) is True
+    assert _reply_line(second) == "3 people just typed in here"
+
+
+def test_custom_lines_replace_repeat_and_chronic_categories() -> None:
+    config = parse_clapback_config(
+        {
+            clap.LINES_KEY: {
+                clap.CATEGORY_REPEAT: ["custom repeat"],
+                clap.CATEGORY_CHRONIC: ["custom chronic"],
+            }
+        }
+    )
+    assert config.lines_for(clap.CATEGORY_REPEAT) == ("custom repeat",)
+    assert config.lines_for(clap.CATEGORY_CHRONIC) == ("custom chronic",)
+    assert config.lines_for(clap.CATEGORY_LIVES) == BUILTIN_LINES[clap.CATEGORY_LIVES]
+    assert clap.CATEGORY_REPEAT in clap.CATEGORIES
+    assert clap.CATEGORY_CHRONIC in clap.CATEGORIES
+
+
+def test_builtin_receipt_lines_have_only_known_placeholders() -> None:
+    import re as _re
+
+    allowed = {"{count}", "{days_away}", "{recent_typers}"}
+    for category in (clap.CATEGORY_REPEAT, clap.CATEGORY_CHRONIC):
+        assert len(BUILTIN_LINES[category]) == 5
+        for line in BUILTIN_LINES[category]:
+            assert set(_re.findall(r"\{[^}]+\}", line)) <= allowed
+            assert line.count("💀") + line.count("😭") <= 1
+
+
+def test_status_embed_shows_total_only_when_positive() -> None:
+    with_total = clapback_status_embed(
+        parse_clapback_config(
+            {clap.ENABLED_KEY: True, clap.STATS_KEY: {"users": {}, "total": 7}}
+        )
+    )
+    joined = "\n".join(str(field.value) for field in with_total.fields)
+    assert "7" in joined
+    names = [str(field.name) for field in with_total.fields]
+    assert "Clapbacks fired" in names
+
+    zero = clapback_status_embed(parse_clapback_config({clap.ENABLED_KEY: True}))
+    assert "Clapbacks fired" not in [str(field.name) for field in zero.fields]
