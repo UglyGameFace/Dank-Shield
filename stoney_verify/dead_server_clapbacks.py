@@ -212,26 +212,42 @@ def _safe_bool(value: Any, default: bool = False) -> bool:
 # ---------------------------------------------------------------------------
 
 _SUBJECT_PATTERNS = (
-    # "dead server / dead chat / dead vc"
-    re.compile(r"\bdead\s+(?:server|chat|vc)\b"),
+    # "dead server / dead chat / dead vc" (and the "ded" spellings)
+    re.compile(r"\b(?:dead|ded)\s+(?:server|chat|vc)\b"),
     # "server dead", "server is dead", "server's dead", "server is so dead",
-    # "chat dead", "vc is dead", ...
+    # "chat dead", "vc is ded", ...
     re.compile(
-        r"\b(?:server|chat|vc)(?:'s|\s+is(?:\s+(?:so|really|super))?|\s+(?:so|really|super))?\s+dead\b"
+        r"\b(?:server|chat|vc)(?:'s|\s+is(?:\s+(?:so|really|super))?|\s+(?:so|really|super))?\s+(?:dead|ded)\b"
     ),
-    # "this place is dead" / "place is dead"
-    re.compile(r"\b(?:this\s+)?place\s+is\s+(?:so\s+)?dead\b"),
+    # "this place is dead" / "place is dead" / "this place dead"
+    re.compile(r"\b(?:this\s+)?place\s+(?:is\s+)?(?:so\s+)?(?:dead|ded)\b"),
+    # Slang subjects: "ts" (this shit) and "this shit / this shii", with or
+    # without "is": "ts dead", "ts shii dead", "this shit is ded", ...
+    re.compile(
+        r"\bts\s+(?:(?:shii|shit)\s+)?(?:is\s+)?(?:so\s+)?(?:dead|ded)\b"
+    ),
+    re.compile(
+        r"\bthis\s+(?:shit|shii)\s+(?:is\s+)?(?:so\s+)?(?:dead|ded)\b"
+    ),
 )
 
 _STANDALONE_PATTERNS = (
-    re.compile(r"\bdead\s+af\b"),
-    re.compile(r"\bdead\s+in\s+here\b"),
+    re.compile(r"\b(?:dead|ded)\s+(?:af|asf|asl)\b"),
+    re.compile(r"\b(?:dead|ded)\s+as\s+hell\b"),
+    re.compile(r"\b(?:dead|ded)\s+in\s+here\b"),
 )
 
 # Slang / unrelated uses that must veto the *standalone* patterns. Subject
 # patterns ("server is dead") still win when both appear in one message.
+# The first-person entries are the laughing sense of the slang: "i'm dead
+# af" / "that got me dead" means something was funny, not that the server
+# is quiet -- roasting that would be a false hit.
 _EXCLUSION_PATTERN = re.compile(
     r"\bdeadass\b|\bdead\s+ass\b|\bdrop\s+dead\b|\bdead\s+tired\b"
+    r"|\bi'?m\s+(?:so\s+)?(?:dead|ded)\b"
+    r"|\b(?:got|had|has|gets)\s+me\s+(?:dead|ded)\b"
+    r"|\bf(?:ell|allen)\s+(?:dead|ded)\b"
+    r"|\b(?:dead|ded)\s+(?:af|asf|asl)\s+funny\b"
 )
 
 
@@ -243,7 +259,7 @@ def normalize_message_text(content: Any) -> str:
 def matches_dead_server_complaint(content: Any) -> bool:
     """Return True when the text is a "this server/chat is dead" complaint."""
     text = normalize_message_text(content)
-    if not text or "dead" not in text:
+    if not text or ("dead" not in text and "ded" not in text):
         return False
     if any(pattern.search(text) for pattern in _SUBJECT_PATTERNS):
         return True
