@@ -218,7 +218,7 @@ def test_nobody_is_restricted_for_connections_and_events_respect_switches():
     ui = (root / "stoney_verify/commands_ext/member_command_center.py").read_text()
     assert 'auto_review_enabled(guild.id, "monitor")' in events
     assert 'auto_review_enabled(guild.id, "review")' in events
-    assert "Connection Controls" in ui
+    assert "Link Controls" in ui
     service = (root / "stoney_verify/member_connection_controls.py").read_text()
     assert "member.ban(" not in service
     assert "member.kick(" not in service

@@ -81,7 +81,7 @@ HELP_GUIDES: dict[str, HelpGuide] = {
     "members_moderation": HelpGuide(
         "Review members, activity, account history and moderation tools.",
         ("Open Members & Moderation, then Member Command Center. Choose Live Members for a current account.",
-         "For banned users, open Intelligence → Recent Ban Connections and select the account. Connections by ID covers historical accounts.",
+         "For banned users, open Intelligence → Recent Bans and select the account. Connect by ID covers historical accounts.",
          "Read connection evidence and Stored History before taking any staff action; confirm destructive moderation separately."),
         "Relationship and identity records are staff review leads, not proof of ban evasion or leaked messages.",
         "Ban and cleanup controls require staff authority and must never be tested on real members casually."),
