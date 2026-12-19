@@ -45,10 +45,10 @@ def test_normal_members_never_receive_server_role_admin_controls() -> None:
             setup_manager=False,
         )
     )
-    assert {"My Profile", "Profile Tags & Cosmetics", "Dank Shield Home"} <= labels
-    assert "Member Role Manager" not in labels
+    assert {"My Profile", "Tags & Cosmetics", "Dank Shield Home"} <= labels
+    assert "Role Manager" not in labels
     assert "Profile Builder" not in labels
-    assert "Server Role Editor" not in labels
+    assert "Role Editor" not in labels
     assert "Create Role" not in labels
     assert "Role Health" not in labels
 
@@ -63,8 +63,8 @@ def test_staff_without_manage_roles_still_cannot_see_role_definition_mutations()
             section="staff",
         )
     )
-    assert {"Member Role Manager", "Profile Builder"} <= labels
-    assert "Server Role Editor" not in labels
+    assert {"Role Manager", "Profile Builder"} <= labels
+    assert "Role Editor" not in labels
     assert "Create Role" not in labels
     assert "Role Health" not in labels
 
@@ -79,12 +79,12 @@ def test_manage_roles_surface_exposes_server_role_editor() -> None:
             section="roles",
         )
     )
-    assert {"Server Role Editor", "Create Role", "Role Health"} <= labels
-    assert "Member Role Manager" not in labels
+    assert {"Role Editor", "Create Role", "Role Health"} <= labels
+    assert "Role Manager" not in labels
     staff_labels = _labels(RolesProfilesView(
         1, staff=True, role_manager=True, setup_manager=True, section="staff",
     ))
-    assert {"Member Role Manager", "Profile Builder"} <= staff_labels
+    assert {"Role Manager", "Profile Builder"} <= staff_labels
 
     editor = RoleEditorHomeView(1)
     assert any(isinstance(item, DankRoleSelect) for item in editor.children)

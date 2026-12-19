@@ -536,6 +536,18 @@ RECENT_UPDATES: tuple[RecentFeatureUpdate, ...] = (
     # Schedule/Region, Remove Tag, Remove Creation, Create / Repair.
     # Same buttons, same actions — display repair of already-advertised
     # flows, so no new entry here.
+    # 2026-12-18: Setup Start, Role Center, Setup Cleanup, and Verify
+    # Reminder button labels shortened for the shared-row mobile band
+    # (19–28 visible chars sharing a row): Auto-Fix Missing, Customize
+    # Names, Choose Existing, Ticket Category, Use for Status, Tags &
+    # Cosmetics, My Community, Role Manager, Setup Manager, Pings
+    # Manager, Role Editor, Rename Role, Another Role, Add/Remove Role,
+    # Remove Channels, Remove Roles, Remove Folders, Full Start Over,
+    # Clear Mappings, Clear Tickets, Restore Reset, Confirm Check,
+    # Confirm Send, Next Group, Schedule/Message, After 3 Sends, Other
+    # Channel, Check Due, Send Reminder, Verification. Same buttons,
+    # same actions — display repair of already-advertised flows, so no
+    # new entry here.
     # 2026-11-23: the share_router entry was rewritten in place for
     # Single-Door Mode (one entry per destination, per the convention
     # above). The headline stays pinned by the What's New embed test.

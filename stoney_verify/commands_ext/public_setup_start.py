@@ -211,10 +211,10 @@ async def _build_main_setup_payload(guild: discord.Guild, *, title: str = "🚀 
     embed.title = title
     embed.description = (
         "This is the main setup screen. Pick the easiest path below:\n\n"
-        "✨ **Auto-Fix Missing Defaults** creates only missing default roles/channels.\n"
-        "✏️ **Customize Setup Names** lets you name every default group before creating it.\n"
-        "🧩 **Choose Existing Items** lets you map your own roles/channels with dropdowns.\n"
-        "🗂️ **Manage Ticket Categories** lets you add/edit/delete routing categories without memorizing commands.\n"
+        "✨ **Auto-Fix Missing** creates only missing default roles/channels.\n"
+        "✏️ **Customize Names** lets you name every default group before creating it.\n"
+        "🧩 **Choose Existing** lets you map your own roles/channels with dropdowns.\n"
+        "🗂️ **Ticket Category** lets you add/edit/delete routing categories without memorizing commands.\n"
         "📝 **Live Captions** configures your caption output and which existing voice channels/categories may use it.\n\n"
         f"{embed.description or ''}"
     )[:4096]
@@ -436,7 +436,7 @@ class DankSetupView(discord.ui.View):
             except Exception:
                 pass
 
-    @discord.ui.button(label="Auto-Fix Missing Defaults", emoji="✨", style=discord.ButtonStyle.success, custom_id="stoney_setup:auto_fix", row=0)
+    @discord.ui.button(label="Auto-Fix Missing", emoji="✨", style=discord.ButtonStyle.success, custom_id="stoney_setup:auto_fix", row=0)
     async def auto_fix(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         if not await _require_setup_permission(interaction):
             return
@@ -453,7 +453,7 @@ class DankSetupView(discord.ui.View):
             return await interaction.followup.send("✅ Nothing missing right now.", embed=embed, view=view, ephemeral=True)
         await public_setup_assistant._repair_specs(interaction, specs)
 
-    @discord.ui.button(label="Customize Setup Names", emoji="✏️", style=discord.ButtonStyle.primary, custom_id="stoney_setup:customize", row=0)
+    @discord.ui.button(label="Customize Names", emoji="✏️", style=discord.ButtonStyle.primary, custom_id="stoney_setup:customize", row=0)
     async def customize(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         if not await _require_setup_permission(interaction):
             return
@@ -481,7 +481,7 @@ class DankSetupView(discord.ui.View):
         )
         await interaction.response.edit_message(embed=embed, view=CustomizeSetupMenuView())
 
-    @discord.ui.button(label="Choose Existing Items", emoji="🧩", style=discord.ButtonStyle.secondary, custom_id="stoney_setup:choose_existing", row=1)
+    @discord.ui.button(label="Choose Existing", emoji="🧩", style=discord.ButtonStyle.secondary, custom_id="stoney_setup:choose_existing", row=1)
     async def choose_existing(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         if not await _require_setup_permission(interaction):
             return
@@ -505,7 +505,7 @@ class DankSetupView(discord.ui.View):
         )
         await interaction.response.edit_message(embed=embed, view=ChooseExistingMenuView())
 
-    @discord.ui.button(label="Manage Ticket Categories", emoji="🗂️", style=discord.ButtonStyle.primary, custom_id="stoney_setup:ticket_categories", row=1)
+    @discord.ui.button(label="Ticket Category", emoji="🗂️", style=discord.ButtonStyle.primary, custom_id="stoney_setup:ticket_categories", row=1)
     async def ticket_categories(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         if not await _require_setup_permission(interaction):
             return
@@ -516,7 +516,7 @@ class DankSetupView(discord.ui.View):
         embed, view = await _build_category_manager_payload(guild)
         await _edit_setup_message(interaction, embed=embed, view=view)
 
-    @discord.ui.button(label="Use This Channel: Status", emoji="📌", style=discord.ButtonStyle.secondary, custom_id="stoney_setup:use_status_channel", row=2)
+    @discord.ui.button(label="Use for Status", emoji="📌", style=discord.ButtonStyle.secondary, custom_id="stoney_setup:use_status_channel", row=2)
     async def use_status_channel(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         if not await _require_setup_permission(interaction):
             return

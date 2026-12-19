@@ -586,9 +586,9 @@ class _OwnedView(discord.ui.View):
 
 
 _ROLES_PROFILES_SECTIONS = {
-    "profile": ("Member Setup", "My Profile", "Profile Tags & Cosmetics", "My Community & Pings"),
-    "staff": ("Member Role Manager", "Member Setup Manager", "Profile Builder", "Community & Pings Manager"),
-    "roles": ("Server Role Editor", "Create Role", "Role Health"),
+    "profile": ("Member Setup", "My Profile", "Tags & Cosmetics", "My Community"),
+    "staff": ("Role Manager", "Setup Manager", "Profile Builder", "Pings Manager"),
+    "roles": ("Role Editor", "Create Role", "Role Health"),
 }
 
 
@@ -730,7 +730,7 @@ class RolesProfilesView(_OwnedView):
 
         await open_profile_entry(interaction)
 
-    @discord.ui.button(label="Profile Tags & Cosmetics", emoji="🎭", style=discord.ButtonStyle.secondary, row=0)
+    @discord.ui.button(label="Tags & Cosmetics", emoji="🎭", style=discord.ButtonStyle.secondary, row=0)
     async def profile_tags(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         _ = button
         guild = interaction.guild
@@ -741,13 +741,13 @@ class RolesProfilesView(_OwnedView):
 
         await _open_profile_cosmetics(interaction, guild, member)
 
-    @discord.ui.button(label="My Community & Pings", emoji="🌿", style=discord.ButtonStyle.secondary, row=0)
+    @discord.ui.button(label="My Community", emoji="🌿", style=discord.ButtonStyle.secondary, row=0)
     async def community_pings(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         _ = button
         from .public_toke import open_member_community_pings
         await open_member_community_pings(interaction)
 
-    @discord.ui.button(label="Member Role Manager", emoji="👥", style=discord.ButtonStyle.secondary, row=1)
+    @discord.ui.button(label="Role Manager", emoji="👥", style=discord.ButtonStyle.secondary, row=1)
     async def member_roles(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         _ = button
         if not await _recognized_staff(interaction):
@@ -756,7 +756,7 @@ class RolesProfilesView(_OwnedView):
 
         await _open_member_browser(interaction)
 
-    @discord.ui.button(label="Member Setup Manager", emoji="🧭", style=discord.ButtonStyle.primary, row=1)
+    @discord.ui.button(label="Setup Manager", emoji="🧭", style=discord.ButtonStyle.primary, row=1)
     async def member_setup_admin(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         _ = button
         if not await _recognized_staff(interaction) or not _can_manage_setup(interaction):
@@ -773,7 +773,7 @@ class RolesProfilesView(_OwnedView):
 
         await _post_profile_builder(interaction, title="Profile Panel")
 
-    @discord.ui.button(label="Community & Pings Manager", emoji="🌿", style=discord.ButtonStyle.secondary, row=1)
+    @discord.ui.button(label="Pings Manager", emoji="🌿", style=discord.ButtonStyle.secondary, row=1)
     async def community_pings_admin(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         _ = button
         if not await _recognized_staff(interaction) or not _can_manage_setup(interaction):
@@ -782,7 +782,7 @@ class RolesProfilesView(_OwnedView):
 
         await open_community_ping_setup(interaction)
 
-    @discord.ui.button(label="Server Role Editor", emoji="🛠️", style=discord.ButtonStyle.primary, row=2)
+    @discord.ui.button(label="Role Editor", emoji="🛠️", style=discord.ButtonStyle.primary, row=2)
     async def server_roles(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         _ = button
         guild, actor = await _require_role_manager(interaction)
@@ -919,7 +919,7 @@ class RoleDetailView(_OwnedView):
             return guild, actor, None
         return guild, actor, role
 
-    @discord.ui.button(label="Appearance / Rename", emoji="✏️", style=discord.ButtonStyle.primary, row=0)
+    @discord.ui.button(label="Rename Role", emoji="✏️", style=discord.ButtonStyle.primary, row=0)
     async def appearance(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         _ = button
         guild, actor, role = await self._fresh(interaction)
@@ -1040,7 +1040,7 @@ class RoleDetailView(_OwnedView):
             await interaction.response.defer()
         await _replace(interaction, embed=await _role_embed(guild, role), view=self)
 
-    @discord.ui.button(label="Choose Another Role", emoji="↩️", style=discord.ButtonStyle.secondary, row=3)
+    @discord.ui.button(label="Another Role", emoji="↩️", style=discord.ButtonStyle.secondary, row=3)
     async def back(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         _ = button
         guild, actor = await _require_role_manager(interaction)
@@ -1904,7 +1904,7 @@ class SelfServiceRoleView(_OwnedView):
         super().__init__(owner_id)
         self.role_id = int(role_id)
 
-    @discord.ui.button(label="Add / Remove Role", emoji="🏷️", style=discord.ButtonStyle.primary, row=0)
+    @discord.ui.button(label="Add/Remove Role", emoji="🏷️", style=discord.ButtonStyle.primary, row=0)
     async def toggle(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         _ = button
         guild = interaction.guild

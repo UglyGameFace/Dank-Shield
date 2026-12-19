@@ -347,7 +347,7 @@ class ConfirmDueReminderView(_OwnedView):
         self.used = False
 
     @discord.ui.button(
-        label="Confirm Scheduled Check", emoji="📣",
+        label="Confirm Check", emoji="📣",
         style=discord.ButtonStyle.success, row=0,
     )
     async def confirm_due(
@@ -515,11 +515,11 @@ class ManualPreviewView(_OwnedView):
         await _private(
             interaction,
             f"✅ **{len(self.selected_ids)}** selected. "
-            "Press Confirm Manual Send to send, or Cancel.",
+            "Press Confirm Send to send, or Cancel.",
         )
 
     @discord.ui.button(
-        label="Confirm Manual Send", emoji="📣",
+        label="Confirm Send", emoji="📣",
         style=discord.ButtonStyle.success, row=0,
     )
     async def confirm_manual(
@@ -563,7 +563,7 @@ class ManualPreviewView(_OwnedView):
         )
 
     @discord.ui.button(
-        label="Next Eligible Group", emoji="➡️",
+        label="Next Group", emoji="➡️",
         style=discord.ButtonStyle.secondary, row=0,
     )
     async def next_page(
@@ -607,7 +607,7 @@ class ReminderSetupMenuView(_OwnedView):
         super().__init__(owner_id)
         self.policy = policy
 
-    @discord.ui.button(label="Schedule & Message", emoji="⚙️",
+    @discord.ui.button(label="Schedule/Message", emoji="⚙️",
                        style=discord.ButtonStyle.primary, row=0)
     async def schedule(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         _ = button
@@ -615,7 +615,7 @@ class ReminderSetupMenuView(_OwnedView):
             return
         await interaction.response.send_modal(SettingsModal(self.owner_id, self.policy))
 
-    @discord.ui.button(label="After 3 Reminders", emoji="🛡️",
+    @discord.ui.button(label="After 3 Sends", emoji="🛡️",
                        style=discord.ButtonStyle.danger, row=0)
     async def after_three(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         _ = button
@@ -639,9 +639,9 @@ def _setup_menu_embed(policy: ReminderPolicy) -> discord.Embed:
     return discord.Embed(
         title="⚙️ Unverified Reminder Setup",
         description=(
-            "**Schedule & Message:** first delay, repeat interval, maximum "
+            "**Schedule/Message:** first delay, repeat interval, maximum "
             "reminders, and wording.\n"
-            "**After 3 Reminders:** opt-in NONE / KICK / BAN, grace period, "
+            "**After 3 Sends:** opt-in NONE / KICK / BAN, grace period, "
             "permission checks, and delivery ledger readiness.\n\n"
             f"Currently: **{policy.after_max_action.upper()}** after 3 confirmed "
             f"scheduled deliveries; grace **{policy.after_max_grace_hours}h**.\n"
@@ -714,7 +714,7 @@ class ReminderSettingsView(_OwnedView):
             )
         await _save_delivery_channel(interaction, self.owner_id, channel)
 
-    @discord.ui.button(label="Choose Other Channel", emoji="🔎", style=discord.ButtonStyle.secondary, row=1)
+    @discord.ui.button(label="Other Channel", emoji="🔎", style=discord.ButtonStyle.secondary, row=1)
     async def choose_other_channel(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         _ = button
         await _choose_reminder_channel(interaction, self.owner_id)
@@ -732,7 +732,7 @@ class ReminderSettingsView(_OwnedView):
             await _replace(interaction, embed=_embed(interaction.guild, fresh, current), view=ReminderSettingsView(self.owner_id, current))
 
     @discord.ui.button(
-        label="Check Scheduled Due", emoji="🔎",
+        label="Check Due", emoji="🔎",
         style=discord.ButtonStyle.primary, row=2,
     )
     async def send_due(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
@@ -773,7 +773,7 @@ class ReminderSettingsView(_OwnedView):
 
 
     @discord.ui.button(
-        label="Send Reminder Now", emoji="📣",
+        label="Send Reminder", emoji="📣",
         style=discord.ButtonStyle.primary, row=2,
     )
     async def send_manual(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
@@ -832,7 +832,7 @@ class ReminderSettingsView(_OwnedView):
         cfg, policy = await _load(interaction.guild)
         await _replace(interaction, embed=_embed(interaction.guild, cfg, policy), view=ReminderSettingsView(self.owner_id, policy))
 
-    @discord.ui.button(label="Back to Verification", emoji="◀️", style=discord.ButtonStyle.secondary, row=3)
+    @discord.ui.button(label="Verification", emoji="◀️", style=discord.ButtonStyle.secondary, row=3)
     async def back(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         _ = button
         if not await _require_staff(interaction):
