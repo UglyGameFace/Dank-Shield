@@ -528,6 +528,14 @@ RECENT_UPDATES: tuple[RecentFeatureUpdate, ...] = (
     # Activate Gate, Suspend Gate, Edit Preferences, Stop Daily DMs,
     # Announce Channel, TZ, Hours & Role. Same buttons, same actions —
     # display repair of already-advertised flows, so no new entry here.
+    # 2026-12-18: Self Roles / Profile button labels shortened for the
+    # shared-row mobile band (19–28 visible chars sharing a row): Create
+    # Cosmetic, Wear a Creation, All Profile Tags, Member Profile,
+    # Signature Setup, Tags & Cosmetics, Community Pings, Suggest
+    # Interest, Missing Identity, Setup / Review, Clear Tags,
+    # Schedule/Region, Remove Tag, Remove Creation, Create / Repair.
+    # Same buttons, same actions — display repair of already-advertised
+    # flows, so no new entry here.
     # 2026-12-18: Member Command Center button labels shortened again
     # for the shared-row mobile band (19–28 visible chars sharing a
     # row): Activity/Cleanup, Ops & Safety, Find by ID, Kick Eligible,
