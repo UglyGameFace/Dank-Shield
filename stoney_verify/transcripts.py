@@ -2616,7 +2616,7 @@ class ConfirmCloseTicketView(discord.ui.View):
         super().__init__(timeout=None)
 
     @discord.ui.button(
-        label="Confirm Close Ticket",
+        label="Confirm Close",
         style=discord.ButtonStyle.danger,
         emoji="🔒",
         custom_id="sv:ticket:confirm_close",

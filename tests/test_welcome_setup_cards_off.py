@@ -27,17 +27,17 @@ def test_enable_button_offered_when_cards_off_except_static():
     off = {}
     for section in ("join", "exit", "tools"):
         panel = welcome.WelcomeSetupView(owner_id=10, config=off, section=section)
-        assert "Enable Welcome Cards" in _buttons(panel)
+        assert "Enable Cards" in _buttons(panel)
         assert len(panel.children) <= 9
     static = welcome.WelcomeSetupView(owner_id=10, config=off, section="static")
-    assert "Enable Welcome Cards" not in _buttons(static)
+    assert "Enable Cards" not in _buttons(static)
 
 
 def test_no_enable_button_when_cards_already_on():
     on = {"welcome_card_enabled": True}
     for section in welcome._WELCOME_SECTIONS:
         panel = welcome.WelcomeSetupView(owner_id=10, config=on, section=section)
-        assert "Enable Welcome Cards" not in _buttons(panel)
+        assert "Enable Cards" not in _buttons(panel)
 
 
 def test_embed_leads_with_cards_off_notice_outside_join_section():

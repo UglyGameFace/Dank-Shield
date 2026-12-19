@@ -320,7 +320,7 @@ def test_welcome_and_exit_desktop_mobile_shared_navigation():
     for section, names in welcome._WELCOME_SECTIONS.items():
         panel = welcome.WelcomeSetupView(owner_id=10, config={}, section=section)
         assert set(names) <= _buttons(panel)
-        assert {"Refresh", "Back to All Features", "Close"} <= _buttons(panel)
+        assert {"Refresh", "Back to Features", "Close"} <= _buttons(panel)
         _assert_compact(panel)
         # Slice 9: the section select is a house picker behind an
         # opener button (the Exit Card Studio pattern), not a raw

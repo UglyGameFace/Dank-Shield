@@ -8,13 +8,13 @@ and require a separate, deliberate repair operation.
 
 After this change is merged **and deployed**, use the existing
 `/dank home` navigation → **Tickets & Support** → **Public Panel** →
-**Review Old Topics**. This does not introduce an unregistered slash command.
+**Old Topics**. This does not introduce an unregistered slash command.
 Only staff with Manage Server or Administrator can preview/approve cleanup.
 
 The preview is read-only. It looks in the guild's saved active/archive ticket
 categories and checks at most 25 matching legacy topics against real ticket
 database rows. It offers to clean at most 10 verified topics per confirmation.
-A second private button, **Clean Verified Topics**, must be pressed explicitly.
+A second private button, **Clean Topics**, must be pressed explicitly.
 
 The action rereads the ticket row and Discord topic and rechecks: guild ID,
 channel ID, requester ID, ticket sequence, category, ghost flag, allowed

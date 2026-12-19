@@ -614,7 +614,7 @@ def test_community_tools_view_contains_clapback_button() -> None:
         for item in home.children
         if str(getattr(item, "label", "") or "")
     }
-    assert "Fun, Links & More" in home_labels
+    assert "Fun & Links" in home_labels
     assert sum(isinstance(item, discord.ui.Button) for item in home.children) == 6
     view = CommunityToolsMoreView(123)
     labels = {
@@ -622,7 +622,7 @@ def test_community_tools_view_contains_clapback_button() -> None:
         for item in view.children
         if str(getattr(item, "label", "") or "")
     }
-    assert "Dead Server Clapbacks" in labels
+    assert "Clapbacks" in labels
     assert sum(isinstance(item, discord.ui.Button) for item in view.children) == 5
 
 
