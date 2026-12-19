@@ -176,7 +176,7 @@ def test_ticket_staff_alerts_fit_mobile_discord_component_rows() -> None:
 def test_verification_center_preserves_member_server_and_role_mapping_paths() -> None:
     assert {
         "Repair Pending Roles",
-        "Post / Refresh Verify Panel",
+        "Post / Refresh Panel",
         "Role Mapping",
         "Verification Setup",
     } <= _labels(VerifyCenterView(1))

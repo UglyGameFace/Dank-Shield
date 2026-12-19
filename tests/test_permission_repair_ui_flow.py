@@ -57,7 +57,7 @@ def test_selected_target_screen_visibly_preserves_feature_and_mode_before_target
     assert [option.value for option in feature_picker.options if option.default] == ["tickets"]
     assert [option.value for option in mode_picker.options if option.default] == ["full"]
     assert children.disabled is True
-    assert str(children.label) == "Include Category Children: OFF"
+    assert str(children.label) == "Category Children: OFF"
 
 
 def test_selected_target_view_stays_within_discord_component_limits() -> None:

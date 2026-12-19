@@ -134,7 +134,7 @@ def main() -> int:
         "class TargetPermissionRepairView",
         "Recommended minimum",
         "Full Dank Shield control",
-        "Include Category Children",
+        "Category Children",
         "Resolve Explicit Denies",
         "Undo Repair",
         "Reauthorize Dank Shield",

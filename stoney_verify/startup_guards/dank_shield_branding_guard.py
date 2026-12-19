@@ -45,7 +45,7 @@ _COMMAND_HINT_REPLACEMENTS: tuple[tuple[str, str], ...] = (
     ("`/verify set-resident`", "`/verify` → choose a member → **Resident Role**"),
     ("`/verify diagnose`", "`/verify` → choose a member → **Diagnose**"),
     ("`/verify status`", "`/verify` → choose a member → **Status**"),
-    ("`/verify panel`", "`/verify` → **Post / Refresh Verify Panel**"),
+    ("`/verify panel`", "`/verify` → **Post / Refresh Panel**"),
     ("`/ticket transcript`", "`/ticket` → **Post Transcript**"),
     ("`/ticket priority`", "`/ticket` → **Set Priority**"),
     ("`/ticket transfer`", "`/ticket` → **Transfer**"),

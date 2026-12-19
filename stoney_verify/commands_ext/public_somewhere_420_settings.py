@@ -405,7 +405,7 @@ class Staff420View(_OwnedView):
     async def _home(self, interaction: discord.Interaction) -> None:
         await open_staff_420(interaction, origin=self.origin)
 
-    @discord.ui.button(label="Choose Announcement Channel", emoji="🔎", style=discord.ButtonStyle.primary, row=0)
+    @discord.ui.button(label="Announcement Channel", emoji="🔎", style=discord.ButtonStyle.primary, row=0)
     async def channel(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         if interaction.guild is None or not interaction_has_manage_guild_authority(interaction):
             return await _reply(interaction, "You need server management permission.")
@@ -430,10 +430,10 @@ class Staff420View(_OwnedView):
         channel = current_text_channel(interaction)
         if channel is None:
             return await _reply(interaction, "Open this menu in the text channel you want, "
-                                "or use Choose Announcement Channel to search.")
+                                "or use Announcement Channel to search.")
         await _save_staff_420_channel(interaction, self.owner_id, channel, origin=self.origin)
 
-    @discord.ui.button(label="Edit Timezone / Quiet Hours / Role", emoji="⚙️", style=discord.ButtonStyle.secondary, row=0)
+    @discord.ui.button(label="Timezone, Hours & Role", emoji="⚙️", style=discord.ButtonStyle.secondary, row=0)
     async def settings(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         if not interaction_has_manage_guild_authority(interaction):
             return await _reply(interaction, "You need Manage Server permission.")

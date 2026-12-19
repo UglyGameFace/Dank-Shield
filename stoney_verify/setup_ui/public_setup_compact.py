@@ -819,7 +819,7 @@ class FeatureTestView(discord.ui.View):
             _add(self, "Post / Refresh Ticket Panel", "🎫", discord.ButtonStyle.primary, "dank_setup_test:ticket_panel", self._ticket_panel, 0)
             _add(self, "Create Test Ticket", "🧪", discord.ButtonStyle.primary, "dank_setup_test:create_ticket", self._ticket, 0)
         elif key == "simple_verify":
-            _add(self, "Post / Refresh Verify Panel", "✅", discord.ButtonStyle.primary, "dank_setup_test:verify_panel", self._verify_panel, 0)
+            _add(self, "Post / Refresh Panel", "✅", discord.ButtonStyle.primary, "dank_setup_test:verify_panel", self._verify_panel, 0)
 
         _add(
             self,

@@ -210,7 +210,7 @@ class GuidedFeatureTestView(discord.ui.View):
         elif key == "simple_verify":
             compact._add(
                 self,
-                "Post / Refresh Verify Panel",
+                "Post / Refresh Panel",
                 "✅",
                 discord.ButtonStyle.primary,
                 "dank_setup_test:verify_panel",
