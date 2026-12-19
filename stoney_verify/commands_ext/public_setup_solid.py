@@ -2582,7 +2582,7 @@ class _VerificationModeOpenButton(discord.ui.Button):
 
     def __init__(self) -> None:
         super().__init__(
-            label="Choose how your server handles access roles",
+            label="How access roles work",
             emoji="🧭",
             style=discord.ButtonStyle.primary,
             custom_id="dank:setup_solid:verification_mode:open:v1",
@@ -3026,8 +3026,8 @@ class CategoryManagerView(SetupNavView):
         # Only show edit/default dropdowns when real choices exist.
         # Showing fake empty dropdowns caused users to think setup was broken.
         if not db_error and rows:
-            self.add_item(_CategoryPickOpenButton(rows, action="edit", label="Edit an existing ticket choice", emoji="✏️", row=0))
-            self.add_item(_CategoryPickOpenButton(rows, action="default", label="Choose default fallback ticket choice", emoji="⭐", row=1))
+            self.add_item(_CategoryPickOpenButton(rows, action="edit", label="Edit a ticket choice", emoji="✏️", row=0))
+            self.add_item(_CategoryPickOpenButton(rows, action="default", label="Choose fallback choice", emoji="⭐", row=1))
 
         # Make the create button truthful after recommended choices already exist.
         try:
