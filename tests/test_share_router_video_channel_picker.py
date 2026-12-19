@@ -185,7 +185,7 @@ def test_one_channel_shortcut_confirms_before_atomic_no_dm_save(monkeypatch):
     view = displayed[-1]["view"]
     assert isinstance(view, ui.ShareRouterSameChannelConfirmView)
 
-    button = next(child for child in view.children if child.label == "Save Requests + Results")
+    button = next(child for child in view.children if child.label == "Save Both Here")
     asyncio.run(button.callback(interaction))
     assert saved == [(guild.id, channel.id, "channel", channel.id)]
     assert "DMs are off" in edits[-1]["content"]
@@ -227,7 +227,7 @@ def test_one_channel_shortcut_rechecks_forwarding_conflicts_before_save(monkeypa
         edit_original_response=edit,
     )
     view = ui.ShareRouterSameChannelConfirmView(actor.id, channel.id)
-    button = next(item for item in view.children if item.label == "Save Requests + Results")
+    button = next(item for item in view.children if item.label == "Save Both Here")
     asyncio.run(button.callback(interaction))
     assert not writes
     assert "forwarding rule" in edits[-1]["content"].lower()

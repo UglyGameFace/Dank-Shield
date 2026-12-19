@@ -11,7 +11,7 @@ slash command.
 Staff with Manage Server, Manage Channels, or Administrator can open
 **/dank → Community Tools → Share Router → Use Existing Channel**, then
 choose an **ordinary existing text channel** and a destination. Choose
-**Search Destination** or **Browse Channels**. A successful selection
+**Find Destination** or **Browse Channels**. A successful selection
 saves a `delete_source: false` route.
 
 - Every qualifying, human-authored post in the source can be forwarded to
@@ -40,7 +40,7 @@ saves a `delete_source: false` route.
 ## Per-route content filters
 
 Before selecting the destination, the Share Router setup screen now shows a
-**Content filter** selector. Select it, then **Search Destination** or
+**Content filter** selector. Select it, then **Find Destination** or
 **Browse Channels**. The rule is saved for the **source→destination route**.
 The saved routes list shows which filter is active.
 

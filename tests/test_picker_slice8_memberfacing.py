@@ -418,7 +418,7 @@ def test_content_filter_pick_reopens_the_target_browser(monkeypatch) -> None:
 def test_target_landing_view_uses_an_opener_not_a_select() -> None:
     landing = _landing("everything", delete_source=False)
     assert not any(isinstance(item, discord.ui.Select) for item in landing.children)
-    assert landing.back.label == "Back to Existing Channels"
+    assert landing.back.label == "Back to Existing"
     openers = [item for item in landing.children if getattr(item, "label", "") == "Content Filter"]
     assert len(openers) == 1
     interaction = FakeInteraction(guild_id=GUILD_ID)
