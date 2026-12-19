@@ -1200,7 +1200,7 @@ async def handle_possible_submission(message: discord.Message) -> None:
         custom_id=make_custom_id("denyclose", token),
     ))
     view.add_item(discord.ui.Button(
-        label="🔁 Request Resubmission",
+        label="🔁 Request Resubmit",
         style=discord.ButtonStyle.secondary,
         custom_id=make_custom_id("resubmit", token),
     ))
@@ -1630,7 +1630,7 @@ async def _handle_vc_start_runtime(
     try:
         view = discord.ui.View(timeout=1800)
         view.add_item(discord.ui.Button(
-            label="🎙️ Join ID-Verify VC",
+            label="🎙️ Join Verify VC",
             style=discord.ButtonStyle.link,
             url=_discord_channel_url(guild.id, int(vc_ch.id)),
         ))

@@ -309,7 +309,7 @@ class QuietNoticeCenterView(_OwnedView):
             view=QuietNoticeRemoveView(self.owner_id, self.config),
         )
 
-    @discord.ui.button(label="Back to Community Tools", emoji="↩️", style=discord.ButtonStyle.secondary, row=1)
+    @discord.ui.button(label="Community Tools", emoji="↩️", style=discord.ButtonStyle.secondary, row=1)
     async def back(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         _ = button
         from .public_community_tools import open_community_tools
@@ -365,7 +365,7 @@ class QuietNoticeRemoveView(_OwnedView):
         super().__init__(owner_id, timeout=120)
         self.config = config
 
-    @discord.ui.button(label="Remove Quiet Notice", emoji="🗑️", style=discord.ButtonStyle.danger)
+    @discord.ui.button(label="Remove Notice", emoji="🗑️", style=discord.ButtonStyle.danger)
     async def confirm(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         _ = button
         if not _manage_quiet_notice(interaction):

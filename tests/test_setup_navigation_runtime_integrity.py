@@ -122,7 +122,7 @@ def test_welcome_profile_and_history_keep_setup_navigation() -> None:
     # Welcome is now split into focused pages; Setup Home lives under Other Tools.
     for section in ("static", "join", "exit", "tools"):
         scoped = welcome_setup_ui.WelcomeSetupView(owner_id=7, config={}, section=section)
-        assert {"Back to All Features", "Close"} <= _labels(scoped)
+        assert {"Back to Features", "Close"} <= _labels(scoped)
         assert len(scoped.children) <= 9
     assert "Setup Home" in _labels(welcome_setup_ui.WelcomeSetupView(
         owner_id=7, config={}, section="tools",

@@ -190,7 +190,7 @@ def _more_embed() -> discord.Embed:
 
 
 class CommunityToolsView(_OwnedView):
-    @discord.ui.button(label="Quiet Server Notice", emoji="🌙", style=discord.ButtonStyle.primary, row=0)
+    @discord.ui.button(label="Quiet Notice", emoji="🌙", style=discord.ButtonStyle.primary, row=0)
     async def quiet_notice(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         _ = button
         await open_quiet_notice_center(interaction)
@@ -209,7 +209,7 @@ class CommunityToolsView(_OwnedView):
         _ = button
         await _replace(interaction, embed=_info_checks_embed(), view=CommunityToolsInfoView(self.owner_id))
 
-    @discord.ui.button(label="Fun, Links & More", emoji="🎲", style=discord.ButtonStyle.secondary, row=1)
+    @discord.ui.button(label="Fun & Links", emoji="🎲", style=discord.ButtonStyle.secondary, row=1)
     async def more(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         _ = button
         await _replace(interaction, embed=_more_embed(), view=CommunityToolsMoreView(self.owner_id))
@@ -228,7 +228,7 @@ class CommunityToolsView(_OwnedView):
 
 
 class CommunityToolsInfoView(_OwnedView):
-    @discord.ui.button(label="Member / Server Info", emoji="👤", style=discord.ButtonStyle.secondary, row=0)
+    @discord.ui.button(label="Member Info", emoji="👤", style=discord.ButtonStyle.secondary, row=0)
     async def info(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         _ = button
         await _replace(
@@ -258,7 +258,7 @@ class CommunityToolsMoreView(_OwnedView):
         _ = button
         await _replace(interaction, embed=_fun_embed(), view=FunLookupView(self.owner_id))
 
-    @discord.ui.button(label="Dead Server Clapbacks", emoji="💀", style=discord.ButtonStyle.secondary, row=0)
+    @discord.ui.button(label="Clapbacks", emoji="💀", style=discord.ButtonStyle.secondary, row=0)
     async def clapbacks(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         _ = button
         from .public_dead_server_clapbacks import open_dead_server_clapbacks

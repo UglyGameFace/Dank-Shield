@@ -119,7 +119,7 @@ class MemberLifecycleSetupView(discord.ui.View):
         super().__init__(timeout=300)
         self.add_item(OperationalLogButton())
 
-    @discord.ui.button(label="Text Announcements", emoji="🎉", style=discord.ButtonStyle.primary, row=0)
+    @discord.ui.button(label="Announcements", emoji="🎉", style=discord.ButtonStyle.primary, row=0)
     async def cards(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         from .commands_ext.public_setup_group import _require_setup_permission
         from .welcome_event_services import WelcomeEventsCenterView, _build_center_embed

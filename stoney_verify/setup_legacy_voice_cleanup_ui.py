@@ -143,7 +143,7 @@ class LegacyVoiceCleanupReviewView(discord.ui.View):
         )
 
     @discord.ui.button(
-        label="Back to Verification",
+        label="Verification",
         emoji="↩️",
         style=discord.ButtonStyle.secondary,
         custom_id="dank_setup_legacy_voice:back",

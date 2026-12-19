@@ -49,8 +49,8 @@ def test_session_controls_are_reachable_without_dense_button_wall():
 def test_community_option_editor_retains_each_action_with_small_sections():
     all_actions = {
         "Edit Details", "Enable / Disable", "Toggle Removable", "Delete",
-        "Prerequisite", "Clear Prerequisite", "Mutual Exclusion",
-        "Toke Starter", "Toke Notify", "Movie Night Notify",
+        "Prerequisite", "Clear Prereq", "Mutual Exclusion",
+        "Toke Starter", "Toke Notify", "Movie Night",
         "Move Up", "Move Down",
     }
     visible = set()
