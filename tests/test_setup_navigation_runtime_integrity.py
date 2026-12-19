@@ -87,7 +87,7 @@ def test_all_feature_sections_keep_predictable_exit_navigation() -> None:
     )
 
     for view in section_views:
-        _assert_navigation(view, "Back to All Features", "Setup Home", "Close")
+        _assert_navigation(view, "Back to Features", "Setup Home", "Close")
 
 
 def test_ticket_choice_manager_keeps_home_and_close_without_duplicate_ids() -> None:

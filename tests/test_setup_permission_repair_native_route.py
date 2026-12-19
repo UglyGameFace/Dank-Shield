@@ -75,7 +75,7 @@ def test_security_and_logs_keep_access_check_distinct_from_repair() -> None:
 
     assert button(security, "Check Bot Access").custom_id == "dank_setup_security:access"
     assert button(security, "Fix Channel Permissions").custom_id == "dank_setup_security:repair"
-    assert button(logs, "Check Activity Access").custom_id == "dank_setup_logs:access"
+    assert button(logs, "Check Access").custom_id == "dank_setup_logs:access"
     assert not any(
         str(getattr(child, "label", "") or "") == "Fix Channel Permissions"
         for child in logs.children
