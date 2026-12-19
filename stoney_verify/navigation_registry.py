@@ -621,15 +621,23 @@ RECENT_UPDATES: tuple[RecentFeatureUpdate, ...] = (
     # bump: Facebook posts that need sign-in now say so instead of failing
     # with a generic parse error, and Download Settings names the current
     # public hosting variable. Headline stays pinned by the What's New test.
+    # 2026-12-19: rewritten in place again for DM to a Friend on the
+    # Single-Door panel and picker, and the staged download-link default
+    # expiry moving from 7 days to 24 hours (servers that saved their own
+    # expiry keep it). Headline stays pinned by the What's New test.
     RecentFeatureUpdate(
         "share_router", "Share videos from regular channels",
         "Keep original posts and choose videos, images, links, or everything. "
         "Servers can also turn on Single-Door Mode: one share channel with a "
         "Share a Link / Download to DM panel — drop a link, tap the "
         "destination Dank Shield suggests, and it routes there or lands in "
-        "your DMs, without a row of separate share channels. Downloads use "
+        "your DMs, without a row of separate share channels. The panel also "
+        "has DM to a Friend: pick a member of the server and the video "
+        "lands in their DMs instead. Staged download links now expire "
+        "after 24 hours by default unless the server saved its own "
+        "expiry. Downloads use "
         "the current video extractor, so Facebook posts that need sign-in "
-        "now say that plainly instead of failing with a parse error.", "2026-12-12",
+        "now say that plainly instead of failing with a parse error.", "2026-12-19",
     ),
     RecentFeatureUpdate(
         "welcome", "Welcome setup shows when cards are off",
