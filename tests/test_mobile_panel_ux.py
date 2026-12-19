@@ -145,7 +145,7 @@ def test_community_hub_every_home_control_is_kept_in_one_section():
         ]
         # Picker migration slice 8: the section select is a house picker
         # opened by the "Switch Area" button, which is kept on every section.
-        assert set(buttons) == set(names) | {"Back to Dank Home", "Close", "Switch Area"}
+        assert set(buttons) == set(names) | {"Back to Home", "Close", "Switch Area"}
         assert len(view.children) <= 9
         embed = hub._hub_embed(section=section)
         assert len(embed.fields) == 0

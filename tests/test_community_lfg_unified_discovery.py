@@ -169,7 +169,7 @@ def test_unified_view_has_one_search_path_and_atlas_link() -> None:
     assert "Choose a Partner Group" in labels
     assert "Partner Servers" in labels and "This Server" in labels
     link = [c for c in view.children if getattr(c, "url", None)]
-    assert len(link) == 1 and link[0].label == "Atlas Gaming Website"
+    assert len(link) == 1 and link[0].label == "Atlas Website"
 
 
 def test_atlas_provider_failure_degrades_to_website_not_error_wall(monkeypatch) -> None:
@@ -194,7 +194,7 @@ def test_atlas_provider_failure_degrades_to_website_not_error_wall(monkeypatch) 
         if not getattr(c, "disabled", False)
     ]
     # Only the working exits stay enabled: the website link and the way back.
-    assert enabled_labels == ["Back to Find Players", "Browse Atlas Gaming"]
+    assert enabled_labels == ["Find Players", "Browse Atlas Gaming"]
 
 
 def test_created_session_surfaces_on_board_my_groups_and_announcement(monkeypatch) -> None:

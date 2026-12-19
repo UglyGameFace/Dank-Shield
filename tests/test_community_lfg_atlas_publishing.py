@@ -209,8 +209,8 @@ def test_live_eligibility_requires_both_consents_and_host(monkeypatch):
 def test_control_is_one_host_consent_form_and_live_public_buttons():
     buttons = ui.SessionControlView(UID, session_id=SID, section="outside").children
     labels = {getattr(x, "label", None) for x in buttons}
-    assert {"Share Outside Server", "Advertise Externally",
-            "Remove External Ad", "External Ad Status"} <= labels
+    assert {"Share Outside", "Advertise Out",
+            "Remove Ad", "Ad Status"} <= labels
     # Picker migration slice 8: the section select is a house picker;
     # its opener button rides on the panel in the select's place.
     assert any(getattr(x, "custom_id", "") == "dank:hub:manage:section:open:v1"

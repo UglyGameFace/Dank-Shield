@@ -32,9 +32,9 @@ def main() -> int:
     required = (
         "Find Players",
         "Quick Match",
-        "Start Gaming Session",
+        "Start Session",
         "Community Pulse",
-        "Game Notifications",
+        "Game Alerts",
         "Open to Play",
         "Match Safety",
         "Report Problem",
@@ -55,7 +55,7 @@ def main() -> int:
     assert "community_hub_quick_match(" in matchmaking
     assert "p_idempotency_key text" in matchmaking
     assert "community_hub_normalize_formation" in matchmaking
-    assert "Enable Quick Match" in ui
+    assert "Quick Match On" in ui
     assert "AvailableGameSelect" in ui
     assert "dank:hub:find:availablegame:v1" in ui
     assert "created_match" in ui
