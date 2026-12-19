@@ -60,7 +60,7 @@ def test_full_customization_pages_share_parent_home_close() -> None:
     )
     for view in views:
         view_labels = labels(view)
-        assert "Back to All Features" in view_labels
+        assert "Back to Features" in view_labels
         assert "Setup Home" in view_labels
         assert "Close" in view_labels
         row_counts: dict[int, int] = {}
@@ -75,7 +75,7 @@ def test_existing_item_groups_use_plain_task_names() -> None:
     view = customization.FullChooseExistingView()
     view_labels = labels(view)
 
-    assert "Access & Staff Roles" in view_labels
+    assert "Access & Roles" in view_labels
     assert "Server Folders" in view_labels
     assert "Feature Channels" in view_labels
     assert "Logs & Status" in view_labels
@@ -164,10 +164,10 @@ def test_config_history_navigation_matches_aio_hierarchy() -> None:
     assert labels(main) == [
         "Previous Versions",
         "Next Versions",
-        "Choose Backup Contents",
-        "Server Structure Backups",
+        "Backup Contents",
+        "Server Backups",
         "Refresh",
-        "Back to All Features",
+        "Back to Features",
         "Setup Home",
         "Close",
     ]

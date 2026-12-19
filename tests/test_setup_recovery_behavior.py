@@ -192,10 +192,10 @@ def test_fallback_recovery_view_matches_current_recovery_language() -> None:
     labels = button_labels(recovery.RecoveryCenterView())
     expected = {
         "Safe Start Over",
-        "Clear Roles & Channels",
-        "Clear Ticket Choices Only",
-        "Restore Last Reset",
-        "Rebuild Ticket Choices",
+        "Clear Roles/Chan",
+        "Clear Tickets",
+        "Restore Reset",
+        "Rebuild Tickets",
     }
 
     assert expected.issubset(set(labels))

@@ -16,7 +16,7 @@ This implementation adds an *exact bot Discord User ID + exact channel ID* allow
 ## Setup on Discord Android, per server
 
 1. Choose/confirm the visible advertising channel in OneBump's own `/settings`, such as `#partner-ads`. OneBump says the channel must be viewable by everyone participating in its fair-play arrangement.
-2. In Dank Shield open **/dank → Protection → Invite Shield → Trusted Advertising Bots**.
+2. In Dank Shield open **/dank → Protection → Invite Shield → Trusted Ad Bots**.
 3. Tap **Use This Channel** when opened inside the intended channel, or **Choose Channel** using the existing searchable guild-resource picker. No Discord native channel picker needed.
 4. Tap **Find Bot** to see possible bot IDs (suggestions **only**), or go to the actual OneBump bot profile in Discord Developer Mode and **Copy User ID**. Tap **Approve Bot** and paste the ID. Dank Shield fetches and validates that exact account is a *real bot currently in this server*; type `TRUST` to confirm.
 5. Trusted ads are now allowed only from that exact bot in that exact channel. Invite Shield remains ON and its existing block settings, unknown-target rules, log/audit and manual rescans remain intact elsewhere. No cleanup is enabled by default.

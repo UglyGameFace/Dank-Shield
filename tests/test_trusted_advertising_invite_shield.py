@@ -377,8 +377,8 @@ def test_main_ui_and_worker_wiring_use_existing_owners():
     shield = (root / "stoney_verify/commands_ext/public_protection_invite_ui.py").read_text(encoding="utf-8")
     assert "start_trusted_advert_worker" in app
     assert "trusted_rule(message, cfg)" in policy
-    assert "label=\"Trusted Advertising Bots\"" in shield
-    assert "Clean Existing Invites" in shield
+    assert "label=\"Trusted Ad Bots\"" in shield
+    assert "Clean Invites" in shield
     assert "DankGuildResourceBrowserView" in Path(ui.__file__).read_text(encoding="utf-8")
     assert len(ui.TrustedAdsView(1, SimpleNamespace(), CHANNEL).children) <= 25
     assert len(invite_ui.InviteShieldView(

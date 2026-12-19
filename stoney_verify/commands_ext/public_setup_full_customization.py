@@ -356,7 +356,7 @@ class SetupBackView(discord.ui.View):
             self.back.label = "Back"
 
     @discord.ui.button(
-        label="Back to All Features",
+        label="Back to Features",
         emoji="↩️",
         style=discord.ButtonStyle.secondary,
         custom_id="dank_setup_customization:features",
@@ -409,7 +409,7 @@ class SetupBackView(discord.ui.View):
 
 class FullChooseExistingView(SetupBackView):
     @discord.ui.button(
-        label="Access & Staff Roles",
+        label="Access & Roles",
         emoji="👥",
         style=discord.ButtonStyle.primary,
         custom_id="stoney_full_custom:roles",
@@ -1098,7 +1098,7 @@ class ChannelCustomizationPageOne(SetupBackView):
         )
 
     @discord.ui.button(
-        label="Optional Channels",
+        label="More Channels",
         emoji="➡️",
         style=discord.ButtonStyle.secondary,
         custom_id="stoney_full_custom:channels_more",

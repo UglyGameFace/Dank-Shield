@@ -546,14 +546,14 @@ def test_repair_button_routes_to_activity_scoped_preview_first_permission_tool(m
 
     interaction = object()
     view = setup_activity_access.ActivityAccessView(needs_repair=True)
-    fix = _button(view, "Fix Channel Permissions")
+    fix = _button(view, "Fix Permissions")
 
     assert fix.disabled is False
     asyncio.run(fix.callback(interaction))
     assert calls == [(interaction, "logs", True)]
 
     complete_view = setup_activity_access.ActivityAccessView(needs_repair=False)
-    assert _button(complete_view, "Fix Channel Permissions").disabled is True
+    assert _button(complete_view, "Fix Permissions").disabled is True
 
 
 def test_bot_access_view_keeps_mobile_rows_to_two_buttons_max() -> None:
@@ -563,7 +563,7 @@ def test_bot_access_view_keeps_mobile_rows_to_two_buttons_max() -> None:
     assert max(counts.values()) <= 2
     assert {str(getattr(child, "label", "") or "") for child in view.children} == {
         "Check Again",
-        "Fix Channel Permissions",
+        "Fix Permissions",
         "Back",
         "Setup Home",
     }

@@ -1155,7 +1155,7 @@ def build_preview_embed(state: PermissionRepairState) -> discord.Embed:
             f"**Repair mode:** {_mode_label(state.mode)}\n"
             f"**Include category children:** {children_text}\n\n"
             "Choose or change any option below. The selections shown here are the state that will be used. "
-            "Nothing changes until you press **Fix Missing Access**."
+            "Nothing changes until you press **Fix Access**."
         ),
         color=discord.Color.blurple(),
     )
@@ -1196,7 +1196,7 @@ def build_preview_embed(state: PermissionRepairState) -> discord.Embed:
                 name="One-time bulk recovery available",
                 value=(
                     "Discord has already removed Dank Shield's effective **Manage Permissions** on this target. "
-                    "Use **Temporary Admin Recovery** once, authorize it for this server, then return here and "
+                    "Use **Admin Recovery** once, authorize it for this server, then return here and "
                     "run the repair again. Administrator is emergency-only and should be removed from the "
                     "Dank Shield role immediately after the repair succeeds."
                 ),
@@ -1555,7 +1555,7 @@ class ExplicitDenyConfirmView(discord.ui.View):
         self.state = state
 
     @discord.ui.button(
-        label="Clear Denies + Fix",
+        label="Clear Denies",
         emoji="⚠️",
         style=discord.ButtonStyle.danger,
     )
@@ -1686,7 +1686,7 @@ class TargetPermissionRepairView(discord.ui.View):
         is_category = isinstance(state.target, discord.CategoryChannel)
         self.toggle_children.disabled = not is_category
         self.toggle_children.label = (
-            f"Category Children: {'ON' if state.include_children and is_category else 'OFF'}"
+            f"Children: {'ON' if state.include_children and is_category else 'OFF'}"
         )
         self.toggle_children.style = (
             discord.ButtonStyle.success
@@ -1728,7 +1728,7 @@ class TargetPermissionRepairView(discord.ui.View):
             if url:
                 self.add_item(
                     discord.ui.Button(
-                        label="Reauthorize Dank Shield",
+                        label="Reauthorize Dank",
                         emoji="🔐",
                         style=discord.ButtonStyle.link,
                         url=url,
@@ -1750,7 +1750,7 @@ class TargetPermissionRepairView(discord.ui.View):
             if url:
                 self.add_item(
                     discord.ui.Button(
-                        label="Temporary Admin Recovery",
+                        label="Admin Recovery",
                         emoji="🛟",
                         style=discord.ButtonStyle.link,
                         url=url,
@@ -1759,7 +1759,7 @@ class TargetPermissionRepairView(discord.ui.View):
                 )
 
     @discord.ui.button(
-        label="Category Children: OFF",
+        label="Children: OFF",
         emoji="🗂️",
         style=discord.ButtonStyle.secondary,
         custom_id="dank_permission_repair:children",
@@ -1784,7 +1784,7 @@ class TargetPermissionRepairView(discord.ui.View):
         )
 
     @discord.ui.button(
-        label="Fix Missing Access",
+        label="Fix Access",
         emoji="🛠️",
         style=discord.ButtonStyle.success,
         custom_id="dank_permission_repair:fix",
@@ -1819,7 +1819,7 @@ class TargetPermissionRepairView(discord.ui.View):
         )
 
     @discord.ui.button(
-        label="Resolve Explicit Denies",
+        label="Resolve Denies",
         emoji="⚠️",
         style=discord.ButtonStyle.danger,
         custom_id="dank_permission_repair:denies",

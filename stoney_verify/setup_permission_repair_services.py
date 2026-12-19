@@ -261,7 +261,7 @@ def _merge_activity_coverage_targets(
             if getattr(expected, attr, None) is False and not temporary_admin_active:
                 manual_actions.append(
                     f"{legacy._channel_label(entry['channel'])}: Dank Shield has an explicit "
-                    f"deny for {label}. Use Specific Channel → Resolve Explicit Denies if that deny is accidental."
+                    f"deny for {label}. Use Specific Channel → Resolve Denies if that deny is accidental."
                 )
                 continue
             # Emergency recovery was explicitly authorized to restore Dank
@@ -581,7 +581,7 @@ async def preview_or_apply(
             (
                 f"{len(emergency_recovery_targets)} channel/category target(s) are already self-locked "
                 "against Dank Shield's Manage Permissions. Discord will not accept ordinary overwrite "
-                "repair there. Use **Temporary Admin Recovery** once for this server, then press "
+                "repair there. Use **Admin Recovery** once for this server, then press "
                 f"**Preview Again** and run the safe repair. Affected examples: {sample}{more}."
             ),
         )
@@ -742,7 +742,7 @@ def result_embed(result: dict[str, Any]) -> discord.Embed:
             embed.add_field(
                 name="One-time bulk recovery",
                 value=(
-                    "Press **Temporary Admin Recovery** and authorize Dank Shield for this server. Discord's "
+                    "Press **Admin Recovery** and authorize Dank Shield for this server. Discord's "
                     "**Administrator** permission bypasses channel overwrites, which lets Fix Access repair all "
                     "already-locked bot overwrites in one pass. Return here, press **Preview Again**, then "
                     "**Fix All Safe Access**. This does not change member/staff overwrites."
@@ -765,7 +765,7 @@ def result_embed(result: dict[str, Any]) -> discord.Embed:
             name="⚠️ Administrator currently enabled",
             value=(
                 "Dank Shield does not require Administrator for normal operation. After the repair, use "
-                "**Restore Normal Permissions** to request the standard non-Administrator permission set, then "
+                "**Restore Normal** to request the standard non-Administrator permission set, then "
                 "run **Preview Again**. If Discord does not update the existing installation through that "
                 "authorization flow, remove Administrator in Server Settings before considering recovery complete."
             ),
@@ -787,7 +787,7 @@ def _emergency_recovery_button(guild: discord.Guild, *, row: int = 1) -> discord
     if not url:
         return None
     return discord.ui.Button(
-        label="Temporary Admin Recovery",
+        label="Admin Recovery",
         emoji="🛟",
         style=discord.ButtonStyle.link,
         url=url,
@@ -809,7 +809,7 @@ def _restore_normal_permissions_button(
     if not url:
         return None
     return discord.ui.Button(
-        label="Restore Normal Permissions",
+        label="Restore Normal",
         emoji="🧹",
         style=discord.ButtonStyle.link,
         url=url,
@@ -827,7 +827,7 @@ def _reauthorize_button(guild: discord.Guild, *, row: int = 1) -> discord.ui.But
     if not url:
         return None
     return discord.ui.Button(
-        label="Reauthorize Dank Shield",
+        label="Reauthorize Dank",
         emoji="🔐",
         style=discord.ButtonStyle.link,
         url=url,

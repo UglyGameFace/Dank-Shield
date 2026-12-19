@@ -2060,7 +2060,7 @@ class SpamGuardActionSettingsModal(discord.ui.Modal, title="Spam Guard Actions")
 
 class SpamGuardDetectionButton(discord.ui.Button):
     def __init__(self, spam: dict[str, Any]):
-        super().__init__(label="Edit Detection Numbers", emoji="📊", style=discord.ButtonStyle.secondary, custom_id="dank_protection:spam_edit_detection", row=1)
+        super().__init__(label="Edit Detection", emoji="📊", style=discord.ButtonStyle.secondary, custom_id="dank_protection:spam_edit_detection", row=1)
         self.spam = dict(spam or {})
 
     async def callback(self, interaction: discord.Interaction) -> None:
@@ -2074,7 +2074,7 @@ class SpamGuardDetectionButton(discord.ui.Button):
 
 class SpamGuardActionsButton(discord.ui.Button):
     def __init__(self, spam: dict[str, Any]):
-        super().__init__(label="Edit Action Settings", emoji="⚖️", style=discord.ButtonStyle.secondary, custom_id="dank_protection:spam_edit_actions", row=1)
+        super().__init__(label="Action Settings", emoji="⚖️", style=discord.ButtonStyle.secondary, custom_id="dank_protection:spam_edit_actions", row=1)
         self.spam = dict(spam or {})
 
     async def callback(self, interaction: discord.Interaction) -> None:

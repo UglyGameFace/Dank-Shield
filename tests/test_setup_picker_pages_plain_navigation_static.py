@@ -56,7 +56,7 @@ def test_main_channels_follow_enabled_features():
     assert "Verify: channel with the Verify button" in channels
     assert "Tickets: channel with Create Ticket panel" in channels
     assert "Voice Verify: voice channel for the check" in channels
-    assert "Optional Channels" in channels
+    assert "More Channels" in channels
 
 
 def test_optional_channels_return_to_main_channels_with_parent_context():
