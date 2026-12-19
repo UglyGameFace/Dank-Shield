@@ -251,7 +251,7 @@ def test_open_to_play_is_expiring_opt_in_not_presence_surveillance() -> None:
     assert "async def set_availability" in service
     assert "async def set_availability_auto_match" in service
     assert "async def delete_expired_availability" in service
-    assert "Enable Quick Match" in ui
+    assert "Quick Match On" in ui
     assert "separate explicit opt-in" in ui
 
 

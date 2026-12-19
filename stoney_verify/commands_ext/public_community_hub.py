@@ -1147,7 +1147,7 @@ class OpenToPlayView(_OwnedView):
         enabled = bool(self.rows) and all(bool(row.get("auto_match")) for row in self.rows)
         for item in self.children:
             if getattr(item, "custom_id", None) == "dank:hub:available:automatch:v1":
-                item.label = "Disable Quick Match" if enabled else "Enable Quick Match"
+                item.label = "Quick Match Off" if enabled else "Quick Match On"
                 break
 
     @discord.ui.button(
@@ -1162,7 +1162,7 @@ class OpenToPlayView(_OwnedView):
         await interaction.response.send_modal(OpenToPlayModal())
 
     @discord.ui.button(
-        label="Enable Quick Match",
+        label="Quick Match On",
         emoji="⚡",
         style=discord.ButtonStyle.primary,
         custom_id="dank:hub:available:automatch:v1",
@@ -1508,12 +1508,12 @@ class MatchSafetyView(_OwnedView):
 
 
 _COMMUNITY_HOME_SECTIONS = {
-    "play": ("Find Players", "Start Gaming Session", "My Groups", "Quick Match"),
+    "play": ("Find Players", "Start Session", "My Groups", "Quick Match"),
     "explore": (
         "Community Pulse", "Events", "Partner Groups",
-        "Browse Public Servers", "More Gaming Sources",
+        "Public Servers", "More Sources",
     ),
-    "community": ("Game Notifications", "Open to Play", "Live Captions", "Match Safety"),
+    "community": ("Game Alerts", "Open to Play", "Live Captions", "Match Safety"),
     "staff": ("Staff Dashboard",),
 }
 
@@ -1581,7 +1581,7 @@ class CommunityHubView(_OwnedView):
             custom_id="dank:hub:home:section:open:v1", row=0,
             factory=lambda host: CommunityHubSectionSelect(self.owner_id, self.section, host_view=host),
         ))
-        names = (*_COMMUNITY_HOME_SECTIONS[self.section], "Back to Dank Home", "Close")
+        names = (*_COMMUNITY_HOME_SECTIONS[self.section], "Back to Home", "Close")
         for index, label in enumerate(names):
             item = existing[label]
             item.row = 1 + index // 4
@@ -1593,7 +1593,7 @@ class CommunityHubView(_OwnedView):
         await _defer_update(interaction)
         await _open_unified_player_discovery(interaction, self.owner_id)
 
-    @discord.ui.button(label="Start Gaming Session", emoji="➕", style=discord.ButtonStyle.success, custom_id="dank:hub:start:v1", row=0)
+    @discord.ui.button(label="Start Session", emoji="➕", style=discord.ButtonStyle.success, custom_id="dank:hub:start:v1", row=0)
     async def start_session(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         _ = button
         await interaction.response.send_modal(StartSessionModal())
@@ -1657,7 +1657,7 @@ class CommunityHubView(_OwnedView):
         _ = button
         await interaction.response.send_modal(QuickMatchModal())
 
-    @discord.ui.button(label="Game Notifications", emoji="🔔", style=discord.ButtonStyle.secondary, custom_id="dank:hub:notif:v1", row=1)
+    @discord.ui.button(label="Game Alerts", emoji="🔔", style=discord.ButtonStyle.secondary, custom_id="dank:hub:notif:v1", row=1)
     async def notifications(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         _ = button
         await _defer_update(interaction)
@@ -1729,13 +1729,13 @@ class CommunityHubView(_OwnedView):
             view=LiveCaptionsHomeView(self.owner_id),
         )
 
-    @discord.ui.button(label="Browse Public Servers", emoji="🧭", style=discord.ButtonStyle.secondary, custom_id="dank:hub:publicnetwork:v1", row=3)
+    @discord.ui.button(label="Public Servers", emoji="🧭", style=discord.ButtonStyle.secondary, custom_id="dank:hub:publicnetwork:v1", row=3)
     async def public_network(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         _ = button
         await _defer_update(interaction)
         await _open_public_lfg_network(interaction, self.owner_id)
 
-    @discord.ui.button(label="More Gaming Sources", emoji="🌍", style=discord.ButtonStyle.secondary, custom_id="dank:hub:external:v1", row=2)
+    @discord.ui.button(label="More Sources", emoji="🌍", style=discord.ButtonStyle.secondary, custom_id="dank:hub:external:v1", row=2)
     async def external_groups(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         _ = button
         await _defer_update(interaction)
@@ -1767,7 +1767,7 @@ class CommunityHubView(_OwnedView):
             view=MatchSafetyView(self.owner_id, blocked),
         )
 
-    @discord.ui.button(label="Back to Dank Home", emoji="🏠", style=discord.ButtonStyle.secondary, custom_id="dank:hub:home:v1", row=2)
+    @discord.ui.button(label="Back to Home", emoji="🏠", style=discord.ButtonStyle.secondary, custom_id="dank:hub:home:v1", row=2)
     async def home(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         _ = button
         from .public_command_surface_v2 import replace_with_compact_dank_home
@@ -2418,7 +2418,7 @@ class FindPlayersView(_OwnedView):
         await _defer_update(interaction)
         await _open_find_players_source(interaction, self.owner_id, partner=self.partner)
 
-    @discord.ui.button(label="All Gaming Groups", emoji="🌍", style=discord.ButtonStyle.secondary, custom_id="dank:hub:find:external:v1", row=3)
+    @discord.ui.button(label="All Groups", emoji="🌍", style=discord.ButtonStyle.secondary, custom_id="dank:hub:find:external:v1", row=3)
     async def external_groups(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         _ = button
         await _defer_update(interaction)
@@ -2630,25 +2630,25 @@ def _outside_players_embed() -> discord.Embed:
 
 
 class OutsidePlayersView(_OwnedView):
-    @discord.ui.button(label="Live Gaming Groups", emoji="🎯", style=discord.ButtonStyle.primary, custom_id="dank:hub:outside:atlas:v1", row=0)
+    @discord.ui.button(label="Live Groups", emoji="🎯", style=discord.ButtonStyle.primary, custom_id="dank:hub:outside:atlas:v1", row=0)
     async def live_groups(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         _ = button
         await _defer_update(interaction)
         await _open_atlas_groups(interaction, self.owner_id)
 
-    @discord.ui.button(label="Minecraft Players", emoji="⛏️", style=discord.ButtonStyle.primary, custom_id="dank:hub:outside:minecraft:v1", row=0)
+    @discord.ui.button(label="Minecraft", emoji="⛏️", style=discord.ButtonStyle.primary, custom_id="dank:hub:outside:minecraft:v1", row=0)
     async def minecraft(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         _ = button
         await _defer_update(interaction)
         await _open_minecraft_players(interaction, self.owner_id)
 
-    @discord.ui.button(label="More Free Communities", emoji="🧭", style=discord.ButtonStyle.secondary, custom_id="dank:hub:outside:communities:v1", row=0)
+    @discord.ui.button(label="More Communities", emoji="🧭", style=discord.ButtonStyle.secondary, custom_id="dank:hub:outside:communities:v1", row=0)
     async def communities(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         _ = button
         await _defer_update(interaction)
         await _open_outside_communities(interaction, self.owner_id)
 
-    @discord.ui.button(label="The100.io (Optional)", emoji="🌍", style=discord.ButtonStyle.secondary, custom_id="dank:hub:outside:the100:v1", row=1)
+    @discord.ui.button(label="The100.io", emoji="🌍", style=discord.ButtonStyle.secondary, custom_id="dank:hub:outside:the100:v1", row=1)
     async def the100(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         _ = button
         await _defer_update(interaction)
@@ -2805,7 +2805,7 @@ class UnifiedPlayerDiscoveryView(_OwnedView):
         _network_opener.disabled = not bool(network_rows)
         self.add_item(_network_opener)
         self.add_item(discord.ui.Button(
-            label="Atlas Gaming Website", emoji="🌐",
+            label="Atlas Website", emoji="🌐",
             style=discord.ButtonStyle.link, url=atlas.SITE, row=3,
         ))
 
@@ -3041,7 +3041,7 @@ class AtlasGroupsView(_OwnedView):
         self.previous.disabled = self.page == 0
         self.next_page.disabled = self.page + 1 >= self.pages
         self.toggle_ready.label = "Show All" if self.ready else "Ready Now"
-        self.back.label = "Back to Find Players"
+        self.back.label = "Find Players"
         if self.provider_down:
             # No dead ends: when the provider is down, the only actions are
             # the working website link and the way back to Find Players.
@@ -3063,7 +3063,7 @@ class AtlasGroupsView(_OwnedView):
             style=discord.ButtonStyle.link, url=atlas.SITE, row=2,
         ))
 
-    @discord.ui.button(label="Search Game / Region", emoji="🔎", style=discord.ButtonStyle.primary, custom_id="dank:hub:atlas:search:v1", row=0)
+    @discord.ui.button(label="Search Game", emoji="🔎", style=discord.ButtonStyle.primary, custom_id="dank:hub:atlas:search:v1", row=0)
     async def search(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         _ = button
         await interaction.response.send_modal(
@@ -3097,7 +3097,7 @@ class AtlasGroupsView(_OwnedView):
             ready=self.ready, page=self.page + 1, group_type=self.group_type,
         )
 
-    @discord.ui.button(label="Back to Find Players", emoji="↩️", style=discord.ButtonStyle.secondary, custom_id="dank:hub:atlas:back:v1", row=1)
+    @discord.ui.button(label="Find Players", emoji="↩️", style=discord.ButtonStyle.secondary, custom_id="dank:hub:atlas:back:v1", row=1)
     async def back(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         _ = button
         await _defer_update(interaction)
@@ -3513,7 +3513,7 @@ class LiveCaptionsHomeView(_OwnedView):
             view=MyGroupsView(self.owner_id, sessions),
         )
 
-    @discord.ui.button(label="Start Gaming Session", emoji="➕", style=discord.ButtonStyle.success, custom_id="dank:hub:captions:start:v1", row=0)
+    @discord.ui.button(label="Start Session", emoji="➕", style=discord.ButtonStyle.success, custom_id="dank:hub:captions:start:v1", row=0)
     async def start(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         _ = button
         await interaction.response.send_modal(StartSessionModal())
@@ -3619,7 +3619,7 @@ class SessionDetailView(_OwnedView):
         await _followup(interaction, "✅ You left the group. The session itself was not destroyed unless you were the last participant.")
         await _edit_private_original(interaction, content=None, embed=_hub_embed(), view=CommunityHubView(self.owner_id))
 
-    @discord.ui.button(label="Ready / Not Ready", emoji="☑️", style=discord.ButtonStyle.primary, custom_id="dank:hub:detail:ready:v1", row=0)
+    @discord.ui.button(label="Ready / Not", emoji="☑️", style=discord.ButtonStyle.primary, custom_id="dank:hub:detail:ready:v1", row=0)
     async def ready(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         _ = button
         await _defer_update(interaction)
@@ -3643,7 +3643,7 @@ class SessionDetailView(_OwnedView):
         await ensure_community_hub_runtime(interaction.client).refresh_session_card(session)
         await _followup(interaction, "✅ Ready." if new_ready else "Ready status cleared.")
 
-    @discord.ui.button(label="Auto-Caption My Voice", emoji="📝", style=discord.ButtonStyle.secondary, custom_id="dank:hub:detail:captionme:v1", row=1)
+    @discord.ui.button(label="Caption My Voice", emoji="📝", style=discord.ButtonStyle.secondary, custom_id="dank:hub:detail:captionme:v1", row=1)
     async def caption_me(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         _ = button
         await _defer_ephemeral(interaction)
@@ -3862,8 +3862,8 @@ _SESSION_CONTROL_SECTIONS = {
         "Transfer Host", "Choose Co-host", "Live Captions", "Call Game Crew",
     },
     "outside": {
-        "Share Outside Server", "Advertise Externally",
-        "Remove External Ad", "External Ad Status",
+        "Share Outside", "Advertise Out",
+        "Remove Ad", "Ad Status",
     },
 }
 
@@ -4114,7 +4114,7 @@ class SessionControlView(_OwnedView):
             message = "Game-role calls are unavailable; no successful ping was confirmed."
         await _followup(interaction, message)
 
-    @discord.ui.button(label="Share Outside Server", emoji="🌍", style=discord.ButtonStyle.secondary, custom_id="dank:hub:manage:publiclfg:v1", row=2)
+    @discord.ui.button(label="Share Outside", emoji="🌍", style=discord.ButtonStyle.secondary, custom_id="dank:hub:manage:publiclfg:v1", row=2)
     async def share_outside(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         _ = button
         await _defer_update(interaction)
@@ -4181,7 +4181,7 @@ class SessionControlView(_OwnedView):
             "✅ Group marked for public recruiting. Staff still need to configure a public HTTPS Site URL before you can share the board.",
         )
 
-    @discord.ui.button(label="Advertise Externally", emoji="📢", style=discord.ButtonStyle.primary, custom_id="dank:hub:manage:atlas:publish:v1", row=3)
+    @discord.ui.button(label="Advertise Out", emoji="📢", style=discord.ButtonStyle.primary, custom_id="dank:hub:manage:atlas:publish:v1", row=3)
     async def atlas_publish(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         _ = button
         # Do not call any external API from this click. Only show the
@@ -4193,7 +4193,7 @@ class SessionControlView(_OwnedView):
             )
         )
 
-    @discord.ui.button(label="Remove External Ad", emoji="🛑", style=discord.ButtonStyle.secondary, custom_id="dank:hub:manage:atlas:remove:v1", row=3)
+    @discord.ui.button(label="Remove Ad", emoji="🛑", style=discord.ButtonStyle.secondary, custom_id="dank:hub:manage:atlas:remove:v1", row=3)
     async def atlas_remove(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         _ = button
         await _defer_update(interaction)
@@ -4212,7 +4212,7 @@ class SessionControlView(_OwnedView):
             if requested else "No active external advertisement found to remove.",
         )
 
-    @discord.ui.button(label="External Ad Status", emoji="📊", style=discord.ButtonStyle.secondary, custom_id="dank:hub:manage:atlas:status:v1", row=3)
+    @discord.ui.button(label="Ad Status", emoji="📊", style=discord.ButtonStyle.secondary, custom_id="dank:hub:manage:atlas:status:v1", row=3)
     async def atlas_status(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         _ = button
         await _defer_update(interaction)
@@ -4536,7 +4536,7 @@ class NotificationModal(discord.ui.Modal, title="Game Notification Preference"):
 
 
 class NotificationView(_OwnedView):
-    @discord.ui.button(label="Add / Update Game", emoji="🔔", style=discord.ButtonStyle.primary, custom_id="dank:hub:notif:set:v1")
+    @discord.ui.button(label="Add / Update", emoji="🔔", style=discord.ButtonStyle.primary, custom_id="dank:hub:notif:set:v1")
     async def set_pref(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         _ = button
         await interaction.response.send_modal(NotificationModal())
@@ -5108,7 +5108,7 @@ class GameRoleRemoveModal(discord.ui.Modal, title="Remove Game Role Mapping"):
 
 
 class StaffDashboardView(_OwnedView):
-    @discord.ui.button(label="Public Gaming Panel", emoji="🎮", style=discord.ButtonStyle.primary, custom_id="dank:hub:staff:publicpanel:v1", row=2)
+    @discord.ui.button(label="Public Panel", emoji="🎮", style=discord.ButtonStyle.primary, custom_id="dank:hub:staff:publicpanel:v1", row=2)
     async def public_panel(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         _ = button
         if not _staff_authorized(interaction):
@@ -5149,7 +5149,7 @@ class StaffDashboardView(_OwnedView):
         sessions = await hub.list_active_sessions(int(interaction.guild_id or 0), limit=25)
         await _edit_private_original(interaction, content=None, embed=_find_players_embed(sessions, partner=False), view=StaffSessionsView(self.owner_id, sessions))
 
-    @discord.ui.button(label="Reliability Health", emoji="🩺", style=discord.ButtonStyle.secondary, custom_id="dank:hub:staff:health:v1", row=0)
+    @discord.ui.button(label="Health Check", emoji="🩺", style=discord.ButtonStyle.secondary, custom_id="dank:hub:staff:health:v1", row=0)
     async def health(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         _ = button
         await _defer_update(interaction)
@@ -5933,7 +5933,7 @@ class PublicRecruitingInviteModal(discord.ui.Modal, title="Publish Gaming Recrui
 
 
 class PublicRecruitingSettingsView(_OwnedView):
-    @discord.ui.button(label="Set Invite & Enable", emoji="🌍", style=discord.ButtonStyle.success, custom_id="dank:hub:publiclfg:enable:v1", row=0)
+    @discord.ui.button(label="Set & Enable", emoji="🌍", style=discord.ButtonStyle.success, custom_id="dank:hub:publiclfg:enable:v1", row=0)
     async def enable(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         _ = button
         if not _staff_authorized(interaction):
@@ -5975,12 +5975,12 @@ class PublicRecruitingSettingsView(_OwnedView):
 
 
 _HUB_SETTINGS_GROUPS = {
-    "general": ("Maintenance", "Member Creation", "Public Recruiting"),
-    "rooms": ("Auto Voice", "Auto Discussion", "Parent Category", "Archive Ended Threads"),
+    "general": ("Maintenance", "Member Creation", "Recruiting"),
+    "rooms": ("Auto Voice", "Auto Discussion", "Parent Category", "Archive Threads"),
     "limits": ("Limits", "Lifecycle", "Abuse Limits"),
     "notifications": (
-        "Notifications", "Notification Safety", "Presence Analytics",
-        "Aggregate Analytics", "The100.io Discovery",
+        "Notifications", "Notify Safety", "Presence Stats",
+        "Total Analytics", "The100.io",
     ),
 }
 
@@ -6100,7 +6100,7 @@ class HubSettingsView(_OwnedView):
         ensure_community_hub_runtime(interaction.client).invalidate_settings(int(interaction.guild_id or 0))
         await _edit_private_original(interaction, content=None, embed=_settings_embed(settings, interaction.client, section=self.section), view=HubSettingsView(self.owner_id, settings, section=self.section))
 
-    @discord.ui.button(label="Presence Analytics", emoji="📡", style=discord.ButtonStyle.secondary, custom_id="dank:hub:settings:presence:v1", row=1)
+    @discord.ui.button(label="Presence Stats", emoji="📡", style=discord.ButtonStyle.secondary, custom_id="dank:hub:settings:presence:v1", row=1)
     async def presence(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         _ = button
         await _defer_update(interaction)
@@ -6156,7 +6156,7 @@ class HubSettingsView(_OwnedView):
         modal.max_hours.default = str(max(1, _safe_int(self.settings.get("max_session_lifetime_seconds"), 43200) // 3600))
         await interaction.response.send_modal(modal)
 
-    @discord.ui.button(label="Notification Safety", emoji="🔕", style=discord.ButtonStyle.secondary, custom_id="dank:hub:settings:notiflimits:v1", row=2)
+    @discord.ui.button(label="Notify Safety", emoji="🔕", style=discord.ButtonStyle.secondary, custom_id="dank:hub:settings:notiflimits:v1", row=2)
     async def notification_limits(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         _ = button
         modal = NotificationLimitsModal()
@@ -6190,7 +6190,7 @@ class HubSettingsView(_OwnedView):
         ensure_community_hub_runtime(interaction.client).invalidate_settings(int(interaction.guild_id or 0))
         await _edit_private_original(interaction, content=None, embed=_settings_embed(settings, interaction.client, section=self.section), view=HubSettingsView(self.owner_id, settings, section=self.section))
 
-    @discord.ui.button(label="Archive Ended Threads", emoji="🗄️", style=discord.ButtonStyle.secondary, custom_id="dank:hub:settings:archive:v1", row=3)
+    @discord.ui.button(label="Archive Threads", emoji="🗄️", style=discord.ButtonStyle.secondary, custom_id="dank:hub:settings:archive:v1", row=3)
     async def archive_threads(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         _ = button
         await _defer_update(interaction)
@@ -6202,7 +6202,7 @@ class HubSettingsView(_OwnedView):
         ensure_community_hub_runtime(interaction.client).invalidate_settings(int(interaction.guild_id or 0))
         await _edit_private_original(interaction, content=None, embed=_settings_embed(settings, interaction.client, section=self.section), view=HubSettingsView(self.owner_id, settings, section=self.section))
 
-    @discord.ui.button(label="Aggregate Analytics", emoji="📊", style=discord.ButtonStyle.secondary, custom_id="dank:hub:settings:analytics:v1", row=3)
+    @discord.ui.button(label="Total Analytics", emoji="📊", style=discord.ButtonStyle.secondary, custom_id="dank:hub:settings:analytics:v1", row=3)
     async def aggregate_analytics(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         _ = button
         await _defer_update(interaction)
@@ -6223,7 +6223,7 @@ class HubSettingsView(_OwnedView):
         modal.reports_hour.default = str(_safe_int(self.settings.get("max_reports_per_hour_per_member"), 5))
         await interaction.response.send_modal(modal)
 
-    @discord.ui.button(label="Public Recruiting", emoji="📣", style=discord.ButtonStyle.primary, custom_id="dank:hub:settings:publiclfg:v1", row=4)
+    @discord.ui.button(label="Recruiting", emoji="📣", style=discord.ButtonStyle.primary, custom_id="dank:hub:settings:publiclfg:v1", row=4)
     async def public_recruiting(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         _ = button
         if not _staff_authorized(interaction):
@@ -6239,7 +6239,7 @@ class HubSettingsView(_OwnedView):
             view=PublicRecruitingSettingsView(self.owner_id),
         )
 
-    @discord.ui.button(label="The100.io Discovery", emoji="🌍", style=discord.ButtonStyle.secondary, custom_id="dank:hub:settings:the100:v1", row=4)
+    @discord.ui.button(label="The100.io", emoji="🌍", style=discord.ButtonStyle.secondary, custom_id="dank:hub:settings:the100:v1", row=4)
     async def the100(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         _ = button
         if not _staff_authorized(interaction):
@@ -6489,7 +6489,7 @@ class HubLinkShareView(_OwnedView):
         await _private(interaction, "HubLink management requires server management authority.")
         return False
 
-    @discord.ui.button(label="Check This Server", emoji="🛠️", style=discord.ButtonStyle.secondary, custom_id="dank:hub:hublink:readiness:v1", row=1)
+    @discord.ui.button(label="Check Server", emoji="🛠️", style=discord.ButtonStyle.secondary, custom_id="dank:hub:hublink:readiness:v1", row=1)
     async def readiness(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         _ = button
         await _defer_update(interaction)
@@ -6738,7 +6738,7 @@ class HubLinkReadinessView(_OwnedView):
             ),
         )
 
-    @discord.ui.button(label="Open Access Repair", emoji="🧰", style=discord.ButtonStyle.secondary, custom_id="dank:hub:hublink:accessrepair:v1", row=1)
+    @discord.ui.button(label="Access Repair", emoji="🧰", style=discord.ButtonStyle.secondary, custom_id="dank:hub:hublink:accessrepair:v1", row=1)
     async def access_repair(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         _ = button
         from stoney_verify import setup_permission_repair_services
@@ -7025,7 +7025,7 @@ class ActivePartnerDecisionView(_OwnedView):
         await _private(interaction, "Partner management requires server management authority.")
         return False
 
-    @discord.ui.button(label="Revoke Partner Link", emoji="🔌", style=discord.ButtonStyle.danger, custom_id="dank:hub:partner:revoke:v1", row=0)
+    @discord.ui.button(label="Revoke Link", emoji="🔌", style=discord.ButtonStyle.danger, custom_id="dank:hub:partner:revoke:v1", row=0)
     async def revoke(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         _ = button
         await _defer_update(interaction)
@@ -7116,7 +7116,7 @@ class PartnerAdminView(_OwnedView):
             view=HubLinkReadinessView(self.owner_id, interaction.guild, settings),
         )
 
-    @discord.ui.button(label="Discovery On / Off", emoji="🌐", style=discord.ButtonStyle.secondary, custom_id="dank:hub:partner:enable:v1", row=1)
+    @discord.ui.button(label="Discovery On/Off", emoji="🌐", style=discord.ButtonStyle.secondary, custom_id="dank:hub:partner:enable:v1", row=1)
     async def enable(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         _ = button
         await _defer_update(interaction)

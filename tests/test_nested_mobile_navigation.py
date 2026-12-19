@@ -26,8 +26,8 @@ def test_session_controls_are_reachable_without_dense_button_wall():
     expected = {
         "Start", "Pause", "Resume", "Lock / Unlock", "Keep Open", "End Session",
         "Transfer Host", "Choose Co-host", "Live Captions", "Call Game Crew",
-        "Share Outside Server", "Advertise Externally", "Remove External Ad",
-        "External Ad Status",
+        "Share Outside", "Advertise Out", "Remove Ad",
+        "Ad Status",
     }
     visible = set()
 

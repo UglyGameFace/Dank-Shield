@@ -133,8 +133,8 @@ def test_opt_in_and_guild_gate_default_off_and_no_member_data_exposed():
 
 
 def test_discord_controls_require_staff_and_host_consent():
-    assert 'label="Public Recruiting"' in UI
-    assert 'label="Share Outside Server"' in UI
+    assert 'label="Recruiting"' in UI
+    assert 'label="Share Outside"' in UI
     assert 'self.confirmation.value' in UI
     assert '_staff_authorized(interaction)' in UI
     assert 'interaction.client.fetch_invite(url)' in UI
