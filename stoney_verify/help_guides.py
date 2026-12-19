@@ -222,8 +222,8 @@ HELP_GUIDES: dict[str, HelpGuide] = {
     "my_member_setup": HelpGuide(
         "Your member home: finish server setup and manage your profile, pings and interest roles.",
         ("Open My Profile, Roles & Pings.",
-         "Finish any setup sections still listed, then choose Confirm Current Choices so the checklist stays current.",
-         "Choose Profile & Signature to edit how your profile appears, and Community & Pings to choose which activity and alert groups reach you."),
+         "Finish any setup sections still listed, then choose Confirm Choices so the checklist stays current.",
+         "Choose Profile & Sig to edit how your profile appears, and Community/Pings to choose which activity and alert groups reach you."),
         "Your saved choices affect your member profile and only the optional notification roles you picked.",
         "Only server staff can change what counts as a required prerequisite, and mandatory server messages stay separate from optional pings."),
     "profile_tags": HelpGuide(
