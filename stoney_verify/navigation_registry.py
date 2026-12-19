@@ -536,6 +536,15 @@ RECENT_UPDATES: tuple[RecentFeatureUpdate, ...] = (
     # Schedule/Region, Remove Tag, Remove Creation, Create / Repair.
     # Same buttons, same actions — display repair of already-advertised
     # flows, so no new entry here.
+    # 2026-12-18: Member Command Center button labels shortened again
+    # for the shared-row mobile band (19–28 visible chars sharing a
+    # row): Activity/Cleanup, Ops & Safety, Find by ID, Kick Eligible,
+    # History by ID, Recent Bans, Connect by ID, Link Controls, Intel
+    # Review, Back to Intel, Intel Menu, Check Domain, Evidence Stats,
+    # View Settings, Edit Settings, Full Panel. Back to Relationship
+    # moved to its own row instead of shortening. Same buttons, same
+    # actions — display repair of already-advertised flows, so no new
+    # entry here.
     # 2026-11-23: the share_router entry was rewritten in place for
     # Single-Door Mode (one entry per destination, per the convention
     # above). The headline stays pinned by the What's New embed test.
