@@ -394,8 +394,8 @@ def test_timers_rules_reuses_native_behavior_view(
 
 def test_native_timers_rules_owns_verification_timer_entry() -> None:
     view = solid.BehaviorSettingsView()
-    assert "Verification Timers" in labels(view)
-    assert "Set Prefix / Timer Hours" in labels(view)
+    assert "Verify Timers" in labels(view)
+    assert "Set Prefix/Hours" in labels(view)
     assert "Clear Access Roles" in labels(view)
 
 
@@ -404,19 +404,19 @@ def test_native_verification_timer_flow_exposes_no_start_controls() -> None:
     advanced = solid.VerificationIdleTimerSettingsView()
 
     assert labels(main) >= {
-        "Enable Wait Timer",
-        "Disable + Clear Wait Timer",
-        "Change Wait Hours",
-        "Clear Active Wait Timers",
+        "Enable Timer",
+        "Disable + Clear",
+        "Change Hours",
+        "Clear Active",
         "Advanced No-Start Timer",
     }
     assert labels(advanced) >= {
-        "Enable No-Start Timer",
-        "Disable + Clear No-Start",
+        "Enable No-Start",
+        "Disable No-Start",
         "Change No-Start Minutes",
     }
 
     for view in (main, advanced):
-        assert "Back to All Features" in labels(view)
+        assert "Back to Features" in labels(view)
         assert "Setup Home" in labels(view)
         assert "Close" in labels(view)

@@ -608,11 +608,11 @@ def _assert_native_verification_timer_controls(
         for label, _custom_id, _source in inventory.values()
     }
     for required in (
-        "Enable Wait Timer",
-        "Disable + Clear Wait Timer",
+        "Enable Timer",
+        "Disable + Clear",
         "Advanced No-Start Timer",
-        "Enable No-Start Timer",
-        "Disable + Clear No-Start",
+        "Enable No-Start",
+        "Disable No-Start",
         "Change No-Start Minutes",
     ):
         if required not in labels:

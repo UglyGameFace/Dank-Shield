@@ -365,7 +365,7 @@ def _category_member_preview_text(rows: list[dict[str, Any]]) -> str:
     """Plain preview of what members/staff will see in the ticket menu."""
 
     if not rows:
-        return "No choices yet. Press **Create Missing Recommended Options** to add safe defaults."
+        return "No choices yet. Press **Create Missing** to add safe defaults."
 
     lines: list[str] = []
     for idx, row in enumerate(rows[:10], start=1):
@@ -778,9 +778,9 @@ async def _build_health_embed(guild: discord.Guild) -> discord.Embed:
     embed.add_field(
         name="What To Press Next",
         value=(
-            "• Use **View Current Setup** to see saved IDs.\n"
-            "• Use **Use My Existing Server** to map existing channels/roles.\n"
-            "• Use **Review / Create Missing** only when something is missing."
+            "• Use **Current Setup** to see saved IDs.\n"
+            "• Use **Existing Server** to map existing channels/roles.\n"
+            "• Use **Review Missing** only when something is missing."
         ),
         inline=False,
     )
@@ -1042,13 +1042,13 @@ class SetupNavView(discord.ui.View):
             error=error,
             hint=(
                 f"The **{item_label}** action failed safely. Nothing was changed. "
-                "Press **Back to All Features**, **Setup Home**, or reopen `/dank setup`."
+                "Press **Back to Features**, **Setup Home**, or reopen `/dank setup`."
             ),
             view=self,
         )
 
     @discord.ui.button(
-        label="Back to All Features",
+        label="Back to Features",
         emoji="↩️",
         style=discord.ButtonStyle.secondary,
         custom_id="dank_setup_nested:features",
@@ -1149,7 +1149,7 @@ class SolidSetupView(discord.ui.View):
         )
 
     # Row 0 — inspect first
-    @discord.ui.button(label="View Current Setup", emoji="📋", style=discord.ButtonStyle.primary, custom_id="stoney_solid:dashboard_current", row=0)
+    @discord.ui.button(label="Current Setup", emoji="📋", style=discord.ButtonStyle.primary, custom_id="stoney_solid:dashboard_current", row=0)
     async def current_setup(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         if not await _require_setup_permission(interaction):
             return
@@ -1172,7 +1172,7 @@ class SolidSetupView(discord.ui.View):
         await _edit_or_followup(interaction, embed=embed, view=SetupNavView())
 
     # Row 1 — choose setup path
-    @discord.ui.button(label="Use My Existing Server", emoji="🧩", style=discord.ButtonStyle.primary, custom_id="stoney_solid:dashboard_existing", row=1)
+    @discord.ui.button(label="Existing Server", emoji="🧩", style=discord.ButtonStyle.primary, custom_id="stoney_solid:dashboard_existing", row=1)
     async def choose_existing(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         if not await _require_setup_permission(interaction):
             return
@@ -1197,7 +1197,7 @@ class SolidSetupView(discord.ui.View):
         )
         await interaction.response.edit_message(embed=embed, view=ChooseExistingView())
 
-    @discord.ui.button(label="Review / Create Missing", emoji="✨", style=discord.ButtonStyle.success, custom_id="stoney_solid:dashboard_review_create", row=1)
+    @discord.ui.button(label="Review Missing", emoji="✨", style=discord.ButtonStyle.success, custom_id="stoney_solid:dashboard_review_create", row=1)
     async def review_create(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         if not await _require_setup_permission(interaction):
             return
@@ -1240,12 +1240,12 @@ class SolidSetupView(discord.ui.View):
                 interaction,
                 title="Custom Setup Did Not Open",
                 error=e,
-                hint="Nothing was changed. Use Configure Features or Use My Existing Server while this is repaired.",
+                hint="Nothing was changed. Use Feature Setup or Existing Server while this is repaired.",
                 view=self,
             )
 
     # Row 2 — extra setup work
-    @discord.ui.button(label="Configure Features", emoji="🧭", style=discord.ButtonStyle.secondary, custom_id="stoney_solid:dashboard_features", row=2)
+    @discord.ui.button(label="Feature Setup", emoji="🧭", style=discord.ButtonStyle.secondary, custom_id="stoney_solid:dashboard_features", row=2)
     async def features(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         if not await _require_setup_permission(interaction):
             return
@@ -1263,7 +1263,7 @@ class SolidSetupView(discord.ui.View):
         )
         await interaction.response.edit_message(embed=embed, view=ConfigureFeaturesHubView())
 
-    @discord.ui.button(label="Name Items Before Build", emoji="✏️", style=discord.ButtonStyle.secondary, custom_id="stoney_solid:dashboard_customize", row=2)
+    @discord.ui.button(label="Name Items", emoji="✏️", style=discord.ButtonStyle.secondary, custom_id="stoney_solid:dashboard_customize", row=2)
     async def customize(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         if not await _require_setup_permission(interaction):
             return
@@ -1280,7 +1280,7 @@ class SolidSetupView(discord.ui.View):
             )
             embed.add_field(
                 name="Best Workflow",
-                value="Name items here → Setup Home → Review / Create Missing.",
+                value="Name items here → Setup Home → Review Missing.",
                 inline=False,
             )
             await interaction.response.edit_message(embed=embed, view=CustomizeSetupMenuView())
@@ -1289,7 +1289,7 @@ class SolidSetupView(discord.ui.View):
                 interaction,
                 title="Name Editor Did Not Open",
                 error=e,
-                hint="Nothing was changed. Use **Use My Existing Server** to pick current roles/channels instead.",
+                hint="Nothing was changed. Use **Existing Server** to pick current roles/channels instead.",
                 view=SetupNavView(),
             )
 
@@ -1311,17 +1311,17 @@ class SolidSetupView(discord.ui.View):
         embed.add_field(
             name="Recommended Order",
             value=(
-                "1. View Current Setup.\n"
+                "1. Current Setup.\n"
                 "2. Run Setup Check.\n"
                 "3. Repair only the listed problem.\n"
-                "4. Use My Existing Server to remap anything wrong."
+                "4. Use Existing Server to remap anything wrong."
             ),
             inline=False,
         )
         await interaction.response.edit_message(embed=embed, view=SetupNavView())
 
     # Row 4 — navigation
-    @discord.ui.button(label="Refresh Setup Home", emoji="🔄", style=discord.ButtonStyle.secondary, custom_id="stoney_solid:dashboard_refresh", row=4)
+    @discord.ui.button(label="Refresh Home", emoji="🔄", style=discord.ButtonStyle.secondary, custom_id="stoney_solid:dashboard_refresh", row=4)
     async def refresh(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         if not await _require_setup_permission(interaction):
             return
@@ -1402,7 +1402,7 @@ class ConfigureFeaturesHubView(SetupNavView):
             await _add_saved_setup_section(embed, interaction.guild, "logs_status")
         await interaction.response.edit_message(embed=embed, view=LogsSetupHubView())
 
-    @discord.ui.button(label="Ticket Menu Options", emoji="🗂️", style=discord.ButtonStyle.secondary, custom_id="stoney_solid:features_categories", row=1)
+    @discord.ui.button(label="Ticket Menu", emoji="🗂️", style=discord.ButtonStyle.secondary, custom_id="stoney_solid:features_categories", row=1)
     async def categories(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         if not await _require_setup_permission(interaction):
             return
@@ -1413,7 +1413,7 @@ class ConfigureFeaturesHubView(SetupNavView):
         embed, view = await _build_category_manager_payload(guild)
         await _edit_or_followup(interaction, embed=embed, view=view)
 
-    @discord.ui.button(label="Behavior Settings", emoji="⚙️", style=discord.ButtonStyle.secondary, custom_id="stoney_solid:features_behavior", row=1)
+    @discord.ui.button(label="Behavior Setup", emoji="⚙️", style=discord.ButtonStyle.secondary, custom_id="stoney_solid:features_behavior", row=1)
     async def behavior(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         if not await _require_setup_permission(interaction):
             return
@@ -1481,7 +1481,7 @@ class TicketSetupHubView(SetupNavView):
             await _add_saved_setup_section(embed, interaction.guild, "ticket_basics")
         await interaction.response.edit_message(embed=embed, view=TicketBasicsPickerView())
 
-    @discord.ui.button(label="Ticket Menu Options", emoji="🗂️", style=discord.ButtonStyle.primary, custom_id="stoney_solid:ticket_hub_menu", row=0)
+    @discord.ui.button(label="Ticket Menu", emoji="🗂️", style=discord.ButtonStyle.primary, custom_id="stoney_solid:ticket_hub_menu", row=0)
     async def ticket_menu(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         if not await _require_setup_permission(interaction):
             return
@@ -1520,7 +1520,7 @@ class VerifySetupHubView(SetupNavView):
             await _add_saved_setup_section(embed, interaction.guild, "access_roles")
         await interaction.response.edit_message(embed=embed, view=AccessRolesPickerView())
 
-    @discord.ui.button(label="Verification Channels", emoji="🎙️", style=discord.ButtonStyle.primary, custom_id="stoney_solid:verify_hub_channels", row=0)
+    @discord.ui.button(label="Verify Channels", emoji="🎙️", style=discord.ButtonStyle.primary, custom_id="stoney_solid:verify_hub_channels", row=0)
     async def verify_channels(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         if not await _require_setup_permission(interaction):
             return
@@ -1618,7 +1618,7 @@ class ChooseExistingView(SetupNavView):
             await _add_saved_setup_section(embed, interaction.guild, "logs_status")
         await interaction.response.edit_message(embed=embed, view=LogsSetupHubView())
 
-    @discord.ui.button(label="Behavior Settings", emoji="⚙️", style=discord.ButtonStyle.secondary, custom_id="stoney_solid:existing_behavior", row=3)
+    @discord.ui.button(label="Behavior Setup", emoji="⚙️", style=discord.ButtonStyle.secondary, custom_id="stoney_solid:existing_behavior", row=3)
     async def behavior(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         if not await _require_setup_permission(interaction):
             return
@@ -1640,7 +1640,7 @@ class PostSaveSetupView(SetupNavView):
         super().__init__()
         self.section = str(section or "current")
 
-    @discord.ui.button(label="Continue This Section", emoji="➡️", style=discord.ButtonStyle.primary, custom_id="stoney_solid:postsave_continue", row=0)
+    @discord.ui.button(label="Continue Section", emoji="➡️", style=discord.ButtonStyle.primary, custom_id="stoney_solid:postsave_continue", row=0)
     async def continue_section(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         if not await _require_setup_permission(interaction):
             return
@@ -2190,7 +2190,7 @@ class VerificationChannelsPickerView(SetupNavView):
 
 
 class LogsSetupHubView(SetupNavView):
-    @discord.ui.button(label="Core Logs + Status", emoji="🧾", style=discord.ButtonStyle.primary, custom_id="stoney_solid:logs_core", row=0)
+    @discord.ui.button(label="Core Logs", emoji="🧾", style=discord.ButtonStyle.primary, custom_id="stoney_solid:logs_core", row=0)
     async def core(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         if not await _require_setup_permission(interaction):
             return
@@ -2385,14 +2385,14 @@ async def _open_verification_timer_settings(interaction: discord.Interaction) ->
 
 
 class VerificationTimerSettingsView(SetupNavView):
-    @discord.ui.button(label="Enable Wait Timer", emoji="✅", style=discord.ButtonStyle.success, custom_id="stoney_solid:verify_timer_enable", row=0)
+    @discord.ui.button(label="Enable Timer", emoji="✅", style=discord.ButtonStyle.success, custom_id="stoney_solid:verify_timer_enable", row=0)
     async def enable_wait(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         if not await _require_setup_permission(interaction):
             return
         await _save_config(interaction, {"verification_wait_timer_enabled": True, "verify_kick_hours": str(24)})
         await _open_verification_timer_settings(interaction)
 
-    @discord.ui.button(label="Disable + Clear Wait Timer", emoji="🛑", style=discord.ButtonStyle.danger, custom_id="stoney_solid:verify_timer_disable_clear", row=0)
+    @discord.ui.button(label="Disable + Clear", emoji="🛑", style=discord.ButtonStyle.danger, custom_id="stoney_solid:verify_timer_disable_clear", row=0)
     async def disable_wait(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         if not await _require_setup_permission(interaction):
             return
@@ -2407,13 +2407,13 @@ class VerificationTimerSettingsView(SetupNavView):
             pass
         await _open_verification_timer_settings(interaction)
 
-    @discord.ui.button(label="Change Wait Hours", emoji="⏱️", style=discord.ButtonStyle.primary, custom_id="stoney_solid:verify_timer_hours", row=1)
+    @discord.ui.button(label="Change Hours", emoji="⏱️", style=discord.ButtonStyle.primary, custom_id="stoney_solid:verify_timer_hours", row=1)
     async def change_wait_hours(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         if not await _require_setup_permission(interaction):
             return
         await interaction.response.send_modal(VerificationWaitTimerModal())
 
-    @discord.ui.button(label="Clear Active Wait Timers", emoji="🧹", style=discord.ButtonStyle.secondary, custom_id="stoney_solid:verify_timer_clear_active", row=1)
+    @discord.ui.button(label="Clear Active", emoji="🧹", style=discord.ButtonStyle.secondary, custom_id="stoney_solid:verify_timer_clear_active", row=1)
     async def clear_wait(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         if not await _require_setup_permission(interaction):
             return
@@ -2445,14 +2445,14 @@ class VerificationTimerSettingsView(SetupNavView):
 
 
 class VerificationIdleTimerSettingsView(SetupNavView):
-    @discord.ui.button(label="Enable No-Start Timer", emoji="✅", style=discord.ButtonStyle.success, custom_id="stoney_solid:idle_timer_enable", row=0)
+    @discord.ui.button(label="Enable No-Start", emoji="✅", style=discord.ButtonStyle.success, custom_id="stoney_solid:idle_timer_enable", row=0)
     async def enable_idle(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         if not await _require_setup_permission(interaction):
             return
         await _save_config(interaction, {"verification_idle_kick_enabled": True, "verification_idle_kick_minutes": 60})
         await _open_verification_timer_settings(interaction)
 
-    @discord.ui.button(label="Disable + Clear No-Start", emoji="🛑", style=discord.ButtonStyle.danger, custom_id="stoney_solid:idle_timer_disable_clear", row=0)
+    @discord.ui.button(label="Disable No-Start", emoji="🛑", style=discord.ButtonStyle.danger, custom_id="stoney_solid:idle_timer_disable_clear", row=0)
     async def disable_idle(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         if not await _require_setup_permission(interaction):
             return
@@ -2622,11 +2622,11 @@ class BehaviorSettingsView(SetupNavView):
         super().__init__()
         self.add_item(_VerificationModeOpenButton())
 
-    @discord.ui.button(label="Verification Timers", emoji="⏱️", style=discord.ButtonStyle.primary, custom_id="stoney_solid:behavior_verify_timers", row=1)
+    @discord.ui.button(label="Verify Timers", emoji="⏱️", style=discord.ButtonStyle.primary, custom_id="stoney_solid:behavior_verify_timers", row=1)
     async def verify_timers(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         await _open_verification_timer_settings(interaction)
 
-    @discord.ui.button(label="Set Prefix / Timer Hours", emoji="✏️", style=discord.ButtonStyle.secondary, custom_id="stoney_solid:behavior_modal", row=1)
+    @discord.ui.button(label="Set Prefix/Hours", emoji="✏️", style=discord.ButtonStyle.secondary, custom_id="stoney_solid:behavior_modal", row=1)
     async def modal(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         if not await _require_setup_permission(interaction):
             return
@@ -2743,8 +2743,8 @@ async def _build_category_manager_payload(
         embed.add_field(
             name="Button Meaning",
             value=(
-                "✨ **Create Missing Recommended Options** adds safe default choices only when missing.\n"
-                "➕ **Add Custom Ticket Choice** adds one new user-facing choice.\n"
+                "✨ **Create Missing** adds safe default choices only when missing.\n"
+                "➕ **Add Custom** adds one new user-facing choice.\n"
                 "✏️ **Edit an Existing Choice** changes the label/keywords/type for one choice.\n"
                 "⭐ **Choose Default Fallback** picks where unclear tickets go."
             ),
@@ -3045,17 +3045,17 @@ class CategoryManagerView(SetupNavView):
             for child in list(getattr(self, "children", []) or []):
                 custom_id = str(getattr(child, "custom_id", "") or "")
                 if custom_id == "stoney_solid:cat_seed":
-                    child.label = "Check Recommended Options" if all_recommended_exist else "Create Missing Recommended Options"
+                    child.label = "Check Options" if all_recommended_exist else "Create Missing"
                     child.emoji = "✅" if all_recommended_exist else "✨"
                     child.style = discord.ButtonStyle.secondary if all_recommended_exist else discord.ButtonStyle.success
                 elif custom_id == "stoney_solid:cat_add":
-                    child.label = "Add Custom Ticket Choice"
+                    child.label = "Add Custom"
                 elif custom_id == "stoney_solid:cat_refresh":
                     child.label = "Refresh Menu Options"
         except Exception:
             pass
 
-    @discord.ui.button(label="Create Recommended", emoji="✨", style=discord.ButtonStyle.success, custom_id="stoney_solid:cat_seed", row=2)
+    @discord.ui.button(label="Make Recommended", emoji="✨", style=discord.ButtonStyle.success, custom_id="stoney_solid:cat_seed", row=2)
     async def seed(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         if not await _require_setup_permission(interaction):
             return
@@ -3083,7 +3083,7 @@ class CategoryManagerView(SetupNavView):
         )
         await _edit_or_followup(interaction, embed=embed, view=view)
 
-    @discord.ui.button(label="Add Custom Option", emoji="➕", style=discord.ButtonStyle.primary, custom_id="stoney_solid:cat_add", row=2)
+    @discord.ui.button(label="Add Custom", emoji="➕", style=discord.ButtonStyle.primary, custom_id="stoney_solid:cat_add", row=2)
     async def add(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         if not await _require_setup_permission(interaction):
             return
@@ -3094,7 +3094,7 @@ class CategoryManagerView(SetupNavView):
                 interaction,
                 title="Ticket Menu Editor Did Not Open",
                 error=e,
-                hint="Nothing was changed. Press **Refresh**, then try **Add Custom Option** again.",
+                hint="Nothing was changed. Press **Refresh**, then try **Add Custom** again.",
             )
 
     @discord.ui.button(label="Refresh", emoji="🔄", style=discord.ButtonStyle.secondary, custom_id="stoney_solid:cat_refresh", row=3)
