@@ -42,7 +42,7 @@ def channel_placeholders(view: discord.ui.View) -> list[str]:
 
 def test_generic_nested_setup_navigation_is_predictable() -> None:
     assert labels(solid.SetupNavView()) == [
-        "Back to All Features",
+        "Back to Features",
         "Setup Home",
         "Close",
     ]
