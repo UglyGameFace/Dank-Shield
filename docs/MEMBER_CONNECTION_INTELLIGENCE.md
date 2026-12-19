@@ -2,7 +2,7 @@
 
 ## Where staff find it
 
-Open `/dank members` → **Intelligence** → **Connection Controls**. The two automatic review switches and restricted-channel manager are on one compact private panel. Select **Recent Ban Connections** to browse up to ten recently banned accounts by name, or inspect a current member. **Connections by ID** remains available only for older records. Existing member history and review tools are unchanged.
+Open `/dank members` → **Intelligence** → **Link Controls**. The two automatic review switches and restricted-channel manager are on one compact private panel. Select **Recent Bans** to browse up to ten recently banned accounts by name, or inspect a current member. **Connect by ID** remains available only for older records. Existing member history and review tools are unchanged.
 
 ## Three server controls
 
@@ -85,7 +85,7 @@ credentials and mismatched identities remain **unavailable**, never safe.
 - **Trustify / Project Redacted**: direct official public search links and
   `manual_review` only; public API routes could not be verified and must not
   be scraped or invented. No keys, bots or page scraping.
-- **Discord AntiScam**: separate **Check Scam Domain** button. Loads a bounded,
+- **Discord AntiScam**: separate **Check Domain** button. Loads a bounded,
   cached domain TXT list from its documented fixed GitHub URL. This source was
   archived in October 2026; findings are historical, potentially stale. The bot
   never opens user-submitted URLs and only checks hostnames against the cached
@@ -101,4 +101,4 @@ automatic bans, paid calls by default or inferred identity/relationship links.
 
 ## Original investigation affordances
 
-Select current member → **Connections**, **Recent Ban Connections**, **Connections by ID** and **Stored History** remain available. Ban status is verified against Discord and a failed lookup is never treated as banned. Existing staff-verdict, moderated-action permissions, role hierarchy, verification and join safeguards are preserved.
+Select current member → **Connections**, **Recent Bans**, **Connect by ID** and **Stored History** remain available. Ban status is verified against Discord and a failed lookup is never treated as banned. Existing staff-verdict, moderated-action permissions, role hierarchy, verification and join safeguards are preserved.

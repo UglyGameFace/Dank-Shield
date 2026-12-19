@@ -80,7 +80,7 @@ def test_member_shortcut_is_role_focused_and_reuses_guarded_role_actions() -> No
     assert 'label="Add Role"' in block
     assert 'label="Remove Role"' in block
     assert 'label="View Profile"' in block
-    assert 'label="Full Member Panel"' in block
+    assert 'label="Full Panel"' in block
     assert "add_roles(" not in block
     assert "remove_roles(" not in block
 
