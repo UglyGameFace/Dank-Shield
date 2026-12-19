@@ -285,9 +285,9 @@ def test_new_ui_pages_sources_and_routes_and_preserves_old_routing_behavior():
     root = Path(__file__).resolve().parents[1]
     ui = (root / "stoney_verify/commands_ext/public_share_router.py").read_text(encoding="utf-8")
     runtime = (root / "stoney_verify/share_router_runtime.py").read_text(encoding="utf-8")
-    assert 'label="Create Private Channel"' in ui
-    assert 'label="Delete Private Channel"' in ui
-    assert 'label="Clean Up Missing Channels"' in ui
+    assert 'label="Create Private"' in ui
+    assert 'label="Delete Private"' in ui
+    assert 'label="Clean Up Missing"' in ui
     assert "ShareRouterDeleteSourceConfirmView" in ui
     assert 'custom_id="dank:share_router:source"' in ui
     assert 'custom_id="dank:share_router:remove"' in ui
@@ -505,7 +505,7 @@ def test_repair_post_defer_render_failure_reports_explicit_error():
         / "stoney_verify/commands_ext/public_share_router.py"
     ).read_text(encoding="utf-8")
     repair = source.split("async def repair(self, interaction:", 1)[1].split(
-        '    @discord.ui.button(label="Add / Change Forwarding"', 1
+        '    @discord.ui.button(label="Add Route"', 1
     )[0]
     assert "await interaction.response.defer(ephemeral=True, thinking=True)" in repair
     assert 'embed = await _share_router_embed(guild)' in repair
@@ -736,14 +736,14 @@ def test_existing_source_uses_shared_search_safe_browser_and_real_ui_controls():
     buttons = {part.label for part in view.children if isinstance(part, discord_ui.Button)}
     assert "Set Up Sharing" in buttons
     assert "Where Videos Go" in buttons
-    assert "Manage Forwarding" in buttons
+    assert "Manage Routes" in buttons
     assert len(view.children) <= 7
     setup = ui.ShareRouterControlsView(42, section="setup")
     routes = ui.ShareRouterControlsView(42, section="routes")
-    assert "Share From a Channel" in {part.label for part in setup.children}
-    assert "Create Private Channel" in {part.label for part in setup.children}
-    assert "Add / Change Forwarding" in {part.label for part in routes.children}
-    assert "Delete Private Channel" in {part.label for part in routes.children}
+    assert "Share a Channel" in {part.label for part in setup.children}
+    assert "Create Private" in {part.label for part in setup.children}
+    assert "Add Route" in {part.label for part in routes.children}
+    assert "Delete Private" in {part.label for part in routes.children}
     assert len(setup.children) <= 5 and len(routes.children) <= 5
     text = Path(ui.__file__).read_text(encoding="utf-8")
     assert 'custom_id="dank:share_router:existing_source"' in text
@@ -1014,7 +1014,7 @@ def test_content_filter_ui_has_selectable_four_modes_and_preserves_proxy_default
             "videos", "images", "links", "everything",
         }
         assert [choice.value for choice in picker.choices if choice.default] == [current]
-    assert existing.back.label == "Back to Existing Channels"
+    assert existing.back.label == "Back to Existing"
     embed = ui._target_options_embed(source, delete_source=False, content_filter="videos")
     assert "Videos Only" in str(embed.to_dict())
     saved_code = Path(ui.__file__).read_text()

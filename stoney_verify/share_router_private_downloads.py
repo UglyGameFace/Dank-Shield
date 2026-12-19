@@ -131,7 +131,7 @@ def download_failure_message(
         message += (
             "\n\nLarge-file hosting is also unavailable: "
             + (hosting_reason or "Not ready")
-            + ". Staff can check Share Router → Download Settings → Test HTTPS Hosting."
+            + ". Staff can check Share Router → Download Options → Test HTTPS."
         )
     else:
         message += (

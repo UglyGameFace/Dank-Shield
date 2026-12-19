@@ -500,6 +500,16 @@ RECENT_UPDATES: tuple[RecentFeatureUpdate, ...] = (
     # Repair Channels, Use Channel, Keep Paused, Save Requests + Results,
     # Use My Destinations. Same buttons, same actions — display repair of
     # already-advertised flows, so no new entry here.
+    # 2026-12-18: Share Router button labels shortened again for the
+    # shared-row mobile band (19–28 visible chars sharing a row): Find
+    # Destination, Back to Channels, Delete Channel, Test HTTPS, Test
+    # Video, Router Home, Share a Channel, Create Private, Clean Up
+    # Missing, Delete Private, Download Options, Create / Repair, Add
+    # Route, Remove Route, Video Status, Use, Keep Paused, Save Both
+    # Here, Post in Channel, DM + Channel, Requests+Results, Choose
+    # Requests, Manage Routes, Choose Door, My Destinations, Post /
+    # Refresh. Same buttons, same actions — display repair of
+    # already-advertised flows, so no new entry here.
     # 2026-11-23: the share_router entry was rewritten in place for
     # Single-Door Mode (one entry per destination, per the convention
     # above). The headline stays pinned by the What's New embed test.

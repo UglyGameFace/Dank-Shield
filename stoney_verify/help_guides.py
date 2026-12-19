@@ -129,9 +129,9 @@ HELP_GUIDES: dict[str, HelpGuide] = {
         "Requires Manage Server. Bots, the server owner, and members with Manage Messages are never targeted."),
     "share_router": HelpGuide(
         "Choose which member posts are shared and where media goes.",
-        ("Open Share Router → Where Videos Go. For one-channel setup, open the desired text channel and choose Requests + Results Here.",
-         "Confirm Save Requests + Results for channel-only delivery with no DMs, or choose separate request and delivery channels, Private DM or Both.",
-         "For downloads, open Download Settings inside Share Router to choose the request channel, review source tests and set viewing-link expiry controls.",
+        ("Open Share Router → Where Videos Go. For one-channel setup, open the desired text channel and choose Requests+Results.",
+         "Confirm Save Both Here for channel-only delivery with no DMs, or choose separate request and delivery channels, Private DM or Both.",
+         "For downloads, open Download Options inside Share Router to choose the request channel, review source tests and set viewing-link expiry controls.",
          "Test with one supported public video link and check the chosen results destination."),
         "Regular source posts remain in their channels unless an independent moderation rule removes them. Downloads and viewing links are controlled separately from ordinary forwarding.",
         "DM delivery is a destination choice, not a reason to message every member automatically. A provider may fail or block a particular video even when the bot is healthy."),

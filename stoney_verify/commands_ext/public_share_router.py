@@ -207,7 +207,7 @@ async def _share_router_embed(guild: discord.Guild) -> discord.Embed:
         value=(
             f"{active}/{len(routes)} working"
             + (f" • ⚠️ {needs_attention} need attention" if needs_attention else "")
-            + ". Choose **Manage Forwarding** to edit sources and destinations."
+            + ". Choose **Manage Routes** to edit sources and destinations."
         ) if routes else "No forwarding configured yet. Choose **Set Up Sharing**.",
         inline=False,
     )
@@ -225,7 +225,7 @@ async def _share_router_embed(guild: discord.Guild) -> discord.Embed:
             marker = "✅" if route_health(guild, route).ok else "⚠️"
             preview.append(f"{marker} {origin} → {destination}")
         if len(routes) > 4:
-            preview.append(f"…and {len(routes) - 4} more in Manage Forwarding.")
+            preview.append(f"…and {len(routes) - 4} more in Manage Routes.")
         embed.add_field(name="Your channel routes", value="\n".join(preview)[:1024], inline=False)
     embed.set_footer(
         text="Advanced options, safety checks, video testing and cleanup remain available in Tools."
@@ -496,7 +496,7 @@ def _target_options_embed(
     )
     embed.add_field(
         name="Recommended",
-        value="🔎 **Search Destination** — type the channel name instead of scrolling through the server.",
+        value="🔎 **Find Destination** — type the channel name instead of scrolling through the server.",
         inline=False,
     )
     embed.add_field(
@@ -592,7 +592,7 @@ class ShareRouterTargetLandingView(_OwnedView):
         self.delete_source = delete_source
         self.content_filter = validate_route_content_filter(content_filter)
         if not delete_source:
-            self.back.label = "Back to Existing Channels"
+            self.back.label = "Back to Existing"
 
     @discord.ui.button(label="Content Filter", emoji="🎛️", style=discord.ButtonStyle.secondary, row=2)
     async def content_filter_button(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
@@ -607,7 +607,7 @@ class ShareRouterTargetLandingView(_OwnedView):
             view=ShareRouterContentFilterPickerView(self),
         )
 
-    @discord.ui.button(label="Search Destination", emoji="🔎", style=discord.ButtonStyle.primary, row=0)
+    @discord.ui.button(label="Find Destination", emoji="🔎", style=discord.ButtonStyle.primary, row=0)
     async def search_destination(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         _ = button
         await interaction.response.send_modal(self.browser.search_modal())
@@ -617,7 +617,7 @@ class ShareRouterTargetLandingView(_OwnedView):
         _ = button
         await _replace(interaction, embed=self.browser.embed(), view=self.browser)
 
-    @discord.ui.button(label="Back to Share Channels", emoji="⬅️", style=discord.ButtonStyle.secondary, row=1)
+    @discord.ui.button(label="Back to Channels", emoji="⬅️", style=discord.ButtonStyle.secondary, row=1)
     async def back(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         _ = button
         if self.delete_source:
@@ -953,7 +953,7 @@ class ShareRouterCreateSourceModal(discord.ui.Modal, title="Create Private Share
                 embed=None, view=ShareRouterView(self.owner_id),
             )
         await interaction.edit_original_response(
-            content=f"✅ Created {source.mention}. Choose Add / Change Forwarding to select where its posts go.",
+            content=f"✅ Created {source.mention}. Choose Add Route to select where its posts go.",
             embed=await _share_router_embed(guild),
             view=ShareRouterView(self.owner_id),
         )
@@ -964,7 +964,7 @@ class ShareRouterDeleteSourceConfirmView(_OwnedView):
         super().__init__(owner_id)
         self.source_id = int(source_id)
 
-    @discord.ui.button(label="Delete Share Channel", emoji="🗑️", style=discord.ButtonStyle.danger)
+    @discord.ui.button(label="Delete Channel", emoji="🗑️", style=discord.ButtonStyle.danger)
     async def confirm(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         _ = button
         if not await _require_manage(interaction):
@@ -1169,7 +1169,7 @@ async def _download_settings_embed(guild: discord.Guild) -> discord.Embed:
     }.get(expire, "7 days"), inline=True)
     embed.add_field(
         name="External link hosting",
-        value=("✅ Storage/public URL configured. Press Test HTTPS Hosting to confirm reachability."
+        value=("✅ Storage/public URL configured. Press Test HTTPS to confirm reachability."
                if ready else f"⚠️ Not ready: {reason}. Set DANK_SHARE_VIDEO_PUBLIC_BASE_URL to your existing HTTPS Discloud site URL, restart, and return here.")[:1024],
         inline=False,
     )
@@ -1226,7 +1226,7 @@ class ShareRouterDownloadSettingsView(_OwnedView):
             view=DownloadExpirySelect(self.current, owner_id=self.owner_id),
         )
 
-    @discord.ui.button(label="Test HTTPS Hosting", emoji="🩺", style=discord.ButtonStyle.primary, row=1)
+    @discord.ui.button(label="Test HTTPS", emoji="🩺", style=discord.ButtonStyle.primary, row=1)
     async def test_hosting(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         _ = button
         if not await _require_manage(interaction):
@@ -1237,10 +1237,10 @@ class ShareRouterDownloadSettingsView(_OwnedView):
             interaction,
             ("✅ " if ok else "❌ ") + message
             + (". Discord inline playback still requires a real video canary."
-               if ok else ". Check the Download Settings readiness message and the public media URL."),
+               if ok else ". Check the Download Options readiness message and the public media URL."),
         )
 
-    @discord.ui.button(label="Test Video Source", emoji="🧪", style=discord.ButtonStyle.secondary, row=1)
+    @discord.ui.button(label="Test Video", emoji="🧪", style=discord.ButtonStyle.secondary, row=1)
     async def test_video_source(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         _ = button
         if not await _require_manage(interaction):
@@ -1260,18 +1260,18 @@ class ShareRouterControlsView(_OwnedView):
         super().__init__(owner_id)
         sections = {
             "setup": {
-                "Share From a Channel", "Create Private Channel",
-                "Create / Repair Channels", "Single-Door Mode",
-                "Share Router Home",
+                "Share a Channel", "Create Private",
+                "Create / Repair", "Single-Door Mode",
+                "Router Home",
             },
             "routes": {
-                "Add / Change Forwarding", "Remove Forwarding",
-                "Delete Private Channel", "Clean Up Missing Channels",
-                "Share Router Home",
+                "Add Route", "Remove Route",
+                "Delete Private", "Clean Up Missing",
+                "Router Home",
             },
             "advanced": {
-                "Download Settings", "Video Service Status", "Test Video Link",
-                "Refresh", "Share Router Home",
+                "Download Options", "Video Status", "Test Video Link",
+                "Refresh", "Router Home",
             },
         }
         if section not in sections:
@@ -1293,26 +1293,26 @@ class ShareRouterControlsView(_OwnedView):
         _ = button
         await _open_single_door(interaction)
 
-    @discord.ui.button(label="Share Router Home", emoji="⬅️", style=discord.ButtonStyle.secondary, row=4)
+    @discord.ui.button(label="Router Home", emoji="⬅️", style=discord.ButtonStyle.secondary, row=4)
     async def home(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         _ = button
         await open_share_router(interaction, replace_message=True)
 
 
-    @discord.ui.button(label="Share From a Channel", emoji="📁", style=discord.ButtonStyle.primary, row=2)
+    @discord.ui.button(label="Share a Channel", emoji="📁", style=discord.ButtonStyle.primary, row=2)
     async def use_existing_channel(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         if not await _require_manage(interaction):
             return
         await _open_existing_source_picker(interaction)
 
-    @discord.ui.button(label="Create Private Channel", emoji="➕", style=discord.ButtonStyle.primary, row=2)
+    @discord.ui.button(label="Create Private", emoji="➕", style=discord.ButtonStyle.primary, row=2)
     async def create_proxy(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         _ = button
         if not await _require_manage(interaction):
             return
         await interaction.response.send_modal(ShareRouterCreateSourceModal(int(interaction.user.id)))
 
-    @discord.ui.button(label="Clean Up Missing Channels", emoji="🧹", style=discord.ButtonStyle.secondary, row=2)
+    @discord.ui.button(label="Clean Up Missing", emoji="🧹", style=discord.ButtonStyle.secondary, row=2)
     async def clean_missing(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         _ = button
         if not await _require_manage(interaction):
@@ -1334,7 +1334,7 @@ class ShareRouterControlsView(_OwnedView):
             view=ShareRouterPruneConfirmView(int(interaction.user.id)),
         )
 
-    @discord.ui.button(label="Delete Private Channel", emoji="🗑️", style=discord.ButtonStyle.secondary, row=2)
+    @discord.ui.button(label="Delete Private", emoji="🗑️", style=discord.ButtonStyle.secondary, row=2)
     async def delete_proxy(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         _ = button
         if not await _require_manage(interaction):
@@ -1346,7 +1346,7 @@ class ShareRouterControlsView(_OwnedView):
         _ = button
         await open_share_router_video_delivery(interaction)
 
-    @discord.ui.button(label="Download Settings", emoji="⏳", style=discord.ButtonStyle.secondary, row=3)
+    @discord.ui.button(label="Download Options", emoji="⏳", style=discord.ButtonStyle.secondary, row=3)
     async def download_settings(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         _ = button
         await open_share_router_download_settings(interaction)
@@ -1358,7 +1358,7 @@ class ShareRouterControlsView(_OwnedView):
             return
         await _open_download_delivery_confirmation(interaction, "off")
 
-    @discord.ui.button(label="Create / Repair Channels", emoji="🛠️", style=discord.ButtonStyle.primary, row=0)
+    @discord.ui.button(label="Create / Repair", emoji="🛠️", style=discord.ButtonStyle.primary, row=0)
     async def repair(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         _ = button
         if not await _require_manage(interaction):
@@ -1419,14 +1419,14 @@ class ShareRouterControlsView(_OwnedView):
                     f"guild={int(guild.id)}"
                 )
 
-    @discord.ui.button(label="Add / Change Forwarding", emoji="➕", style=discord.ButtonStyle.success, row=0)
+    @discord.ui.button(label="Add Route", emoji="➕", style=discord.ButtonStyle.success, row=0)
     async def add_route(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         _ = button
         if not await _require_manage(interaction):
             return
         await _open_source_picker(interaction)
 
-    @discord.ui.button(label="Remove Forwarding", emoji="🗑️", style=discord.ButtonStyle.danger, row=0)
+    @discord.ui.button(label="Remove Route", emoji="🗑️", style=discord.ButtonStyle.danger, row=0)
     async def remove(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         _ = button
         if not await _require_manage(interaction):
@@ -1438,7 +1438,7 @@ class ShareRouterControlsView(_OwnedView):
         _ = button
         await open_share_router(interaction, replace_message=True)
 
-    @discord.ui.button(label="Video Service Status", emoji="🎞️", style=discord.ButtonStyle.secondary, row=1)
+    @discord.ui.button(label="Video Status", emoji="🎞️", style=discord.ButtonStyle.secondary, row=1)
     async def media_health(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         _ = button
         if not await _require_manage(interaction):
@@ -1776,7 +1776,7 @@ class ShareRouterRequestConfirmView(_OwnedView):
         super().__init__(owner_id)
         self.request_id = request_id
 
-    @discord.ui.button(label="Use Channel, Keep Paused", emoji="✅", style=discord.ButtonStyle.success)
+    @discord.ui.button(label="Use, Keep Paused", emoji="✅", style=discord.ButtonStyle.success)
     async def confirm(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         _ = button
         if not await _require_manage(interaction):
@@ -1911,7 +1911,7 @@ class ShareRouterSameChannelConfirmView(_OwnedView):
         super().__init__(owner_id)
         self.channel_id = int(channel_id)
 
-    @discord.ui.button(label="Save Requests + Results", emoji="✅", style=discord.ButtonStyle.success)
+    @discord.ui.button(label="Save Both Here", emoji="✅", style=discord.ButtonStyle.success)
     async def save(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         _ = button
         if not await _require_manage(interaction):
@@ -2000,12 +2000,12 @@ class ShareRouterVideoDeliveryView(_OwnedView):
         _ = button
         await _open_download_delivery_confirmation(interaction, "dm")
 
-    @discord.ui.button(label="Post in Server Channel", emoji="📺", style=discord.ButtonStyle.primary, row=0)
+    @discord.ui.button(label="Post in Channel", emoji="📺", style=discord.ButtonStyle.primary, row=0)
     async def channel(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         _ = button
         await _choose_video_destination(interaction, "channel")
 
-    @discord.ui.button(label="Both DM and Channel", emoji="📨", style=discord.ButtonStyle.secondary, row=1)
+    @discord.ui.button(label="DM + Channel", emoji="📨", style=discord.ButtonStyle.secondary, row=1)
     async def both(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         _ = button
         await _choose_video_destination(interaction, "both")
@@ -2015,12 +2015,12 @@ class ShareRouterVideoDeliveryView(_OwnedView):
         _ = button
         await _open_download_delivery_confirmation(interaction, "off")
 
-    @discord.ui.button(label="Requests + Results Here", emoji="📍", style=discord.ButtonStyle.success, row=2)
+    @discord.ui.button(label="Requests+Results", emoji="📍", style=discord.ButtonStyle.success, row=2)
     async def one_channel(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         _ = button
         await _confirm_current_video_channel(interaction)
 
-    @discord.ui.button(label="Choose Request Channel", emoji="📍", style=discord.ButtonStyle.secondary, row=2)
+    @discord.ui.button(label="Choose Requests", emoji="📍", style=discord.ButtonStyle.secondary, row=2)
     async def request_channel(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         _ = button
         await _choose_request_channel(interaction)
@@ -2044,10 +2044,10 @@ class ShareRouterView(_OwnedView):
             embed=discord.Embed(
                 title="Set Up Sharing",
                 description=(
-                    "**Share From a Channel:** forward matching posts without deleting originals.\n"
-                    "**Create Private Channel:** make a new mobile share-sheet channel; "
+                    "**Share a Channel:** forward matching posts without deleting originals.\n"
+                    "**Create Private:** make a new mobile share-sheet channel; "
                     "successfully forwarded posts are cleaned.\n"
-                    "**Create / Repair Channels:** set up the default four private share channels.\n"
+                    "**Create / Repair:** set up the default four private share channels.\n"
                     "**Single-Door Mode:** one share channel with a panel — members pick a destination, or Download to DM, per post."
                 ),
                 color=discord.Color.blurple(),
@@ -2060,7 +2060,7 @@ class ShareRouterView(_OwnedView):
         _ = button
         await open_share_router_video_delivery(interaction)
 
-    @discord.ui.button(label="Manage Forwarding", emoji="📁", style=discord.ButtonStyle.secondary, row=1)
+    @discord.ui.button(label="Manage Routes", emoji="📁", style=discord.ButtonStyle.secondary, row=1)
     async def routes(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         _ = button
         if not await _require_manage(interaction):
@@ -2191,7 +2191,7 @@ async def _seed_single_door_destinations(guild: discord.Guild) -> int:
 
 
 class ShareRouterSingleDoorView(_OwnedView):
-    @discord.ui.button(label="Choose Door Channel", emoji="📍", style=discord.ButtonStyle.primary, row=0)
+    @discord.ui.button(label="Choose Door", emoji="📍", style=discord.ButtonStyle.primary, row=0)
     async def choose_channel(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         _ = button
         if not await _require_manage(interaction):
@@ -2252,7 +2252,7 @@ class ShareRouterSingleDoorView(_OwnedView):
             view=ShareRouterSingleDoorView(self.owner_id),
         )
 
-    @discord.ui.button(label="Use My Destinations", emoji="📥", style=discord.ButtonStyle.secondary, row=1)
+    @discord.ui.button(label="My Destinations", emoji="📥", style=discord.ButtonStyle.secondary, row=1)
     async def seed(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         _ = button
         if not await _require_manage(interaction):
@@ -2270,7 +2270,7 @@ class ShareRouterSingleDoorView(_OwnedView):
             view=ShareRouterSingleDoorView(self.owner_id),
         )
 
-    @discord.ui.button(label="Post / Refresh Panel", emoji="📌", style=discord.ButtonStyle.secondary, row=1)
+    @discord.ui.button(label="Post / Refresh", emoji="📌", style=discord.ButtonStyle.secondary, row=1)
     async def post_panel(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         _ = button
         if not await _require_manage(interaction):

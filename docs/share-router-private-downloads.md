@@ -11,12 +11,11 @@ not mandatory.
    channel and saved delivery mode. Existing servers with a configured download
    channel but no delivery setting keep their original **Private DM** behavior.
    **Fast option:** If you want the channel you're currently using to handle
-   both incoming video links and finished videos, choose **Requests + Results
-   Here**. Review the confirmation, then choose **Save Requests + Results**.
+   both incoming video links and finished videos, choose **Requests+Results**. Review the confirmation, then choose **Save Both Here**.
    It saves one channel as both request and result, disables DMs, and does
    not touch forwarding rules. It refuses an active forwarding source rather
    than silently replacing that rule. No changes occur before confirmation.
-2. Choose **Private DM**, **Post in Server Channel**, **Both DM and Channel**, or
+2. Choose **Private DM**, **Post in Channel**, **DM + Channel**, or
    **Pause Downloads**. For channel delivery, choose **Use This Channel** or the
    existing Search-Safe **Choose Channel** picker. Styled names and emojis use
    the same shared picker as other Dank Shield features.
@@ -36,7 +35,7 @@ not mandatory.
    If hosting or delivery fails, the source stays.
 6. **Pause Downloads** stops handling new requests while preserving the chosen
    request channel, forwarding routes and Discord channel itself. Resume by
-   explicitly choosing a delivery mode. **Advanced Tools → Download Settings**
+   explicitly choosing a delivery mode. **Advanced Tools → Download Options**
    retains expiry, hosting checks and source diagnostics.
 
 ## Safeguards and compatibility
@@ -103,8 +102,8 @@ listener or another database. It never provides public directory listings.
    Cinema-enabled ZIP.
 3. In Discord, open **Share Router → Where Videos Go**, choose a delivery mode,
    and confirm the request/destination channels. Existing forwarding routes stay intact.
-4. In **Advanced Tools → Download Settings**, choose **1 hour**, **24 hours**, **7 days**
-   (default), or **30 days** (maximum), then **Test HTTPS Hosting**. A passing
+4. In **Advanced Tools → Download Options**, choose **1 hour**, **24 hours**, **7 days**
+   (default), or **30 days** (maximum), then **Test HTTPS**. A passing
    test creates a tiny temporary private token, reads it through the configured
    HTTPS origin, and revokes it; the URL never appears in Discord.
 5. Post one safe **public** video URL in the created channel. A small file
