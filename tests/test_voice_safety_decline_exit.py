@@ -210,7 +210,7 @@ def test_new_verify_panel_only_offers_exit_when_disclosed():
     disclosed = BasicVerifyView(voice_safety_agreement=True)
     assert [child.label for child in ordinary.children] == ["Verify"]
     assert {child.label for child in disclosed.children} == {
-        "Agree & Verify", "Decline & Exit Server",
+        "Agree & Verify", "Decline & Exit",
     }
     assert "Decline & Exit Server" in {child.label for child in VoiceSafetyConsentView().children}
     assert any(c.custom_id == decline_exit.DECLINE_CUSTOM_ID for c in disclosed.children)

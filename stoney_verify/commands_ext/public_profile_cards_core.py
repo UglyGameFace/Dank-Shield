@@ -522,7 +522,7 @@ async def profile_platform_remove(
 class _PublicFullRolesButton(discord.ui.Button):
     def __init__(self, member_id: int) -> None:
         super().__init__(
-            label="View Full Profile Tags",
+            label="Profile Tags",
             emoji="📋",
             style=discord.ButtonStyle.secondary,
             custom_id=f"dank:profilecard:v1:full_roles:{int(member_id)}",
@@ -557,7 +557,7 @@ class _PublicFullRolesButton(discord.ui.Button):
 class _PublicProfileSettingsButton(discord.ui.Button):
     def __init__(self) -> None:
         super().__init__(
-            label="Privacy & Platforms",
+            label="Privacy Settings",
             emoji="🔐",
             style=discord.ButtonStyle.primary,
             custom_id="dank:profilecard:v1:open_settings",

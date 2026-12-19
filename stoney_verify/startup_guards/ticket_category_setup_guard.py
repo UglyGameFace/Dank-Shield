@@ -317,7 +317,7 @@ class ManagedCategorySelectionOpenButton(discord.ui.Button):
         context: str = _MANAGER_CONTEXT_SETUP,
     ) -> None:
         super().__init__(
-            label="Choose Built-in Ticket Options",
+            label="Choose Built-in Tickets",
             emoji="\U0001f3ab",
             style=discord.ButtonStyle.primary,
             custom_id="dank_ticket_category_setup:managed_selection:open",

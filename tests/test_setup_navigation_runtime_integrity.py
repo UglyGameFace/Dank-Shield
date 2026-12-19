@@ -117,7 +117,7 @@ def test_welcome_profile_and_history_keep_setup_navigation() -> None:
     assert sum(1 for item in profile.children if item.row == 3) <= 5
     history = config_history_ui.ConfigHistoryView([])
 
-    _assert_navigation(profile, "Back to All Features", "Setup Home", "Close")
+    _assert_navigation(profile, "Back to Features", "Setup Home", "Close")
     _assert_navigation(history, "Back to Features", "Setup Home", "Close")
     # Welcome is now split into focused pages; Setup Home lives under Other Tools.
     for section in ("static", "join", "exit", "tools"):

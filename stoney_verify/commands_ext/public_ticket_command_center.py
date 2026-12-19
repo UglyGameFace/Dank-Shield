@@ -475,7 +475,7 @@ class TicketChannelPickOpenButton(discord.ui.Button):
 
     def __init__(self, parent: "TicketActionCenterView") -> None:
         super().__init__(
-            label="Choose Ticket Channel",
+            label="Ticket Channel",
             emoji="\U0001f9ed",
             style=discord.ButtonStyle.secondary,
             custom_id="dank:ticket:center:channel:open:v1",
@@ -548,7 +548,7 @@ class TicketActionPickOpenButton(_PickerOpenButton):
             )
 
         super().__init__(
-            label="Choose Ticket Action",
+            label="Ticket Action",
             emoji="\U0001f3ab",
             custom_id="dank:ticket:center:action:open:v1",
             row=0,
@@ -1251,7 +1251,7 @@ class TicketNotificationChannelOpenButton(_PickerOpenButton):
             )
 
         super().__init__(
-            label="Choose Alert Channel",
+            label="Alert Channel",
             emoji="\U0001f4e3",
             custom_id="dank:tickets:notifications:channel:open:v1",
             row=0,

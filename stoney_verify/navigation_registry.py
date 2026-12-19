@@ -601,6 +601,19 @@ RECENT_UPDATES: tuple[RecentFeatureUpdate, ...] = (
     # Tag, Import Join Look, Reset Defaults. Same buttons, same
     # actions — display repair of already-advertised flows, so no new
     # entry here.
+    # 2026-12-19: button-label mop-up for the Button-subclass sites the
+    # ctor/decorator scan missed: over-length solo-row openers shortened
+    # to the solo mobile limit (Pick setup item to remove, Choose a
+    # report to amend, Pick this server's preset, Preview & Apply
+    # Renames, Choose Built-in Tickets, Choose this server's needs) and
+    # shared-row subclass labels shortened to the shared mobile limit
+    # (Preview Compact, Server Defaults, Tags & Cosmetics, Back to
+    # Features, Profile Tags, Privacy Settings, Preview Card, Create
+    # for me, Back to Setup, Ticket Channel, Ticket Action, Alert
+    # Channel, Fix Bot Access, Apply Safe Only, Missing Icons, Edit
+    # Category, Back to Roles, Decline & Exit, Saved: Style Name,
+    # Saved: Text Only). Same buttons, same actions — display repair
+    # of already-advertised flows, so no new entry here.
     # 2026-11-23: the share_router entry was rewritten in place for
     # Single-Door Mode (one entry per destination, per the convention
     # above). The headline stays pinned by the What's New embed test.

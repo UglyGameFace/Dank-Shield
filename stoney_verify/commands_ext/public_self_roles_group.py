@@ -1139,7 +1139,7 @@ class ProfileRolePickerPageButton(discord.ui.Button):
 class ProfileRolePickerBackButton(discord.ui.Button):
     def __init__(self, *, row: int) -> None:
         super().__init__(
-            label="Back to Role Manager",
+            label="Back to Roles",
             emoji="↩️",
             style=discord.ButtonStyle.secondary,
             custom_id=f"{PROFILE_PREFIX}builder:role_picker_back",

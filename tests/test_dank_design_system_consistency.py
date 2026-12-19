@@ -292,8 +292,8 @@ def test_separator_preview_keeps_native_issue_review() -> None:
 
     assert not any(label.startswith("Review Issues") for label in _labels(clean))
     assert "Review Issues (1)" in _labels(issues)
-    assert "Choose Missing Icons" in _labels(issues)
-    assert "Apply Safe Ones Only" in _labels(issues)
+    assert "Missing Icons" in _labels(issues)
+    assert "Apply Safe Only" in _labels(issues)
 
 
 def test_channel_navigation_context_is_native_not_runtime_memory() -> None:

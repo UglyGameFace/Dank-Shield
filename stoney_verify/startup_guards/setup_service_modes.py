@@ -723,7 +723,7 @@ class _ServicePresetOpenButton(discord.ui.Button):
 
     def __init__(self, current: ServiceState) -> None:
         super().__init__(
-            label="Choose what this server will use",
+            label="Pick this server's preset",
             emoji="🧭",
             style=discord.ButtonStyle.primary,
             custom_id="dank_setup_service_modes:preset:open:v1",

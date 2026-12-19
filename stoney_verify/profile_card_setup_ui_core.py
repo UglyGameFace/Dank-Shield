@@ -177,7 +177,7 @@ class _RefreshButton(discord.ui.Button):
 class _BackButton(discord.ui.Button):
     def __init__(self) -> None:
         super().__init__(
-            label="Back to All Features",
+            label="Back to Features",
             emoji="↩️",
             style=discord.ButtonStyle.secondary,
             custom_id="dank_setup_profile_cards:back",

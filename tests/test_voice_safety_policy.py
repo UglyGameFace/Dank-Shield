@@ -309,7 +309,7 @@ def test_voice_safety_agreement_requires_explicit_disclosed_action(monkeypatch) 
         for phrase in (
             "inappropriate", "hateful", "harassing", "lewd", "sexually explicit",
             "offensive", "Google Gemini", "private safety alerts", "raw audio",
-            "Decline & Exit Server", "10-second",
+            "Decline & Exit", "10-second",
         )
     )
     assert "Gemini paid API" not in str(configured.to_dict())
@@ -1317,7 +1317,7 @@ def test_voice_safety_refresh_edits_existing_verify_panel_in_place(monkeypatch, 
             labels = {child.label for child in view.children}
             if enabled:
                 assert "Agree & Verify" in labels
-                assert "Decline & Exit Server" in labels
+                assert "Decline & Exit" in labels
                 assert "Voice Safety Agreement v1" in str(embed.to_dict())
             else:
                 assert labels == {"Verify"}

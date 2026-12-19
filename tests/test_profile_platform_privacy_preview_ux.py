@@ -48,7 +48,7 @@ def test_privacy_panel_has_obvious_account_management_and_navigation():
     )
     labels = {str(child.label) for child in view.children if isinstance(child, discord.ui.Button)}
     assert "Manage Accounts" in labels
-    assert "Preview Signature" in labels
+    assert "Preview Card" in labels
     assert "Back to Profile" in labels
 
 

@@ -41,7 +41,7 @@ def _patch_embed(font_guard: Any) -> None:
         embed.description = (
             "**Step 1 — Save defaults:** choose a font and default apply mode below. "
             "This only saves settings and updates the preview.\n\n"
-            "**Step 2 — Rename existing channels:** press **Preview & Apply Channel Renames**. "
+            "**Step 2 — Rename existing channels:** press **Preview & Apply Renames**. "
             "You will see the exact rename plan before anything changes.\n\n"
             "**Step 3 — Undo:** after applying, use **Undo Rename** if needed."
         )
@@ -56,13 +56,13 @@ def _patch_embed(font_guard: Any) -> None:
                         name="Important",
                         value=(
                             "The font/mode buttons below do **not** rename channels. "
-                            "They save defaults only. Use **Preview & Apply Channel Renames** for real changes."
+                            "They save defaults only. Use **Preview & Apply Renames** for real changes."
                         ),
                         inline=False,
                     )
         except Exception:
             pass
-        embed.set_footer(text="Save defaults first, then use Preview & Apply Channel Renames to change existing channels.")
+        embed.set_footer(text="Save defaults first, then use Preview & Apply Renames to change existing channels.")
         return embed
 
     setattr(wrapped_build_channel_font_embed, "_clarity_wrapped", True)
@@ -81,13 +81,13 @@ def _patch_view(font_guard: Any) -> None:
         for child in getattr(self, "children", []) or []:
             cid = _safe_str(getattr(child, "custom_id", ""))
             if cid.endswith(":whole"):
-                child.label = "✅ Saved default: Style generated name" if current_scope == "whole_name" else "Save default: Style generated name"
+                child.label = "Saved: Style Name" if current_scope == "whole_name" else "Save: Style Name"
                 child.style = discord.ButtonStyle.primary if current_scope == "whole_name" else discord.ButtonStyle.secondary
             elif cid.endswith(":text_only"):
-                child.label = "✅ Saved default: Text only — keep emoji" if current_scope == "text_only" else "Save default: Text only — keep emoji"
+                child.label = "Saved: Text Only" if current_scope == "text_only" else "Save: Text Only"
                 child.style = discord.ButtonStyle.primary if current_scope == "text_only" else discord.ButtonStyle.secondary
             elif cid == "dank_setup_font:preview_renames":
-                child.label = "Preview & Apply Channel Renames"
+                child.label = "Preview & Apply Renames"
                 child.style = discord.ButtonStyle.success
 
     view_cls.__init__ = patched_init
@@ -102,7 +102,7 @@ def _patch_queue_preview_button(queue_guard: Any) -> None:
 
     def patched_init(self: Any, *args: Any, **kwargs: Any) -> None:
         original_init(self, *args, **kwargs)
-        self.label = "Preview & Apply Channel Renames"
+        self.label = "Preview & Apply Renames"
         self.style = discord.ButtonStyle.success
 
     button_cls.__init__ = patched_init

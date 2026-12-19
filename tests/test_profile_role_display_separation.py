@@ -51,7 +51,7 @@ def test_privacy_and_server_setup_name_both_categories_clearly() -> None:
         assert "Profile Tags" in source
     assert '"server_roles": "Server roles"' in SETUP_CORE
     assert '"profile_tags": "Profile tags"' in SETUP_CORE
-    assert 'label="Profile Tags & Cosmetics"' in SETUP
+    assert 'label="Tags & Cosmetics"' in SETUP
 
 
 def test_cosmetic_editor_is_renamed_profile_tags_not_generic_roles() -> None:
