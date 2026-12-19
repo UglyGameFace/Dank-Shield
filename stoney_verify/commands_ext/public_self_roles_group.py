@@ -1198,7 +1198,7 @@ async def _open_profile_cosmetics(
         if catalog_entries:
             embed.add_field(
                 name="Member-created cosmetics",
-                value=f"{len(catalog_entries)} in the catalog — use **Wear a Member Creation** below.",
+                value=f"{len(catalog_entries)} in the catalog — use **Wear a Creation** below.",
                 inline=False,
             )
         embed.add_field(
@@ -1259,7 +1259,7 @@ async def _open_profile_cosmetics(
         allow_anyone=False,
     )
     create_button = discord.ui.Button(
-        label="Create Cosmetic Role",
+        label="Create Cosmetic",
         emoji="🎨",
         style=discord.ButtonStyle.primary,
         custom_id=f"{PROFILE_PREFIX}member_cosmetic:open_create",
@@ -1275,7 +1275,7 @@ async def _open_profile_cosmetics(
     view.add_item(create_button)
     if catalog_entries:
         catalog_button = discord.ui.Button(
-            label="Wear a Member Creation",
+            label="Wear a Creation",
             emoji="🎭",
             style=discord.ButtonStyle.secondary,
             custom_id=f"{PROFILE_PREFIX}member_cosmetic:open_catalog",
@@ -1539,7 +1539,7 @@ def _profile_card_view_with_actions(member: discord.Member, *, page: int = 0) ->
     if f"{PROFILE_PREFIX}full_roles_self" not in existing_ids:
         view.add_item(
             discord.ui.Button(
-                label="View Full Profile Tags",
+                label="All Profile Tags",
                 emoji="📋",
                 style=discord.ButtonStyle.secondary,
                 custom_id=f"{PROFILE_PREFIX}full_roles_self",
@@ -1555,9 +1555,9 @@ def _profile_panel_embed(guild: discord.Guild, *, title: str = "Member Setup & P
         title=title[:256],
         description=(
             "Use this permanent panel for your server setup, profile roles, community choices, and future setup reviews.\n\n"
-            "Press **Member Setup / Review** first when the server says your setup changed. Your existing valid choices are preserved. "
-            "Use **Edit My Profile** for profile labels, **Profile Tags & Cosmetics** for harmless extras, or "
-            "**Community & Pings** for opt-in community/notification roles."
+            "Press **Setup / Review** first when the server says your setup changed. Your existing valid choices are preserved. "
+            "Use **Edit My Profile** for profile labels, **Tags & Cosmetics** for harmless extras, or "
+            "**Community Pings** for opt-in community/notification roles."
         ),
         color=discord.Color.blurple(),
         timestamp=discord.utils.utcnow(),
@@ -2143,24 +2143,24 @@ class ProfilePanelView(discord.ui.View):
         # category buttons; users expect a direct Edit Profile entrypoint.
         self.add_item(discord.ui.Button(label="Edit My Profile", emoji="✏️", style=discord.ButtonStyle.primary, custom_id=f"{PROFILE_PREFIX}edit", row=0))
         self.add_item(discord.ui.Button(label="View My Profile", emoji="👤", style=discord.ButtonStyle.secondary, custom_id=f"{PROFILE_PREFIX}view", row=0))
-        self.add_item(discord.ui.Button(label="View Member Profile", emoji="👥", style=discord.ButtonStyle.secondary, custom_id=f"{PROFILE_PREFIX}pick_member", row=0))
+        self.add_item(discord.ui.Button(label="Member Profile", emoji="👥", style=discord.ButtonStyle.secondary, custom_id=f"{PROFILE_PREFIX}pick_member", row=0))
         self.add_item(discord.ui.Button(label="Learn Terms", emoji="📘", style=discord.ButtonStyle.secondary, custom_id=f"{PROFILE_PREFIX}learn", row=0))
 
         # Direct section shortcuts stay available for fast users.
         self.add_item(discord.ui.Button(label="Edit Pronouns", emoji="🪪", style=discord.ButtonStyle.secondary, custom_id=f"{PROFILE_PREFIX}open:pronouns", row=1))
         self.add_item(discord.ui.Button(label="Edit Identity", emoji="🌈", style=discord.ButtonStyle.secondary, custom_id=f"{PROFILE_PREFIX}open:identity", row=1))
         self.add_item(discord.ui.Button(label="Edit Interests", emoji="🎮", style=discord.ButtonStyle.secondary, custom_id=f"{PROFILE_PREFIX}open:interests", row=1))
-        self.add_item(discord.ui.Button(label="Signature Settings", emoji="🔐", style=discord.ButtonStyle.primary, custom_id=f"{PROFILE_PREFIX}privacy", row=1))
+        self.add_item(discord.ui.Button(label="Signature Setup", emoji="🔐", style=discord.ButtonStyle.primary, custom_id=f"{PROFILE_PREFIX}privacy", row=1))
         self.add_item(discord.ui.Button(label="My Birthday", emoji="🎂", style=discord.ButtonStyle.secondary, custom_id=f"{PROFILE_PREFIX}birthday", row=1))
-        self.add_item(discord.ui.Button(label="Profile Tags & Cosmetics", emoji="🎭", style=discord.ButtonStyle.secondary, custom_id=f"{PROFILE_PREFIX}cosmetics", row=2))
-        self.add_item(discord.ui.Button(label="Community & Pings", emoji="🌿", style=discord.ButtonStyle.secondary, custom_id=f"{PROFILE_PREFIX}community_pings", row=2))
+        self.add_item(discord.ui.Button(label="Tags & Cosmetics", emoji="🎭", style=discord.ButtonStyle.secondary, custom_id=f"{PROFILE_PREFIX}cosmetics", row=2))
+        self.add_item(discord.ui.Button(label="Community Pings", emoji="🌿", style=discord.ButtonStyle.secondary, custom_id=f"{PROFILE_PREFIX}community_pings", row=2))
 
-        self.add_item(discord.ui.Button(label="Suggest Missing Interest", emoji="➕", style=discord.ButtonStyle.secondary, custom_id=f"{PROFILE_PREFIX}missing_interest", row=2))
-        self.add_item(discord.ui.Button(label="Missing Identity?", emoji="✍️", style=discord.ButtonStyle.secondary, custom_id=f"{PROFILE_PREFIX}missing", row=2))
-        self.add_item(discord.ui.Button(label="Member Setup / Review", emoji="🪪", style=discord.ButtonStyle.primary, custom_id=f"{PROFILE_PREFIX}member_setup", row=3))
-        self.add_item(discord.ui.Button(label="Clear Profile Tags", emoji="🧹", style=discord.ButtonStyle.danger, custom_id=f"{PROFILE_PREFIX}clear", row=3))
+        self.add_item(discord.ui.Button(label="Suggest Interest", emoji="➕", style=discord.ButtonStyle.secondary, custom_id=f"{PROFILE_PREFIX}missing_interest", row=2))
+        self.add_item(discord.ui.Button(label="Missing Identity", emoji="✍️", style=discord.ButtonStyle.secondary, custom_id=f"{PROFILE_PREFIX}missing", row=2))
+        self.add_item(discord.ui.Button(label="Setup / Review", emoji="🪪", style=discord.ButtonStyle.primary, custom_id=f"{PROFILE_PREFIX}member_setup", row=3))
+        self.add_item(discord.ui.Button(label="Clear Tags", emoji="🧹", style=discord.ButtonStyle.danger, custom_id=f"{PROFILE_PREFIX}clear", row=3))
         self.add_item(discord.ui.Button(label="Edit Games", emoji="🕹️", style=discord.ButtonStyle.secondary, custom_id=f"{PROFILE_PREFIX}open:games", row=4))
-        self.add_item(discord.ui.Button(label="Schedule & Region", emoji="🕒", style=discord.ButtonStyle.secondary, custom_id=f"{PROFILE_PREFIX}open:schedule_region", row=4))
+        self.add_item(discord.ui.Button(label="Schedule/Region", emoji="🕒", style=discord.ButtonStyle.secondary, custom_id=f"{PROFILE_PREFIX}open:schedule_region", row=4))
         self.add_item(discord.ui.Button(label="Edit Vibe", emoji="🌿", style=discord.ButtonStyle.secondary, custom_id=f"{PROFILE_PREFIX}open:vibe", row=4))
         self.add_item(discord.ui.Button(label="Name Color", emoji="🎨", style=discord.ButtonStyle.secondary, custom_id=f"{PROFILE_PREFIX}open:colors", row=4))
 
@@ -2191,8 +2191,8 @@ def _profile_edit_embed(member: discord.Member) -> discord.Embed:
         name="How editing works",
         value=(
             "Use **Edit Pronouns**, **Edit Identity**, or **Edit Interests** for profile labels, "
-            "**Edit Games**, **Schedule & Region**, **Edit Vibe**, and **Name Color** for the rest. "
-            "Use **Community & Pings** for Stoner/sesh choices, and **Clear Profile Tags** only for optional profile labels."
+            "**Edit Games**, **Schedule/Region**, **Edit Vibe**, and **Name Color** for the rest. "
+            "Use **Community Pings** for Stoner/sesh choices, and **Clear Tags** only for optional profile labels."
         ),
         inline=False,
     )
@@ -2208,13 +2208,13 @@ class ProfileEditView(discord.ui.View):
         self.add_item(discord.ui.Button(label="Edit Interests", emoji="🎮", style=discord.ButtonStyle.primary, custom_id=f"{PROFILE_PREFIX}open:interests", row=0))
         self.add_item(discord.ui.Button(label="View My Profile", emoji="👤", style=discord.ButtonStyle.secondary, custom_id=f"{PROFILE_PREFIX}view", row=1))
         self.add_item(discord.ui.Button(label="Learn Terms", emoji="📘", style=discord.ButtonStyle.secondary, custom_id=f"{PROFILE_PREFIX}learn", row=1))
-        self.add_item(discord.ui.Button(label="Clear Profile Tags", emoji="🧹", style=discord.ButtonStyle.danger, custom_id=f"{PROFILE_PREFIX}clear", row=1))
-        self.add_item(discord.ui.Button(label="Signature Settings", emoji="🔐", style=discord.ButtonStyle.primary, custom_id=f"{PROFILE_PREFIX}privacy", row=1))
-        self.add_item(discord.ui.Button(label="Missing Identity?", emoji="✍️", style=discord.ButtonStyle.secondary, custom_id=f"{PROFILE_PREFIX}missing", row=2))
-        self.add_item(discord.ui.Button(label="Suggest Missing Interest", emoji="➕", style=discord.ButtonStyle.secondary, custom_id=f"{PROFILE_PREFIX}missing_interest", row=2))
-        self.add_item(discord.ui.Button(label="Community & Pings", emoji="🌿", style=discord.ButtonStyle.secondary, custom_id=f"{PROFILE_PREFIX}community_pings", row=2))
+        self.add_item(discord.ui.Button(label="Clear Tags", emoji="🧹", style=discord.ButtonStyle.danger, custom_id=f"{PROFILE_PREFIX}clear", row=1))
+        self.add_item(discord.ui.Button(label="Signature Setup", emoji="🔐", style=discord.ButtonStyle.primary, custom_id=f"{PROFILE_PREFIX}privacy", row=1))
+        self.add_item(discord.ui.Button(label="Missing Identity", emoji="✍️", style=discord.ButtonStyle.secondary, custom_id=f"{PROFILE_PREFIX}missing", row=2))
+        self.add_item(discord.ui.Button(label="Suggest Interest", emoji="➕", style=discord.ButtonStyle.secondary, custom_id=f"{PROFILE_PREFIX}missing_interest", row=2))
+        self.add_item(discord.ui.Button(label="Community Pings", emoji="🌿", style=discord.ButtonStyle.secondary, custom_id=f"{PROFILE_PREFIX}community_pings", row=2))
         self.add_item(discord.ui.Button(label="Edit Games", emoji="🕹️", style=discord.ButtonStyle.primary, custom_id=f"{PROFILE_PREFIX}open:games", row=3))
-        self.add_item(discord.ui.Button(label="Schedule & Region", emoji="🕒", style=discord.ButtonStyle.primary, custom_id=f"{PROFILE_PREFIX}open:schedule_region", row=3))
+        self.add_item(discord.ui.Button(label="Schedule/Region", emoji="🕒", style=discord.ButtonStyle.primary, custom_id=f"{PROFILE_PREFIX}open:schedule_region", row=3))
         self.add_item(discord.ui.Button(label="Edit Vibe", emoji="🌿", style=discord.ButtonStyle.primary, custom_id=f"{PROFILE_PREFIX}open:vibe", row=3))
         self.add_item(discord.ui.Button(label="Name Color", emoji="🎨", style=discord.ButtonStyle.primary, custom_id=f"{PROFILE_PREFIX}open:colors", row=3))
 
@@ -2838,7 +2838,7 @@ class ProfileCosmeticRoleManagerView(discord.ui.View):
         await _save_profile_cosmetic_role_ids(guild, role_ids)
         await _reply(interaction, f"Added {role.mention} as a profile tag/cosmetic.", ok=True)
 
-    @discord.ui.button(label="Remove Profile Tag", emoji="➖", style=discord.ButtonStyle.danger, custom_id="dank:profile:v1:builder:cosmetics_remove", row=1)
+    @discord.ui.button(label="Remove Tag", emoji="➖", style=discord.ButtonStyle.danger, custom_id="dank:profile:v1:builder:cosmetics_remove", row=1)
     async def remove_role(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         _ = button
         guild = interaction.guild
@@ -2880,7 +2880,7 @@ class ProfileCosmeticRoleManagerView(discord.ui.View):
             allowed_mentions=discord.AllowedMentions.none(),
         )
 
-    @discord.ui.button(label="Take Down Creation", emoji="🛡️", style=discord.ButtonStyle.danger, custom_id="dank:profile:v1:builder:member_cosmetics_takedown", row=1)
+    @discord.ui.button(label="Remove Creation", emoji="🛡️", style=discord.ButtonStyle.danger, custom_id="dank:profile:v1:builder:member_cosmetics_takedown", row=1)
     async def takedown_member_creation(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         _ = button
         from .public_member_cosmetics import open_member_cosmetic_takedown
@@ -2909,13 +2909,13 @@ class ProfileBuilderView(discord.ui.View):
         self.title_text = str(title or "Profile Panel")[:80]
 
         if ready:
-            self.add_item(discord.ui.Button(label="Create / Repair Roles", emoji="🌿", style=discord.ButtonStyle.success, custom_id=f"{PROFILE_PREFIX}builder:post", row=0))
+            self.add_item(discord.ui.Button(label="Create / Repair", emoji="🌿", style=discord.ButtonStyle.success, custom_id=f"{PROFILE_PREFIX}builder:post", row=0))
             self.add_item(discord.ui.Button(label="Preview Panel", emoji="👀", style=discord.ButtonStyle.secondary, custom_id=f"{PROFILE_PREFIX}builder:preview", row=0))
         elif fixable:
             self.add_item(discord.ui.Button(label="Fix Channel Permissions", emoji="🛠️", style=discord.ButtonStyle.primary, custom_id=f"{PROFILE_PREFIX}builder:fix", row=0))
 
-        self.add_item(discord.ui.Button(label="Profile Tags & Cosmetics", emoji="🎭", style=discord.ButtonStyle.primary, custom_id=f"{PROFILE_PREFIX}builder:cosmetics", row=1))
-        self.add_item(discord.ui.Button(label="Community & Pings", emoji="🌿", style=discord.ButtonStyle.primary, custom_id=f"{PROFILE_PREFIX}builder:community_pings", row=1))
+        self.add_item(discord.ui.Button(label="Tags & Cosmetics", emoji="🎭", style=discord.ButtonStyle.primary, custom_id=f"{PROFILE_PREFIX}builder:cosmetics", row=1))
+        self.add_item(discord.ui.Button(label="Community Pings", emoji="🌿", style=discord.ButtonStyle.primary, custom_id=f"{PROFILE_PREFIX}builder:community_pings", row=1))
         self.add_item(discord.ui.Button(label="Birthday Setup", emoji="🎂", style=discord.ButtonStyle.primary, custom_id=f"{PROFILE_PREFIX}builder:birthday", row=1))
         self.add_item(discord.ui.Button(label="Health", emoji="🩺", style=discord.ButtonStyle.secondary, custom_id=f"{PROFILE_PREFIX}builder:health", row=1))
         self.add_item(discord.ui.Button(label="Member Setup Manager", emoji="🧭", style=discord.ButtonStyle.primary, custom_id=f"{PROFILE_PREFIX}builder:member_setup", row=2))
@@ -2971,7 +2971,7 @@ async def _post_profile_builder(
         description=(
             "**Nothing has been created or posted yet.**\n\n"
             "This builder uses the current channel as the panel target. "
-            "When ready, press **Create / Repair Roles**."
+            "When ready, press **Create / Repair**."
         ),
         color=discord.Color.green() if ready else discord.Color.gold(),
         timestamp=discord.utils.utcnow(),

@@ -57,7 +57,7 @@ def test_privacy_and_server_setup_name_both_categories_clearly() -> None:
 def test_cosmetic_editor_is_renamed_profile_tags_not_generic_roles() -> None:
     assert "Profile Tags & Cosmetics" in COSMETICS
     assert "View Full Profile Tags" in COSMETICS
-    assert "Clear Profile Tags" in COSMETICS
+    assert "Clear Tags" in COSMETICS
     assert "Profile Roles / Cosmetics" not in COSMETICS
 
 

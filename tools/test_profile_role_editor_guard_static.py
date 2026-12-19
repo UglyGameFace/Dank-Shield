@@ -39,7 +39,7 @@ def test_native_profile_source_has_clear_profile_tag_labels() -> None:
     assert "Browse / Add Profile Tags" in PROFILE
     assert "Add Profile Tags & Cosmetics" in PROFILE
     assert "ProfileRoleAddPickerView(DankMultiPickerView)" in PROFILE
-    assert "Remove Profile Tag" in PROFILE
+    assert 'label="Remove Tag"' in PROFILE
 
 
 def test_old_mixed_cosmetic_wording_is_not_restored_by_guard() -> None:
