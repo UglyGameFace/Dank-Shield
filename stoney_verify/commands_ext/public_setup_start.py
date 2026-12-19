@@ -476,7 +476,7 @@ class DankSetupView(discord.ui.View):
         )
         embed.add_field(
             name="Best Workflow",
-            value="Name items here → go back to Setup Home → Review / Create Missing Items.",
+            value="Name items here → go back to Setup Home → Review / Create Missing.",
             inline=False,
         )
         await interaction.response.edit_message(embed=embed, view=CustomizeSetupMenuView())
@@ -516,7 +516,7 @@ class DankSetupView(discord.ui.View):
         embed, view = await _build_category_manager_payload(guild)
         await _edit_setup_message(interaction, embed=embed, view=view)
 
-    @discord.ui.button(label="Use This Channel for Status", emoji="📌", style=discord.ButtonStyle.secondary, custom_id="stoney_setup:use_status_channel", row=2)
+    @discord.ui.button(label="Use This Channel: Status", emoji="📌", style=discord.ButtonStyle.secondary, custom_id="stoney_setup:use_status_channel", row=2)
     async def use_status_channel(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         if not await _require_setup_permission(interaction):
             return
@@ -550,15 +550,15 @@ class DankSetupView(discord.ui.View):
 
 
 class CustomizeSetupMenuView(BackToSetupView):
-    @discord.ui.button(label="Name Core Roles + Ticket Category", emoji="1️⃣", style=discord.ButtonStyle.primary, custom_id="stoney_setup:custom_core", row=0)
+    @discord.ui.button(label="Name Roles + Category", emoji="1️⃣", style=discord.ButtonStyle.primary, custom_id="stoney_setup:custom_core", row=0)
     async def core(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         await self._open_modal(interaction, "core")
 
-    @discord.ui.button(label="Name Tickets + Verification Rooms", emoji="2️⃣", style=discord.ButtonStyle.primary, custom_id="stoney_setup:custom_ticket_verify", row=1)
+    @discord.ui.button(label="Name Tickets + Rooms", emoji="2️⃣", style=discord.ButtonStyle.primary, custom_id="stoney_setup:custom_ticket_verify", row=1)
     async def ticket_verify(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         await self._open_modal(interaction, "ticket_verify")
 
-    @discord.ui.button(label="Name Logs + Status Channels", emoji="3️⃣", style=discord.ButtonStyle.primary, custom_id="stoney_setup:custom_logs", row=2)
+    @discord.ui.button(label="Name Logs + Channels", emoji="3️⃣", style=discord.ButtonStyle.primary, custom_id="stoney_setup:custom_logs", row=2)
     async def logs(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         await self._open_modal(interaction, "logs_status")
 

@@ -780,7 +780,7 @@ async def _build_health_embed(guild: discord.Guild) -> discord.Embed:
         value=(
             "• Use **View Current Setup** to see saved IDs.\n"
             "• Use **Use My Existing Server** to map existing channels/roles.\n"
-            "• Use **Review / Create Missing Items** only when something is missing."
+            "• Use **Review / Create Missing** only when something is missing."
         ),
         inline=False,
     )
@@ -1197,7 +1197,7 @@ class SolidSetupView(discord.ui.View):
         )
         await interaction.response.edit_message(embed=embed, view=ChooseExistingView())
 
-    @discord.ui.button(label="Review / Create Missing Items", emoji="✨", style=discord.ButtonStyle.success, custom_id="stoney_solid:dashboard_review_create", row=1)
+    @discord.ui.button(label="Review / Create Missing", emoji="✨", style=discord.ButtonStyle.success, custom_id="stoney_solid:dashboard_review_create", row=1)
     async def review_create(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         if not await _require_setup_permission(interaction):
             return
@@ -1280,7 +1280,7 @@ class SolidSetupView(discord.ui.View):
             )
             embed.add_field(
                 name="Best Workflow",
-                value="Name items here → Setup Home → Review / Create Missing Items.",
+                value="Name items here → Setup Home → Review / Create Missing.",
                 inline=False,
             )
             await interaction.response.edit_message(embed=embed, view=CustomizeSetupMenuView())
@@ -2626,13 +2626,13 @@ class BehaviorSettingsView(SetupNavView):
     async def verify_timers(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         await _open_verification_timer_settings(interaction)
 
-    @discord.ui.button(label="Set Prefix / Ticket Timer Hours", emoji="✏️", style=discord.ButtonStyle.secondary, custom_id="stoney_solid:behavior_modal", row=1)
+    @discord.ui.button(label="Set Prefix / Timer Hours", emoji="✏️", style=discord.ButtonStyle.secondary, custom_id="stoney_solid:behavior_modal", row=1)
     async def modal(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         if not await _require_setup_permission(interaction):
             return
         await interaction.response.send_modal(BehaviorSettingsModal())
 
-    @discord.ui.button(label="Clear Optional Access Roles", emoji="🧽", style=discord.ButtonStyle.secondary, custom_id="stoney_solid:clear_access_roles", row=2)
+    @discord.ui.button(label="Clear Access Roles", emoji="🧽", style=discord.ButtonStyle.secondary, custom_id="stoney_solid:clear_access_roles", row=2)
     async def clear_access_roles(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         if not await _require_setup_permission(interaction):
             return

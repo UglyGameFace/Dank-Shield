@@ -804,7 +804,7 @@ class SetupAssistantView(discord.ui.View):
         embed.add_field(name="Specific manual setup, only when needed", value="`/dank setup-access` → control/staff roles\n`/dank setup-tickets` → ticket categories/staff/transcripts\n`/dank setup-verify` → verify channel/roles/VC verify\n`/dank setup-logs` → logs\n`/dank setup-status` → bot status channel", inline=False)
         await interaction.response.send_message(embed=embed, ephemeral=True)
 
-    @discord.ui.button(label="Use This Channel for Status", emoji="📌", style=discord.ButtonStyle.secondary, custom_id="stoney_setup_assistant:use_current_status", row=1)
+    @discord.ui.button(label="Use This Channel: Status", emoji="📌", style=discord.ButtonStyle.secondary, custom_id="stoney_setup_assistant:use_current_status", row=1)
     async def use_current_status(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         if not await self._require(interaction):
             return

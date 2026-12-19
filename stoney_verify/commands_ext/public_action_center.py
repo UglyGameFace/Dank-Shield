@@ -22,7 +22,7 @@ async def _feedback(interaction: discord.Interaction, content: str) -> None:
 
 _ACTION_SECTIONS = {
     "my": ("Find Verification", "Review Member Setup", "My Reminder Preferences"),
-    "staff": ("Verification Reminder Settings", "Member Setup Manager",
+    "staff": ("Verification Reminders", "Member Setup Manager",
               "Action Builder (Draft)", "Notification Systems"),
 }
 _ACTION_COMMON = ("Refresh", "Home", "Close")
@@ -207,7 +207,7 @@ class ActionCenterView(discord.ui.View):
         from .public_member_setup import open_member_setup
         await open_member_setup(interaction, replace_message=True)
 
-    @discord.ui.button(label="Verification Reminder Settings", emoji="📩", style=discord.ButtonStyle.secondary, row=1)
+    @discord.ui.button(label="Verification Reminders", emoji="📩", style=discord.ButtonStyle.secondary, row=1)
     async def staff_reminders(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         if not scoped_interaction_is_staff(interaction):
             return await _feedback(interaction, "Server staff only.")

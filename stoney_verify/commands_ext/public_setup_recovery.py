@@ -7,7 +7,7 @@ Recovery has two deliberately different reset levels:
 - Safe Start Over clears Dank Shield's saved setup plan, feature switches,
   completion state, saved mappings, and ticket choices. It never deletes
   Discord roles, channels, messages, tickets, or members.
-- Clear Saved Roles & Channels clears only saved Discord mappings. It preserves
+- Clear Roles & Channels clears only saved Discord mappings. It preserves
   the selected setup plan and enabled feature switches.
 
 Every destructive Discord-object cleanup remains owned by
@@ -837,7 +837,7 @@ class RecoveryCenterView(solid.BackToSetupView):
         )
 
     @discord.ui.button(
-        label="Clear Saved Roles & Channels",
+        label="Clear Roles & Channels",
         emoji="🧽",
         style=discord.ButtonStyle.secondary,
         custom_id="stoney_recovery:reset_config",
@@ -894,7 +894,7 @@ class RecoveryCenterView(solid.BackToSetupView):
         )
 
     @discord.ui.button(
-        label="Rebuild Default Ticket Choices",
+        label="Rebuild Ticket Choices",
         emoji="🧱",
         style=discord.ButtonStyle.success,
         custom_id="stoney_recovery:rebuild_menu",
