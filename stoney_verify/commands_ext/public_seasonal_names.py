@@ -48,9 +48,9 @@ def _staff_embed() -> discord.Embed:
             "**Apply now** snapshots everyone's current name first, then "
             "applies today's style. Members who used the panel to take "
             "their name off are never re-decorated.\n\n"
-            "**Post the member panel** puts the take-it-off / put-it-back / "
+            "**Post Panel** puts the take-it-off / put-it-back / "
             "make-my-own panel in the profile role selector channel.\n\n"
-            "**Restore everyone now** puts every original name back and "
+            "**Restore All** puts every original name back and "
             "turns the feature off."
         ),
         color=discord.Color.green(),
@@ -79,7 +79,7 @@ class SeasonalNamesStaffView(discord.ui.View):
             text = f"❌ {exc}"
         await interaction.followup.send(text, ephemeral=True)
 
-    @discord.ui.button(label="Post the member panel", style=discord.ButtonStyle.primary, emoji="📌")
+    @discord.ui.button(label="Post Panel", style=discord.ButtonStyle.primary, emoji="📌")
     async def panel_button(self, interaction: discord.Interaction, _button: discord.ui.Button) -> None:
         if not await self._gate(interaction):
             return
@@ -91,7 +91,7 @@ class SeasonalNamesStaffView(discord.ui.View):
             text = f"❌ {exc}"
         await interaction.followup.send(text, ephemeral=True)
 
-    @discord.ui.button(label="Restore everyone now", style=discord.ButtonStyle.danger, emoji="↩️")
+    @discord.ui.button(label="Restore All", style=discord.ButtonStyle.danger, emoji="↩️")
     async def restore_button(self, interaction: discord.Interaction, _button: discord.ui.Button) -> None:
         if not await self._gate(interaction):
             return

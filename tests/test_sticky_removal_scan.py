@@ -68,10 +68,10 @@ def test_sticky_preview_module_is_deleted() -> None:
 
 def test_quiet_notice_entry_points_survive() -> None:
     hub = (PRODUCTION / "commands_ext" / "public_community_tools.py").read_text(encoding="utf-8")
-    assert 'label="Quiet Server Notice"' in hub
+    assert 'label="Quiet Notice"' in hub
     assert "open_quiet_notice_center" in hub
     quiet_ui = (PRODUCTION / "commands_ext" / "public_quiet_notice.py").read_text(encoding="utf-8")
-    assert 'label="Back to Community Tools"' in quiet_ui
+    assert 'label="Community Tools"' in quiet_ui
     assert "open_community_tools" in quiet_ui
     runtime = (PRODUCTION / "community_tools_runtime.py").read_text(encoding="utf-8")
     assert "def ensure_community_tools_runtime" in runtime

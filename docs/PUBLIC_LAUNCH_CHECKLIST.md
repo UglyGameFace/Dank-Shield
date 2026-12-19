@@ -157,7 +157,7 @@ Run this in a brand-new test server with no old Dank Shield channels, no Ticket 
 3. Choose Fresh Server.
 4. Create Missing Defaults Now.
 5. Run Health Check.
-6. Open /tickets → Ticket Operations → Public Ticket Panel → Post / Update Panel.
+6. Open /tickets → Ticket Operations → Public Ticket Panel → Update Panel.
 7. Open a test ticket.
 8. Claim, close, reopen, and delete or archive the ticket.
 9. Confirm transcript and modlog output.

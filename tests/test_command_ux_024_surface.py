@@ -175,16 +175,16 @@ def test_ticket_staff_alerts_fit_mobile_discord_component_rows() -> None:
 
 def test_verification_center_preserves_member_server_and_role_mapping_paths() -> None:
     assert {
-        "Repair Pending Roles",
-        "Post / Refresh Panel",
+        "Repair Roles",
+        "Refresh Panel",
         "Role Mapping",
-        "Verification Setup",
+        "Verify Setup",
     } <= _labels(VerifyCenterView(1))
     assert len(_labels(VerifyMemberActionView(1, 2))) >= 8
     assert {
-        "Pending / Unverified",
+        "Pending List",
         "Verified",
-        "Member / Resident",
+        "Member/Resident",
         "Staff / Support",
         "VC Staff",
         "Back",
@@ -239,7 +239,7 @@ def test_lifecycle_refresh_keeps_compact_upload_navigation() -> None:
     }
     assert "dank:lifecycle:compact_assets:v1" in custom_ids
     assert "dank:lifecycle:compact_refresh:v1" in custom_ids
-    assert "Uploads & Advanced" in _labels(view)
+    assert "Uploads/Advanced" in _labels(view)
     assert "Refresh" in _labels(view)
 
 

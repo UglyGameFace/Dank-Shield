@@ -593,7 +593,7 @@ class TicketActionCenterView(_OwnedView):
         from .public_tickets_group import tickets_activity
         await _invoke(tickets_activity, interaction, channel=channel)
 
-    @discord.ui.button(label="All Tickets & Queues", emoji="🎛️", style=discord.ButtonStyle.primary, row=2)
+    @discord.ui.button(label="Tickets & Queues", emoji="🎛️", style=discord.ButtonStyle.primary, row=2)
     async def operations(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         _ = button
         await _replace(
@@ -1400,7 +1400,7 @@ class TicketTopicCleanupConfirmView(_OwnedView):
         self.channel_ids = channel_ids
         self.used = False
 
-    @discord.ui.button(label="Clean Verified Topics", emoji="🧹", style=discord.ButtonStyle.danger)
+    @discord.ui.button(label="Clean Topics", emoji="🧹", style=discord.ButtonStyle.danger)
     async def confirm(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         if self.used:
             return await _private(interaction, "This topic repair was already submitted.")
@@ -1505,7 +1505,7 @@ class TicketPanelToolsView(_OwnedView):
         self.channel_id = channel.id
         await interaction.response.edit_message(embed=self.embed(), view=self)
 
-    @discord.ui.button(label="Post / Update Panel", emoji="🎫", style=discord.ButtonStyle.primary, row=1)
+    @discord.ui.button(label="Update Panel", emoji="🎫", style=discord.ButtonStyle.primary, row=1)
     async def post(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         _ = button
         from .public_ticket_panel_clean import _post_panel
@@ -1517,7 +1517,7 @@ class TicketPanelToolsView(_OwnedView):
         from .public_ticket_panel_clean import _send_health
         await _send_health(interaction)
 
-    @discord.ui.button(label="Review Old Topics", emoji="🔎", style=discord.ButtonStyle.secondary, row=2)
+    @discord.ui.button(label="Old Topics", emoji="🔎", style=discord.ButtonStyle.secondary, row=2)
     async def review_topics(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         _ = button
         if not await _require_staff(interaction):
@@ -1547,7 +1547,7 @@ class TicketPanelToolsView(_OwnedView):
             )
         await _private(
             interaction,
-            summary + "Press **Clean Verified Topics** to approve this specific batch. "
+            summary + "Press **Clean Topics** to approve this specific batch. "
             "Each topic and its stored owner will be checked again before editing.",
             view=TicketTopicCleanupConfirmView(
                 int(member.id), int(guild.id), report.eligible_ids

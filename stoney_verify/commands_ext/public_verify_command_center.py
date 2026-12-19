@@ -189,7 +189,7 @@ class VerifyCenterView(_OwnedView):
         super().__init__(owner_id)
         self.add_item(VerifyMemberSelect(self))
 
-    @discord.ui.button(label="Repair Pending Roles", emoji="🧰", style=discord.ButtonStyle.primary, row=1)
+    @discord.ui.button(label="Repair Roles", emoji="🧰", style=discord.ButtonStyle.primary, row=1)
     async def repair_pending(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         _ = button
         if not await _require_staff(interaction):
@@ -197,7 +197,7 @@ class VerifyCenterView(_OwnedView):
         from .public_verify_group import verify_repair_unverified
         await _invoke(verify_repair_unverified, interaction, role=None, create_missing_role=True)
 
-    @discord.ui.button(label="Post / Refresh Panel", emoji="📌", style=discord.ButtonStyle.secondary, row=1)
+    @discord.ui.button(label="Refresh Panel", emoji="📌", style=discord.ButtonStyle.secondary, row=1)
     async def panel(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         _ = button
         if not await _require_staff(interaction):
@@ -211,7 +211,7 @@ class VerifyCenterView(_OwnedView):
         view = VerifyRoleMappingView(self.owner_id)
         await _replace(interaction, embed=view.embed(), view=view)
 
-    @discord.ui.button(label="Verification Setup", emoji="⚙️", style=discord.ButtonStyle.secondary, row=1)
+    @discord.ui.button(label="Verify Setup", emoji="⚙️", style=discord.ButtonStyle.secondary, row=1)
     async def setup(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         _ = button
         from .public_command_hub import _invoke_saved
@@ -291,7 +291,7 @@ class VerifyMemberActionView(_OwnedView):
             create_missing_role=True,
         )
 
-    @discord.ui.button(label="Pending + Clear Conflicts", emoji="🧹", style=discord.ButtonStyle.secondary, row=1)
+    @discord.ui.button(label="Pending + Clear", emoji="🧹", style=discord.ButtonStyle.secondary, row=1)
     async def pending_clean(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         _ = button
         member = await self._target(interaction)
@@ -389,7 +389,7 @@ class VerifyRoleMappingView(_OwnedView):
         view = VerifySingleRoleMapView(self.owner_id, logical)
         await _replace(interaction, embed=view.embed(), view=view)
 
-    @discord.ui.button(label="Pending / Unverified", emoji="⏳", style=discord.ButtonStyle.secondary, row=0)
+    @discord.ui.button(label="Pending List", emoji="⏳", style=discord.ButtonStyle.secondary, row=0)
     async def pending(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         _ = button
         await self._open(interaction, "pending")
@@ -399,7 +399,7 @@ class VerifyRoleMappingView(_OwnedView):
         _ = button
         await self._open(interaction, "verified")
 
-    @discord.ui.button(label="Member / Resident", emoji="🏠", style=discord.ButtonStyle.secondary, row=0)
+    @discord.ui.button(label="Member/Resident", emoji="🏠", style=discord.ButtonStyle.secondary, row=0)
     async def resident(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         _ = button
         await self._open(interaction, "resident")

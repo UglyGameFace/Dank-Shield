@@ -101,7 +101,7 @@ def test_readiness_fails_when_real_required_env_value_disappears(tmp_path, capsy
 def test_owner_docs_use_real_public_ticket_panel_manager() -> None:
     checklist = CHECKLIST.read_text(encoding="utf-8")
     readme = README.read_text(encoding="utf-8")
-    assert "/tickets → Ticket Operations → Public Ticket Panel → Post / Update Panel" in checklist
+    assert "/tickets → Ticket Operations → Public Ticket Panel → Update Panel" in checklist
     assert "/ticket-panel post" not in checklist
     assert "/ticket-panel post" not in readme
     assert "/dank spam panel" not in readme

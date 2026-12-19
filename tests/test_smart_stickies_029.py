@@ -123,7 +123,7 @@ def test_quiet_notice_preview_has_optional_partner_link_and_clear_truth() -> Non
 
 def test_quiet_notice_center_guides_setup_preview_destination_pause_remove_and_back() -> None:
     labels = _labels(QuietNoticeCenterView(1, _quiet()))
-    assert {"Setup / Edit", "Preview / Test", "Pause / Resume", "Use This Channel", "Remove", "Back to Community Tools"} <= labels
+    assert {"Setup / Edit", "Preview / Test", "Pause / Resume", "Use This Channel", "Remove", "Community Tools"} <= labels
 
     empty = QuietNoticeCenterView(1, None)
     disabled = {

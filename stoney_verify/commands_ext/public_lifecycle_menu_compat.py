@@ -19,7 +19,7 @@ _INSTALLED = False
 class CompactLifecycleAssetsButton(discord.ui.Button):
     def __init__(self, owner_id: int) -> None:
         super().__init__(
-            label="Uploads & Advanced",
+            label="Uploads/Advanced",
             emoji="📎",
             style=discord.ButtonStyle.secondary,
             custom_id="dank:lifecycle:compact_assets:v1",
@@ -85,7 +85,7 @@ def build_compact_welcome_setup_view(*, owner_id: int, config: Any) -> discord.u
     view = welcome_setup_ui.WelcomeSetupView(owner_id=int(owner_id), config=config)
     for item in list(view.children):
         label = str(getattr(item, "label", "") or "")
-        if label in {"Uploads & Advanced", "Refresh"}:
+        if label in {"Uploads/Advanced", "Refresh"}:
             view.remove_item(item)
     view.add_item(CompactLifecycleAssetsButton(int(owner_id)))
     view.add_item(CompactLifecycleRefreshButton(int(owner_id)))
