@@ -126,7 +126,7 @@ def test_clean_redesign_is_native_confirmed_and_protection_preserving() -> None:
     assert 'label="Clean Redesign"' not in server
     assert "class CleanRedesignConfirmView" in V2
     assert "rule_service.reset_layout_overrides(options)" in V2
-    assert "Clear Saved Design Overrides" in V2
+    assert "Clear Design Overrides" in V2
     assert "Protection rules were kept" in V2
 
 

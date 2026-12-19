@@ -1259,7 +1259,7 @@ async def _open_profile_cosmetics(
         allow_anyone=False,
     )
     create_button = discord.ui.Button(
-        label="Create Your Own Cosmetic Role",
+        label="Create Cosmetic Role",
         emoji="🎨",
         style=discord.ButtonStyle.primary,
         custom_id=f"{PROFILE_PREFIX}member_cosmetic:open_create",
@@ -2833,7 +2833,7 @@ class ProfileCosmeticRoleManagerView(discord.ui.View):
             allowed_mentions=discord.AllowedMentions.none(),
         )
 
-    @discord.ui.button(label="Take Down a Member Creation", emoji="🛡️", style=discord.ButtonStyle.danger, custom_id="dank:profile:v1:builder:member_cosmetics_takedown", row=1)
+    @discord.ui.button(label="Take Down Creation", emoji="🛡️", style=discord.ButtonStyle.danger, custom_id="dank:profile:v1:builder:member_cosmetics_takedown", row=1)
     async def takedown_member_creation(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         _ = button
         from .public_member_cosmetics import open_member_cosmetic_takedown
@@ -2862,7 +2862,7 @@ class ProfileBuilderView(discord.ui.View):
         self.title_text = str(title or "Profile Panel")[:80]
 
         if ready:
-            self.add_item(discord.ui.Button(label="Create / Repair Roles + Post Panel", emoji="🌿", style=discord.ButtonStyle.success, custom_id=f"{PROFILE_PREFIX}builder:post", row=0))
+            self.add_item(discord.ui.Button(label="Create / Repair Roles", emoji="🌿", style=discord.ButtonStyle.success, custom_id=f"{PROFILE_PREFIX}builder:post", row=0))
             self.add_item(discord.ui.Button(label="Preview Panel", emoji="👀", style=discord.ButtonStyle.secondary, custom_id=f"{PROFILE_PREFIX}builder:preview", row=0))
         elif fixable:
             self.add_item(discord.ui.Button(label="Fix Channel Permissions", emoji="🛠️", style=discord.ButtonStyle.primary, custom_id=f"{PROFILE_PREFIX}builder:fix", row=0))
@@ -2924,7 +2924,7 @@ async def _post_profile_builder(
         description=(
             "**Nothing has been created or posted yet.**\n\n"
             "This builder uses the current channel as the panel target. "
-            "When ready, press **Create / Repair Roles + Post Panel**."
+            "When ready, press **Create / Repair Roles**."
         ),
         color=discord.Color.green() if ready else discord.Color.gold(),
         timestamp=discord.utils.utcnow(),

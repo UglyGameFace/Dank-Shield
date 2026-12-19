@@ -974,7 +974,7 @@ class CleanRedesignConfirmView(DesignView):
         super().__init__(timeout=300)
         self.options = dict(options)
 
-    @discord.ui.button(label="Clear Saved Design Overrides", emoji="🧹", style=discord.ButtonStyle.danger, custom_id="dank_design_v2:clean_redesign_confirm", row=0)
+    @discord.ui.button(label="Clear Design Overrides", emoji="🧹", style=discord.ButtonStyle.danger, custom_id="dank_design_v2:clean_redesign_confirm", row=0)
     async def confirm(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         if not await _require_design_permission(interaction):
             return
@@ -2907,7 +2907,7 @@ class ProtectedItemsView(DesignView):
             self.add_item(next_button)
 
         allow_all = discord.ui.Button(
-            label="Allow Full Styling for Listed",
+            label="Allow Full Styling",
             emoji="🔓",
             style=discord.ButtonStyle.primary,
             custom_id="dank_design_v2:allow_listed_protected",

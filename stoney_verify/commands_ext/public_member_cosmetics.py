@@ -779,7 +779,7 @@ class MemberCosmeticEntryView(discord.ui.View):
             return False
         return True
 
-    @discord.ui.button(label="Create Your Own Cosmetic Role", emoji="🎨", style=discord.ButtonStyle.primary, custom_id=f"{PROFILE_PREFIX}member_cosmetic:open_create", row=0)
+    @discord.ui.button(label="Create Cosmetic Role", emoji="🎨", style=discord.ButtonStyle.primary, custom_id=f"{PROFILE_PREFIX}member_cosmetic:open_create", row=0)
     async def create_button(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         _ = button
         await open_member_cosmetic_create(interaction)

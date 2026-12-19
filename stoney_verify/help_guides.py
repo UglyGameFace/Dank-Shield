@@ -130,7 +130,7 @@ HELP_GUIDES: dict[str, HelpGuide] = {
     "share_router": HelpGuide(
         "Choose which member posts are shared and where media goes.",
         ("Open Share Router → Where Videos Go. For one-channel setup, open the desired text channel and choose Requests + Results Here.",
-         "Confirm Save Requests + Results Here for channel-only delivery with no DMs, or choose separate request and delivery channels, Private DM or Both.",
+         "Confirm Save Requests + Results for channel-only delivery with no DMs, or choose separate request and delivery channels, Private DM or Both.",
          "For downloads, open Download Settings inside Share Router to choose the request channel, review source tests and set viewing-link expiry controls.",
          "Test with one supported public video link and check the chosen results destination."),
         "Regular source posts remain in their channels unless an independent moderation rule removes them. Downloads and viewing links are controlled separately from ordinary forwarding.",

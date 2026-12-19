@@ -1253,7 +1253,7 @@ class ResetAllDesignStateConfirmView(LegacyDesignView):
     def __init__(self) -> None:
         super().__init__(timeout=300)
 
-    @discord.ui.button(label="Yes, Reset Rules + Protection", emoji="⚠️", style=discord.ButtonStyle.danger, custom_id="dank_design:clear_all_locks_confirm", row=0)
+    @discord.ui.button(label="Yes, Reset Rules", emoji="⚠️", style=discord.ButtonStyle.danger, custom_id="dank_design:clear_all_locks_confirm", row=0)
     async def confirm(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         if not await _require_design_permission(interaction):
             return
@@ -1331,7 +1331,7 @@ class FormatLocksView(LegacyDesignView):
         embed.title = "🧹 Global Format Lock Cleared"
         await interaction.edit_original_response(embed=embed, view=FormatLocksView())
 
-    @discord.ui.button(label="Reset All Rules + Protection", emoji="⚠️", style=discord.ButtonStyle.danger, custom_id="dank_design:clear_all_locks", row=2)
+    @discord.ui.button(label="Reset All Rules", emoji="⚠️", style=discord.ButtonStyle.danger, custom_id="dank_design:clear_all_locks", row=2)
     async def clear_all(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         if not await _require_design_permission(interaction):
             return
@@ -4862,7 +4862,7 @@ class ProtectionManagerView(LegacyDesignView):
     def __init__(self) -> None:
         super().__init__(timeout=900)
 
-    @discord.ui.button(label="Allow Font + Layout on Defaults", emoji="🔤", style=discord.ButtonStyle.primary, custom_id="dank_design:protection_allow_font_defaults", row=0)
+    @discord.ui.button(label="Allow Font + Layout", emoji="🔤", style=discord.ButtonStyle.primary, custom_id="dank_design:protection_allow_font_defaults", row=0)
     async def allow_font_defaults(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         if not await _require_design_permission(interaction):
             return

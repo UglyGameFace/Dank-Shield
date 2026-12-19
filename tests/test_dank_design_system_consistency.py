@@ -233,7 +233,7 @@ def test_protected_issue_review_is_conditional_and_actionable() -> None:
     assert "Review Protected Items (1)" in _labels(protected)
 
     protected_view = design_v2.ProtectedItemsView([protected_item], pending_created_at=1.0)
-    assert "Allow Full Styling for Listed" in _labels(protected_view)
+    assert "Allow Full Styling" in _labels(protected_view)
     assert "Back to Issues" in _labels(protected_view)
 
 
@@ -272,7 +272,7 @@ def test_review_and_protected_issue_lists_paginate_past_six_rows() -> None:
         page=1,
     )
     assert "Prev" in _labels(protected_page)
-    assert "Allow Full Styling for Listed" in _labels(protected_page)
+    assert "Allow Full Styling" in _labels(protected_page)
     assert protected_page.total_pages == 2
 
 

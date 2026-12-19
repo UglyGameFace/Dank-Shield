@@ -124,7 +124,7 @@ def test_broad_reset_requires_explicit_confirmation() -> None:
     view_end = PUBLIC_STUDIO.index("# ---------------------------------------------------------------------------\n# Custom Format Editor", view_start)
     view = PUBLIC_STUDIO[view_start:view_end]
 
-    assert 'label="Reset All Rules + Protection"' in view
+    assert 'label="Reset All Rules"' in view
     clear_start = view.index("async def clear_all")
     clear_end = view.index("@discord.ui.button", clear_start + 1)
     clear_block = view[clear_start:clear_end]
