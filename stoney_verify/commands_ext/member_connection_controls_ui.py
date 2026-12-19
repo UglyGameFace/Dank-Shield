@@ -108,7 +108,7 @@ class ConnectionControlsView(OwnedView):
             )
         await _render_controls(interaction, self.owner_id)
 
-    @discord.ui.button(label="Protect restricted channels", emoji="🔒",
+    @discord.ui.button(label="Protect channels", emoji="🔒",
                        style=discord.ButtonStyle.primary, row=1)
     async def protection(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         if not await _authorized(interaction):
@@ -492,7 +492,7 @@ class ConfirmRestoreView(OwnedView):
         super().__init__(owner_id)
         self.channel_id = channel_id
 
-    @discord.ui.button(label="Restore previous visibility", emoji="↩️",
+    @discord.ui.button(label="Restore visibility", emoji="↩️",
                        style=discord.ButtonStyle.danger, row=0)
     async def confirm(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         if not await _authorized(interaction):

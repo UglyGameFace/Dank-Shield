@@ -728,7 +728,7 @@ class VoiceSafetyPaidAckView(discord.ui.View):
         await interaction.response.send_message("Open your own /dank protection Voice Safety panel.", ephemeral=True)
         return False
 
-    @discord.ui.button(label="I Understand — Enable Voice Safety", emoji="✅", style=discord.ButtonStyle.success, row=0)
+    @discord.ui.button(label="I Understand — Enable", emoji="✅", style=discord.ButtonStyle.success, row=0)
     async def confirm(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         _ = button
         await interaction.response.defer()

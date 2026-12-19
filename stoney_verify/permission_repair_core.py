@@ -1555,7 +1555,7 @@ class ExplicitDenyConfirmView(discord.ui.View):
         self.state = state
 
     @discord.ui.button(
-        label="Clear Dank Shield Denies + Fix",
+        label="Clear Denies + Fix",
         emoji="⚠️",
         style=discord.ButtonStyle.danger,
     )
@@ -1686,7 +1686,7 @@ class TargetPermissionRepairView(discord.ui.View):
         is_category = isinstance(state.target, discord.CategoryChannel)
         self.toggle_children.disabled = not is_category
         self.toggle_children.label = (
-            f"Include Category Children: {'ON' if state.include_children and is_category else 'OFF'}"
+            f"Category Children: {'ON' if state.include_children and is_category else 'OFF'}"
         )
         self.toggle_children.style = (
             discord.ButtonStyle.success
@@ -1759,7 +1759,7 @@ class TargetPermissionRepairView(discord.ui.View):
                 )
 
     @discord.ui.button(
-        label="Include Category Children: OFF",
+        label="Category Children: OFF",
         emoji="🗂️",
         style=discord.ButtonStyle.secondary,
         custom_id="dank_permission_repair:children",

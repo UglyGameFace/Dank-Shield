@@ -224,7 +224,7 @@ def test_feature_test_pages_expose_only_relevant_guided_actions() -> None:
         "Close",
     ]
     assert labels(verify) == [
-        "Post / Refresh Verify Panel",
+        "Post / Refresh Panel",
         "Mark Passed & Continue",
         "Back to Test List",
         "Close",

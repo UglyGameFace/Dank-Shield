@@ -197,7 +197,7 @@ class VerifyCenterView(_OwnedView):
         from .public_verify_group import verify_repair_unverified
         await _invoke(verify_repair_unverified, interaction, role=None, create_missing_role=True)
 
-    @discord.ui.button(label="Post / Refresh Verify Panel", emoji="📌", style=discord.ButtonStyle.secondary, row=1)
+    @discord.ui.button(label="Post / Refresh Panel", emoji="📌", style=discord.ButtonStyle.secondary, row=1)
     async def panel(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         _ = button
         if not await _require_staff(interaction):
