@@ -43,10 +43,10 @@ def test_home_has_four_owner_tasks_and_advanced_has_one_owner_per_tool() -> None
 
     advanced = studio_v2.DesignAdvancedView()
     assert _button_labels(advanced) == [
-        "Saved Style Exceptions",
+        "Style Exceptions",
         "Searchable Names",
         "History & Reset",
-        "Back to Appearance",
+        "To Appearance",
     ]
 
 
@@ -473,7 +473,7 @@ def test_successful_apply_snapshot_failure_falls_back_to_memory_without_revert(m
 
 def test_one_reviewed_apply_component() -> None:
     assert V2.count('custom_id="dank_design_v2:apply"') == 1
-    assert "Apply Reviewed Changes" in V2
+    assert "Apply Changes" in V2
 
 
 def test_setup_and_slash_command_converge_on_v2() -> None:

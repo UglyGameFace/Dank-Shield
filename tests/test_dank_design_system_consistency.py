@@ -161,9 +161,9 @@ def test_category_editor_customizations_are_owned_natively() -> None:
     view = legacy.CategoryEditorActionView(123, editor_page=4)
     labels = _labels(view)
 
-    assert "Change Icon / Emoji" in labels
-    assert "Protection / Skip Rule" in labels
-    assert "Edit Channels Here" in labels
+    assert "Change Icon" in labels
+    assert "Protection Rule" in labels
+    assert "Edit Channels" in labels
     assert "Protection Mode" not in labels
     assert view.editor_page == 4
 
@@ -184,8 +184,8 @@ def test_channel_editor_customizations_are_owned_natively() -> None:
     )
     labels = _labels(view)
 
-    assert "Change Icon / Emoji" in labels
-    assert "Protection / Skip Rule" in labels
+    assert "Change Icon" in labels
+    assert "Protection Rule" in labels
     assert "Protection Mode" not in labels
     assert view.editor_page == 4
     assert view.editor_category_filter_id is None
@@ -233,7 +233,7 @@ def test_protected_issue_review_is_conditional_and_actionable() -> None:
     assert "Review Protected Items (1)" in _labels(protected)
 
     protected_view = design_v2.ProtectedItemsView([protected_item], pending_created_at=1.0)
-    assert "Allow Full Styling" in _labels(protected_view)
+    assert "Allow Styling" in _labels(protected_view)
     assert "Back to Issues" in _labels(protected_view)
 
 
@@ -272,7 +272,7 @@ def test_review_and_protected_issue_lists_paginate_past_six_rows() -> None:
         page=1,
     )
     assert "Prev" in _labels(protected_page)
-    assert "Allow Full Styling" in _labels(protected_page)
+    assert "Allow Styling" in _labels(protected_page)
     assert protected_page.total_pages == 2
 
 
@@ -366,16 +366,16 @@ def test_all_primary_server_design_customizations_remain_canonical() -> None:
         "Frame / Icons",
         "Icon behavior",
         "Clean Redesign",
-        "Saved Style Exceptions",
+        "Style Exceptions",
         "Undo Last Apply",
     ):
         assert marker in V2_SOURCE
 
     for marker in (
         "Custom Format",
-        "Change Icon / Emoji",
-        "Lock Channel Rule",
-        "Protection / Skip Rule",
+        "Change Icon",
+        "Lock Channel",
+        "Protection Rule",
         "Reset This Channel",
         "ChannelPageJumpSelect",
         "DirectRenameModal",

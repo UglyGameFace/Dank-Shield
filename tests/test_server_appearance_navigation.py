@@ -32,7 +32,7 @@ def test_advanced_rules_and_history_use_current_saved_state(monkeypatch):
 
     async def check():
         rules_interaction = interaction()
-        await button(design.DesignAdvancedView(), "Saved Style Exceptions").callback(rules_interaction)
+        await button(design.DesignAdvancedView(), "Style Exceptions").callback(rules_interaction)
         rules_interaction.response.defer.assert_awaited_once()
         load.assert_awaited_with(731)
         assert isinstance(rules_interaction.edit_original_response.await_args.kwargs["view"], design.SavedRulesView)
@@ -62,7 +62,7 @@ def test_advanced_back_returns_to_one_authoritative_home(monkeypatch):
     monkeypatch.setattr(design, "_load_design_options", load)
 
     i = interaction()
-    asyncio.run(button(design.DesignAdvancedView(), "Back to Appearance").callback(i))
+    asyncio.run(button(design.DesignAdvancedView(), "To Appearance").callback(i))
     assert isinstance(i.edit_original_response.await_args.kwargs["view"], design.DesignHomeView)
     load.assert_awaited_once_with(731)
 

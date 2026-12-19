@@ -382,7 +382,7 @@ def _run_save(monkeypatch, *, existing_options: dict, status: str | None) -> lis
             category_id=CATEGORY_ID,
             draft={"font": "sans", "category_font": None, "separator_id": None, "category_frame_id": None},
         )
-        await _button(view, "Save Category Style").callback(interaction)  # type: ignore[attr-defined]
+        await _button(view, "Save Style").callback(interaction)  # type: ignore[attr-defined]
 
     asyncio.run(check())
     return saved

@@ -16,20 +16,20 @@ def test_home_has_four_plain_language_jobs() -> None:
     assert "Choose what to do." in V2
     assert "An individual Rename action takes effect immediately." in V2
     assert 'label="Preview Separator Only"' in V2
-    assert 'label="Saved Style Exceptions"' in V2
+    assert 'label="Style Exceptions"' in V2
     assert 'label="Searchable Names"' in V2
     assert 'label="History & Reset"' in V2
 
 
 def test_rules_and_protection_copy_explains_non_rename_behavior() -> None:
-    assert "Saved Style Exceptions" in V2
+    assert "Style Exceptions" in V2
     assert "does **not** rename a Discord item by itself" in V2
     assert "Layout Rules" in V2
     assert "Remove One Rule" in V2
     assert "Protection" in V2
     assert "Clean Redesign" in V2
     assert "keeps protection" in V2
-    assert 'label="Reset This Category"' in LEGACY
+    assert 'label="Reset Category"' in LEGACY
     assert 'label="Reset This Channel"' in LEGACY
     assert "Narrower rules always win" in V2
     assert "Protection is separate" in V2
@@ -44,8 +44,8 @@ def test_exact_item_editor_makes_immediate_rename_exception_explicit() -> None:
 
 
 def test_repair_flow_is_scan_then_preview_then_apply() -> None:
-    assert 'label="Scan Saved Design"' in V2
-    assert 'label="Build Smart Repair Preview"' in V2
+    assert 'label="Scan Design"' in V2
+    assert 'label="Smart Repair"' in V2
     assert "Read-only scan. Nothing was renamed." in V2
     assert "Smart Repair analyzed each category independently" in V2
     assert "Saved exact/channel/category/global rules still win" in V2

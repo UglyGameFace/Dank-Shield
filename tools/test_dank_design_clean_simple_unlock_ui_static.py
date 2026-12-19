@@ -18,7 +18,7 @@ def test_home_has_clear_current_workflow() -> None:
 
 
 def test_rules_and_unlocks_is_reachable() -> None:
-    assert 'label="Saved Style Exceptions"' in V2
+    assert 'label="Style Exceptions"' in V2
     assert 'label="Layout Rules"' in V2
     assert 'label="Remove One Rule"' in V2
     assert 'label="Protection"' in V2
@@ -50,8 +50,8 @@ def test_current_design_contract_keeps_preview_first_safety() -> None:
     assert "Theme Default" in V2
     assert "Style example" in V2
     assert "Clean Redesign" in V2
-    assert "Clear Design Overrides" in V2
-    assert "Apply Reviewed Changes" in V2
+    assert "Clear Overrides" in V2
+    assert "Apply Changes" in V2
     assert "Nothing is renamed" in V2
     assert "Undo Last Apply" in V2
 

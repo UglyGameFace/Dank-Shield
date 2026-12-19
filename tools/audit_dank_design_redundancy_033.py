@@ -114,7 +114,7 @@ def main() -> int:
             failures.append(f"four-task appearance home is missing: {label}")
     if home.count("@discord.ui.button") != 4:
         failures.append("appearance home contains redundant or missing action buttons")
-    for label in ("Saved Style Exceptions", "Searchable Names", "History & Reset"):
+    for label in ("Style Exceptions", "Searchable Names", "History & Reset"):
         if f'label="{label}"' not in V2:
             failures.append(f"advanced appearance tool is missing: {label}")
     server = V2[V2.index("class DesignServerView"):V2.index("def _edit_one_embed")]
@@ -123,7 +123,7 @@ def main() -> int:
     if V2.count('label="Preview Separator Only"') != 1:
         failures.append("separator-only preview must have one detailed styling entry")
 
-    if "class ReviewedPreviewView" not in V2 or "Apply Reviewed Changes" not in V2:
+    if "class ReviewedPreviewView" not in V2 or "Apply Changes" not in V2:
         failures.append("consolidated reviewed-apply owner is missing")
     if "legacy.DesignPreviewView = ReviewedPreviewView" not in V2:
         failures.append("legacy sub-editors are not explicitly routed to the consolidated Apply owner")

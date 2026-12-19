@@ -317,7 +317,7 @@ def test_saved_design_scan_is_never_gated(monkeypatch) -> None:
     interaction = _Interaction(_guild())
     view = design.ReviewRepairView()
     button = next(
-        item for item in view.children if getattr(item, "label", "") == "Scan Saved Design"
+        item for item in view.children if getattr(item, "label", "") == "Scan Design"
     )
     asyncio.run(button.callback(interaction))
     assert built == [True]

@@ -40,4 +40,4 @@ def test_consolidated_preview_owns_separator_apply_boundary() -> None:
     assert "legacy.StyleChangeFixMissingEmojiButton" in V2
     assert "legacy.StyleChangeApplySafeOnlyButton" in V2
     assert "class ReviewedPreviewView" in V2
-    assert "Apply Reviewed Changes" in V2
+    assert "Apply Changes" in V2
