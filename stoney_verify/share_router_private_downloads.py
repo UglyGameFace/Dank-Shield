@@ -286,6 +286,7 @@ async def _run_download(
     delivery_mode: str,
     problem: Any,
     delete_source: bool,
+    dm_problem_text: str | None = None,
 ) -> bool:
     """Canonical download processing core (channel, panel and context flows).
 
@@ -455,7 +456,9 @@ async def _run_download(
     except discord.Forbidden:
         await _reply_problem(
             message,
-            ("I couldn't DM you. Allow messages from the bot and retry after "
+            (dm_problem_text
+             if delivery_mode == "dm" and dm_problem_text else
+             "I couldn't DM you. Allow messages from the bot and retry after "
              "the cooldown; your original link has been kept."
              if delivery_mode == "dm" else
              "I couldn't send to the selected destination. Check its permissions; "
@@ -490,17 +493,24 @@ async def handle_download_dm_request(
     member: Any,
     url: str,
     problem: Any,
+    recipient: Any = None,
 ) -> bool:
     """Download-to-DM for panel/context requests: the same canonical core.
 
-    Delivery is always the requesting member's DM. Caps, the 120-second
+    Delivery is the requesting member's DM, or ``recipient``'s DM when a
+    different recipient is given (DM to a Friend). Caps, the 120-second
     member cooldown and the global concurrency limit are the channel
-    flow's, enforced through the shared state. The membership submission
+    flow's, enforced through the shared state and always keyed on the
+    requesting member, never the recipient. The membership submission
     gate is the caller's responsibility (share_router_single_door applies
     the identical tier check the download queue uses).
     """
     if guild is None or member is None or getattr(member, "bot", False):
         return False
+    target = recipient if recipient is not None else member
+    if getattr(target, "bot", False):
+        return False
+    is_friend = int(getattr(target, "id", 0) or 0) != int(getattr(member, "id", 0) or 0)
     _gate()  # Initialize per-event-loop limits BEFORE tracking this user.
     key = (int(guild.id), int(member.id))
     now = time.monotonic()
@@ -524,7 +534,10 @@ async def handle_download_dm_request(
         kwargs: dict[str, Any] = {"allowed_mentions": discord.AllowedMentions.none()}
         if file is not None:
             kwargs["file"] = file
-        await member.send(text, **kwargs)
+        if is_friend:
+            sender_label = getattr(member, "mention", None) or f"<@{int(member.id)}>"
+            text = f"📨 {sender_label} sent you this video via Share Hub.\n" + text
+        await target.send(text, **kwargs)
         return True
 
     _BUSY.add(key)
@@ -538,6 +551,12 @@ async def handle_download_dm_request(
                 delivery_mode="dm",
                 problem=problem,
                 delete_source=False,
+                dm_problem_text=(
+                    "I couldn't DM your friend. They may need to allow "
+                    "messages from the bot; retry after the cooldown — "
+                    "your original link has been kept."
+                    if is_friend else None
+                ),
             )
     except asyncio.CancelledError:
         raise

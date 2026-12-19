@@ -102,8 +102,8 @@ listener or another database. It never provides public directory listings.
    Cinema-enabled ZIP.
 3. In Discord, open **Share Router → Where Videos Go**, choose a delivery mode,
    and confirm the request/destination channels. Existing forwarding routes stay intact.
-4. In **Advanced Tools → Download Options**, choose **1 hour**, **24 hours**, **7 days**
-   (default), or **30 days** (maximum), then **Test HTTPS**. A passing
+4. In **Advanced Tools → Download Options**, choose **1 hour**, **24 hours**
+   (default), **7 days**, or **30 days** (maximum), then **Test HTTPS**. A passing
    test creates a tiny temporary private token, reads it through the configured
    HTTPS origin, and revokes it; the URL never appears in Discord.
 5. Post one safe **public** video URL in the created channel. A small file

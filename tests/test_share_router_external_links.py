@@ -15,6 +15,8 @@ from stoney_verify import share_router_external_links as links
 def test_link_ttl_presets_are_explicit():
     assert links._TTL_PRESETS == {3600, 86400, 604800, 2592000}
     assert max(links._TTL_PRESETS) == 30 * 24 * 3600
+    # Default for staged links is 24 hours; presets are unchanged.
+    assert links._DEFAULT_TTL_SECONDS == 86400
 
 
 def test_unsafe_public_url_status_fails_closed(monkeypatch, tmp_path):

@@ -6,7 +6,7 @@ A guild that enables single-door mode designates ONE channel as its share
 intake. A member drops a link there (mobile share sheets only need this one
 plain, non-age-restricted channel), and Dank Shield asks *that member* where
 it should go, using the house picker: one of the guild's saved Share Router
-destinations, or Download to DM. Delivery reuses the canonical routing
+destinations, Download to DM, or DM to a Friend. Delivery reuses the canonical routing
 pipeline (:func:`share_router_runtime.deliver_routed_share`) and the
 canonical download core (:func:`share_router_private_downloads.
 handle_download_dm_request`) — no second media path is created here.
@@ -47,12 +47,14 @@ from .share_router_runtime import (
     save_single_door_last_pick,
     save_single_door_state,
 )
-from .ui.picker import DankPickerView, make_choice
+from .ui.picker import DankPickerView, DankUserSelect, make_choice
 
 PANEL_SHARE_CUSTOM_ID = "dank:share:door:share:v1"
 PANEL_DM_CUSTOM_ID = "dank:share:door:dm:v1"
+PANEL_FRIEND_CUSTOM_ID = "dank:share:door:friend:v1"
 PICKER_CUSTOM_ID = "dank:share:door:pick:v1"
 DM_VALUE = "__dm__"
+FRIEND_VALUE = "__friend__"
 
 _VIDEO_PROVIDERS = frozenset({
     "youtube", "tiktok", "twitch", "streamable", "vimeo",
@@ -198,8 +200,14 @@ async def _run_dm_download(
     guild: discord.Guild,
     member: discord.Member,
     url: str,
+    recipient: Optional[discord.Member] = None,
 ) -> None:
-    """Tier-gate, then run the canonical download core toward the member's DM."""
+    """Tier-gate, then run the canonical download core toward a DM.
+
+    Without ``recipient`` the file goes to the requesting member's own DM
+    (Download to DM). With one, it goes to that friend's DM instead; the
+    tier gate, cooldown and problem reports stay with the requester.
+    """
     if not await downloads_tier_allows(int(guild.id), interaction.client):
         await interaction.followup.send(
             "Downloads are a Dank Shield Pro feature for this server.",
@@ -215,16 +223,149 @@ async def _run_dm_download(
         except Exception:
             pass
 
+    if recipient is None:
+        started = (
+            "📥 Download started — the file (or a download link, if it's large) "
+            "will arrive in your DMs."
+        )
+    else:
+        started = (
+            "📨 Download started — the file (or a download link, if it's large) "
+            f"will arrive in {recipient.mention}'s DMs."
+        )
     await interaction.followup.send(
-        "📥 Download started — the file (or a download link, if it's large) "
-        "will arrive in your DMs.",
+        started,
         ephemeral=True, allowed_mentions=discord.AllowedMentions.none(),
     )
     from .share_router_private_downloads import handle_download_dm_request
 
     await handle_download_dm_request(
         guild=guild, member=member, url=url, problem=problem,
+        recipient=recipient,
     )
+
+
+async def _ephemeral_reply(interaction: discord.Interaction, text: str) -> None:
+    """Private one-off reply, whether or not the response was deferred."""
+    payload: dict[str, Any] = {
+        "ephemeral": True,
+        "allowed_mentions": discord.AllowedMentions.none(),
+    }
+    try:
+        if interaction.response.is_done():
+            await interaction.followup.send(text, **payload)
+        else:
+            await interaction.response.send_message(text, **payload)
+    except Exception:
+        pass
+
+
+def _resolve_friend(
+    guild: discord.Guild, picked: Any,
+) -> tuple[Optional[discord.Member], str]:
+    """Validate a friend pick. Returns (member, "") or (None, reason)."""
+    picked_id = int(getattr(picked, "id", 0) or 0)
+    member = picked if isinstance(picked, discord.Member) else None
+    picked_guild = getattr(member, "guild", None) if member is not None else None
+    if picked_guild is not None and int(getattr(picked_guild, "id", 0) or 0) != int(guild.id):
+        member = None
+    if member is None and picked_id:
+        getter = getattr(guild, "get_member", None)
+        if callable(getter):
+            member = getter(picked_id)
+    if member is None or not isinstance(member, discord.Member):
+        return None, (
+            "That person isn't a member of this server. Pick a friend "
+            "from this server and try again — nothing was sent."
+        )
+    if bool(getattr(member, "bot", False)):
+        return None, "Bots can't receive video DMs. Pick a person instead — nothing was sent."
+    return member, ""
+
+
+class FriendPickerView(discord.ui.View):
+    """Owner-checked friend picker built on the house DankUserSelect."""
+
+    def __init__(
+        self,
+        *,
+        author_id: int,
+        guild: discord.Guild,
+        url: str,
+        ctx: Optional[dict[str, Any]] = None,
+    ) -> None:
+        super().__init__(timeout=300)
+        self.author_id = int(author_id)
+        self.guild = guild
+        self.url = url
+        self.ctx = ctx
+
+        async def on_pick(interaction: discord.Interaction, picked: Any) -> None:
+            await self._picked(interaction, picked)
+
+        self.add_item(DankUserSelect(
+            author_id=int(author_id),
+            on_pick=on_pick,
+            placeholder="Pick a friend in this server…",
+        ))
+
+    async def interaction_check(self, interaction: discord.Interaction) -> bool:
+        if int(getattr(interaction.user, "id", 0) or 0) == self.author_id:
+            return True
+        await _ephemeral_reply(interaction, "❌ Open your own Share Hub prompt to use this picker.")
+        return False
+
+    async def _picked(self, interaction: discord.Interaction, picked: Any) -> None:
+        guild = interaction.guild or self.guild
+        sender = interaction.user
+        if guild is None or not isinstance(sender, discord.Member):
+            return
+        friend, reason = _resolve_friend(guild, picked)
+        if friend is None:
+            await _ephemeral_reply(interaction, f"❌ {reason}")
+            return
+        if int(friend.id) == int(sender.id):
+            await _ephemeral_reply(
+                interaction,
+                "That's you — use Download to DM to send it to yourself. Nothing was sent.",
+            )
+            return
+        if not interaction.response.is_done():
+            await interaction.response.defer(ephemeral=True, thinking=True)
+        await _run_dm_download(
+            interaction, guild=guild, member=sender, url=self.url, recipient=friend,
+        )
+        ctx = self.ctx or {}
+        if ctx.get("cleanup_source"):
+            # Same door-drop cleanup as Download to DM: the file is on its
+            # way to the friend, so delete the original post and the prompt.
+            await _delete_quietly(ctx.get("message"))
+            await _delete_quietly(ctx.get("prompt_message"))
+
+
+async def _open_friend_picker(
+    interaction: discord.Interaction,
+    *,
+    guild: discord.Guild,
+    member: discord.Member,
+    url: str,
+    ctx: Optional[dict[str, Any]] = None,
+) -> None:
+    """Show the friend picker for an already-known video link."""
+    view = FriendPickerView(
+        author_id=int(member.id), guild=guild, url=url, ctx=ctx,
+    )
+    text = "📨 Who should get this video? Pick a friend in this server."
+    if interaction.response.is_done():
+        await interaction.followup.send(
+            text, view=view, ephemeral=True,
+            allowed_mentions=discord.AllowedMentions.none(),
+        )
+    else:
+        await interaction.response.send_message(
+            text, view=view, ephemeral=True,
+            allowed_mentions=discord.AllowedMentions.none(),
+        )
 
 
 async def _delete_quietly(message: Any) -> None:
@@ -267,8 +408,18 @@ async def _picker_pick(
     if guild is None or not isinstance(member, discord.Member):
         return
     ctx["resolved"] = True  # A pick settles the prompt: no timeout cleanup.
-    await interaction.response.defer(ephemeral=True, thinking=True)
     url = str(ctx.get("url") or "")
+    if value == FRIEND_VALUE:
+        if not url:
+            await _ephemeral_reply(
+                interaction, "That share has no single video link to download.",
+            )
+            return
+        await _open_friend_picker(
+            interaction, guild=guild, member=member, url=url, ctx=ctx,
+        )
+        return
+    await interaction.response.defer(ephemeral=True, thinking=True)
     if value == DM_VALUE:
         if not url:
             await interaction.followup.send(
@@ -338,6 +489,12 @@ def build_picker_view(
         value=DM_VALUE,
         description="Get the video file (or a download link) in your DMs.",
         emoji="📥",
+    ))
+    choices.append(make_choice(
+        label="DM to a Friend",
+        value=FRIEND_VALUE,
+        description="Send the video file (or a download link) to a friend's DMs.",
+        emoji="📨",
     ))
 
     async def on_pick(interaction: discord.Interaction, value: str) -> None:
@@ -481,7 +638,10 @@ def single_door_panel_embed(state: dict[str, Any]) -> discord.Embed:
             "destination Dank Shield suggests.\n"
             "🔗 **Share a Link:** paste a link and pick where it lands.\n"
             "📥 **Download to DM:** paste a video link and get the file "
-            "(or a download link, if it's large) in your DMs.\n\n"
+            "(or a download link, if it's large) in your DMs.\n"
+            "📨 **DM to a Friend:** paste a video link, pick a friend in "
+            "this server, and the file (or a download link) goes to "
+            "their DMs.\n\n"
             "Found a link somewhere else? Copy it, then tap **Share a Link** "
             "here — it lands in the same destinations."
         ),
@@ -565,6 +725,25 @@ class DownloadDMModal(discord.ui.Modal, title="Download to DM"):
         )
 
 
+class FriendDMModal(discord.ui.Modal, title="DM to a Friend"):
+    link = discord.ui.TextInput(
+        label="Video link",
+        placeholder="https://…",
+        max_length=1400,
+        required=True,
+    )
+
+    async def on_submit(self, interaction: discord.Interaction) -> None:
+        guild = interaction.guild
+        member = interaction.user
+        if guild is None or not isinstance(member, discord.Member):
+            return
+        await _open_friend_picker(
+            interaction, guild=guild, member=member,
+            url=str(self.link.value or "").strip(),
+        )
+
+
 class SingleDoorPanelView(discord.ui.View):
     """Fixed IDs + no timeout: one registered view works after restarts."""
 
@@ -640,6 +819,14 @@ class SingleDoorPanelView(discord.ui.View):
     async def download(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         _ = button
         await interaction.response.send_modal(DownloadDMModal())
+
+    @discord.ui.button(
+        label="DM to a Friend", emoji="📨", style=discord.ButtonStyle.secondary,
+        custom_id=PANEL_FRIEND_CUSTOM_ID, row=0,
+    )
+    async def dm_friend(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
+        _ = button
+        await interaction.response.send_modal(FriendDMModal())
 
 
 async def post_single_door_panel(
@@ -762,7 +949,10 @@ def register_single_door(bot: Any, tree: Any) -> None:
 
 __all__ = [
     "DM_VALUE",
+    "FRIEND_VALUE",
+    "FriendPickerView",
     "PANEL_DM_CUSTOM_ID",
+    "PANEL_FRIEND_CUSTOM_ID",
     "PANEL_SHARE_CUSTOM_ID",
     "SingleDoorPanelView",
     "build_picker_view",

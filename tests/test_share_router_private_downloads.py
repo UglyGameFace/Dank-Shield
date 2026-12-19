@@ -594,10 +594,14 @@ def test_per_guild_expiration_configuration_preserves_routes(monkeypatch, tmp_pa
     async def scenario():
         await router.save_route(11, source_channel_id=12, target_channel_id=13)
         before = await router.guild_routes(11)
-        assert await router.guild_download_expiry_seconds(11) == 604800
+        # Never-saved guilds get the 24-hour default.
+        assert await router.guild_download_expiry_seconds(11) == 86400
         await router.save_guild_download_expiry_seconds(11, 3600)
         assert await router.guild_download_expiry_seconds(11) == 3600
-        assert await router.guild_download_expiry_seconds(22) == 604800
+        assert await router.guild_download_expiry_seconds(22) == 86400
+        # An explicitly saved 7-day setting is honoured unchanged.
+        await router.save_guild_download_expiry_seconds(33, 604800)
+        assert await router.guild_download_expiry_seconds(33) == 604800
         assert await router.guild_routes(11) == before
         with pytest.raises(ValueError):
             await router.save_guild_download_expiry_seconds(11, 31 * 86400)
