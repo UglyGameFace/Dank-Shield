@@ -355,7 +355,7 @@ def test_permission_repair_self_lockout_surfaces_temporary_admin_recovery(
     def fake_emergency(guild_arg: Any, *, row: int = 1) -> discord.ui.Button:
         calls.append(guild_arg)
         return discord.ui.Button(
-            label="Temporary Admin Recovery",
+            label="Admin Recovery",
             style=discord.ButtonStyle.link,
             url="https://example.com/emergency",
             row=row,
@@ -391,7 +391,7 @@ def test_permission_repair_self_lockout_surfaces_temporary_admin_recovery(
         result=result,
     )
     assert calls == [guild]
-    assert button(view, "Temporary Admin Recovery").style == discord.ButtonStyle.link
+    assert button(view, "Admin Recovery").style == discord.ButtonStyle.link
 
     embed = setup_permission_repair_services.result_embed(result)
     rendered = "\n".join(
@@ -429,7 +429,7 @@ def test_permission_repair_warns_to_restore_normal_permissions_after_repair(
         + [f"{field.name}\n{field.value}" for field in embed.fields]
     )
     assert "Administrator currently enabled" in rendered
-    assert "Restore Normal Permissions" in rendered
+    assert "Restore Normal" in rendered
     assert "remove Administrator in Server Settings" in rendered
     assert "does not require Administrator for normal operation" in rendered
 
@@ -438,7 +438,7 @@ def test_permission_repair_warns_to_restore_normal_permissions_after_repair(
     def fake_restore(guild_arg: Any, *, row: int = 1) -> discord.ui.Button:
         assert guild_arg is guild
         return discord.ui.Button(
-            label="Restore Normal Permissions",
+            label="Restore Normal",
             style=discord.ButtonStyle.link,
             url="https://example.com/normal",
             row=row,
@@ -454,7 +454,7 @@ def test_permission_repair_warns_to_restore_normal_permissions_after_repair(
         include_activity_coverage=True,
         result=result,
     )
-    assert button(view, "Restore Normal Permissions").style == discord.ButtonStyle.link
+    assert button(view, "Restore Normal").style == discord.ButtonStyle.link
 
 
 def test_permission_repair_result_reauthorize_matches_server_level_blockers(

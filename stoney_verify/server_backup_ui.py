@@ -525,7 +525,7 @@ def _confirm_embed(
             value = (
                 f"{counts.deletes} items exist now that are not in this backup. "
                 "They will be **kept**. To remove them as part of this restore, "
-                "press **Also Delete Extra Items** below — deletions are "
+                "press **Delete Extras** below — deletions are "
                 "permanent and cannot be rolled back."
             )
         embed.add_field(name="Extra items (optional deletions)", value=value, inline=False)
@@ -743,7 +743,7 @@ class _UnavailableView(discord.ui.View):
         super().__init__(timeout=900)
 
     @discord.ui.button(
-        label="Backups & History",
+        label="Backup History",
         emoji="💾",
         style=discord.ButtonStyle.secondary,
         custom_id="dank_server_backups:unavailable_history",
@@ -960,7 +960,7 @@ class ServerBackupsView(discord.ui.View):
         await _render_panel(interaction, selected_id=self.selected_id)
 
     @discord.ui.button(
-        label="Backups & History",
+        label="Backup History",
         emoji="💾",
         style=discord.ButtonStyle.secondary,
         custom_id="dank_server_backups:history",
@@ -1213,7 +1213,7 @@ class RestoreModeView(discord.ui.View):
         )
 
     @discord.ui.button(
-        label="Preview Restore Plan",
+        label="Restore Plan",
         emoji="📋",
         style=discord.ButtonStyle.primary,
         custom_id="dank_server_backups:mode_preview",
@@ -1457,7 +1457,7 @@ class RestoreConfirmView(discord.ui.View):
         await _run_restore(interaction, self)
 
     @discord.ui.button(
-        label="Also Delete Extra Items",
+        label="Delete Extras",
         emoji="🗑️",
         style=discord.ButtonStyle.danger,
         custom_id="dank_server_backups:confirm_delete_toggle",

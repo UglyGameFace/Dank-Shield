@@ -146,13 +146,13 @@ def test_history_view_has_focused_controls_and_mobile_rows() -> None:
         # Picker migration slice 9: the version select is a house
         # picker opened from this button.
         "Choose a Version",
-        "Choose Backup Contents",
+        "Backup Contents",
         # Phase 3 slice 3a: entry point into Server Structure Backups.
-        "Server Structure Backups",
+        "Server Backups",
         "Previous Versions",
         "Next Versions",
         "Refresh",
-        "Back to All Features",
+        "Back to Features",
         "Setup Home",
         "Close",
     }
@@ -259,7 +259,7 @@ def test_create_selected_backup_passes_only_chosen_domains(
     monkeypatch.setattr(ui, "open_config_history", open_history)
 
     view = ui.BackupContentsView([TICKET_CHOICES_DOMAIN])
-    run(find_button(view, "Create Selected Backup").callback(interaction))
+    run(find_button(view, "Create Backup").callback(interaction))
 
     assert events[0] == "defer"
     assert events[1][0:4] == (
@@ -292,21 +292,21 @@ def test_version_detail_explains_contents_and_three_restore_modes() -> None:
     assert "Protection & Moderation" in rendered
     assert "2 item(s)" in rendered
     assert "Missing Only" in rendered
-    assert "Choose Exact Changes" in rendered
+    assert "Exact Changes" in rendered
     assert "All Differences" in rendered
     assert "unselected newer setting" in rendered
 
     view = ui.ConfigVersionDetailView(8, plan)
     assert button_labels(view) == {
-        "Restore Missing Only",
-        "Choose Exact Changes",
+        "Restore Missing",
+        "Exact Changes",
         "Restore All Differences",
         "Back to History",
         "Setup Home",
         "Close",
     }
-    assert not find_button(view, "Restore Missing Only").disabled
-    assert not find_button(view, "Choose Exact Changes").disabled
+    assert not find_button(view, "Restore Missing").disabled
+    assert not find_button(view, "Exact Changes").disabled
 
 
 def test_missing_only_button_opens_preview_without_restoring(
@@ -332,7 +332,7 @@ def test_missing_only_button_opens_preview_without_restoring(
     run(
         find_button(
             ui.ConfigVersionDetailView(8, core_plan()),
-            "Restore Missing Only",
+            "Restore Missing",
         ).callback(interaction)
     )
 

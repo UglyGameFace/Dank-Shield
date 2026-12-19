@@ -98,11 +98,11 @@ def invite_shield_embed(
         name="Fast setup",
         value=(
             "**Fix This Channel** turns Invite Shield on and protects bot invite posts in the channel where you opened this screen.\n"
-            "**Turn Shield On / Off** preserves the original Invite Blocker toggle without leaving you trapped in this editor.\n"
+            "**Shield On/Off** preserves the original Invite Blocker toggle without leaving you trapped in this editor.\n"
             "**Watch Every Bot** protects bot invite posts server-wide.\n"
-            "**Choose Watched Channel** uses Dank Shield's searchable server browser.\n"
-            "**Clean Existing Invites** scans up to 1,000 recent messages in one chosen channel through the central invite policy before deleting anything.\n"
-            "**Trusted Advertising Bots** lets OneBump or other approved bots post in a single designated channel, without letting members bypass Invite Shield. Optional 24-hour-plus cleanup requires confirmation."
+            "**Watched Channel** uses Dank Shield's searchable server browser.\n"
+            "**Clean Invites** scans up to 1,000 recent messages in one chosen channel through the central invite policy before deleting anything.\n"
+            "**Trusted Ad Bots** lets OneBump or other approved bots post in a single designated channel, without letting members bypass Invite Shield. Optional 24-hour-plus cleanup requires confirmation."
         ),
         inline=False,
     )
@@ -291,7 +291,7 @@ class InviteShieldView(discord.ui.View):
             note=f"Invite Shield is ON and watching bot invite posts in {channel.mention}.",
         )
 
-    @discord.ui.button(label="Turn Shield On / Off", emoji="🛡️", style=discord.ButtonStyle.secondary, row=0)
+    @discord.ui.button(label="Shield On/Off", emoji="🛡️", style=discord.ButtonStyle.secondary, row=0)
     async def toggle_shield(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         _ = button
         center = _center()
@@ -322,7 +322,7 @@ class InviteShieldView(discord.ui.View):
             note="Protected-poster targeting now includes every bot.",
         )
 
-    @discord.ui.button(label="Choose Watched Channel", emoji="🧭", style=discord.ButtonStyle.primary, row=1)
+    @discord.ui.button(label="Watched Channel", emoji="🧭", style=discord.ButtonStyle.primary, row=1)
     async def choose_channel(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         _ = button
         center = _center()
@@ -413,7 +413,7 @@ class InviteShieldView(discord.ui.View):
             )
         )
 
-    @discord.ui.button(label="Trusted Advertising Bots", emoji="🤝", style=discord.ButtonStyle.primary, row=3)
+    @discord.ui.button(label="Trusted Ad Bots", emoji="🤝", style=discord.ButtonStyle.primary, row=3)
     async def trusted_advertising_bots(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         _ = button
         center = _center()
@@ -425,7 +425,7 @@ class InviteShieldView(discord.ui.View):
             channel_id=_channel_id(interaction) or self.origin_channel_id,
         )
 
-    @discord.ui.button(label="Clean Existing Invites", emoji="🧹", style=discord.ButtonStyle.secondary, row=3)
+    @discord.ui.button(label="Clean Invites", emoji="🧹", style=discord.ButtonStyle.secondary, row=3)
     async def clean_existing(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         _ = button
         center = _center()

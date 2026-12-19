@@ -555,7 +555,7 @@ class VerifyPicker(OwnerOnlyView):
     async def use_this_channel(self,interaction:discord.Interaction,_button:discord.ui.Button)->None:
         await _stage_current_setup_channel(interaction,self,"verify_channel_id")
 
-    @discord.ui.button(label="Save Verification", style=discord.ButtonStyle.success, emoji="💾", row=4)
+    @discord.ui.button(label="Save Verify", style=discord.ButtonStyle.success, emoji="💾", row=4)
     async def save(self, interaction: discord.Interaction, _button: discord.ui.Button) -> None:
         guild = interaction.guild
         if guild is None:

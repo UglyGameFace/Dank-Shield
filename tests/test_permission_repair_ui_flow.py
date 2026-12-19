@@ -57,7 +57,7 @@ def test_selected_target_screen_visibly_preserves_feature_and_mode_before_target
     assert [option.value for option in feature_picker.options if option.default] == ["tickets"]
     assert [option.value for option in mode_picker.options if option.default] == ["full"]
     assert children.disabled is True
-    assert str(children.label) == "Category Children: OFF"
+    assert str(children.label) == "Children: OFF"
 
 
 def test_selected_target_view_stays_within_discord_component_limits() -> None:
@@ -221,7 +221,7 @@ def test_specific_channel_reauthorize_only_for_missing_server_permissions(monkey
     )
     healthy_view = permission_repair.TargetPermissionRepairView(healthy_state)
     assert all(
-        getattr(child, "label", "") != "Reauthorize Dank Shield"
+        getattr(child, "label", "") != "Reauthorize Dank"
         for child in healthy_view.children
     )
 
@@ -243,6 +243,6 @@ def test_specific_channel_reauthorize_only_for_missing_server_permissions(monkey
     )
     blocked_view = permission_repair.TargetPermissionRepairView(blocked_state)
     assert any(
-        getattr(child, "label", "") == "Reauthorize Dank Shield"
+        getattr(child, "label", "") == "Reauthorize Dank"
         for child in blocked_view.children
     )

@@ -731,9 +731,9 @@ async def _build_assistant_payload(guild: discord.Guild) -> tuple[discord.Embed,
         embed.add_field(name="Already Working", value=_field_text(ok[:8], empty="Nothing checked yet."), inline=False)
 
     if missing_specs:
-        recommended = "Press **Auto-Fix Missing Defaults** to create only the missing default items.\nPress **Customize Missing Names** if you want to name them before they are created."
+        recommended = "Press **Fix Defaults** to create only the missing default items.\nPress **Customize Names** if you want to name them before they are created."
     elif not ready_core:
-        recommended = "Use **Choose Existing Items** if you already made the channels/roles, or auto-fix if the missing items are listed above."
+        recommended = "Use **Existing Items** if you already made the channels/roles, or auto-fix if the missing items are listed above."
     else:
         recommended = "No required action. Use **Run Health Check** after changing roles/channels."
     embed.add_field(name="Recommended Next Step", value=recommended, inline=False)
@@ -779,7 +779,7 @@ class SetupAssistantView(discord.ui.View):
         row = await _fetch_config_row(guild.id)
         return _missing_repair_specs(guild, cfg, row)
 
-    @discord.ui.button(label="Auto-Fix Missing Defaults", emoji="✨", style=discord.ButtonStyle.success, custom_id="stoney_setup_assistant:auto_fix", row=0)
+    @discord.ui.button(label="Fix Defaults", emoji="✨", style=discord.ButtonStyle.success, custom_id="stoney_setup_assistant:auto_fix", row=0)
     async def auto_fix(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         if not await self._require(interaction):
             return
@@ -787,7 +787,7 @@ class SetupAssistantView(discord.ui.View):
         specs = await self._current_missing_specs(interaction)
         await _repair_specs(interaction, specs)
 
-    @discord.ui.button(label="Customize Missing Names", emoji="✏️", style=discord.ButtonStyle.primary, custom_id="stoney_setup_assistant:custom_names", row=0)
+    @discord.ui.button(label="Customize Names", emoji="✏️", style=discord.ButtonStyle.primary, custom_id="stoney_setup_assistant:custom_names", row=0)
     async def custom_names(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         if not await self._require(interaction):
             return
@@ -796,7 +796,7 @@ class SetupAssistantView(discord.ui.View):
             return await interaction.response.send_message("✅ Nothing missing right now.", ephemeral=True)
         await interaction.response.send_modal(CustomMissingNamesModal(specs))
 
-    @discord.ui.button(label="Choose Existing Items", emoji="🧩", style=discord.ButtonStyle.secondary, custom_id="stoney_setup_assistant:choose_existing", row=1)
+    @discord.ui.button(label="Existing Items", emoji="🧩", style=discord.ButtonStyle.secondary, custom_id="stoney_setup_assistant:choose_existing", row=1)
     async def choose_existing(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         if not await self._require(interaction):
             return
@@ -804,7 +804,7 @@ class SetupAssistantView(discord.ui.View):
         embed.add_field(name="Specific manual setup, only when needed", value="`/dank setup-access` → control/staff roles\n`/dank setup-tickets` → ticket categories/staff/transcripts\n`/dank setup-verify` → verify channel/roles/VC verify\n`/dank setup-logs` → logs\n`/dank setup-status` → bot status channel", inline=False)
         await interaction.response.send_message(embed=embed, ephemeral=True)
 
-    @discord.ui.button(label="Use This Channel: Status", emoji="📌", style=discord.ButtonStyle.secondary, custom_id="stoney_setup_assistant:use_current_status", row=1)
+    @discord.ui.button(label="Use This Channel", emoji="📌", style=discord.ButtonStyle.secondary, custom_id="stoney_setup_assistant:use_current_status", row=1)
     async def use_current_status(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         if not await self._require(interaction):
             return

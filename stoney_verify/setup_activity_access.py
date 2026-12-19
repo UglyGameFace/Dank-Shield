@@ -116,7 +116,7 @@ class ActivityAccessView(discord.ui.View):
         await open_activity_access_check(interaction, parent=self.parent)
 
     @discord.ui.button(
-        label="Fix Channel Permissions",
+        label="Fix Permissions",
         emoji="🛠️",
         style=discord.ButtonStyle.secondary,
         custom_id="dank_setup_bot_access:fix_permissions",

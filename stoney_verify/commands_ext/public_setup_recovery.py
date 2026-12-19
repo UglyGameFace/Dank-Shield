@@ -7,7 +7,7 @@ Recovery has two deliberately different reset levels:
 - Safe Start Over clears Dank Shield's saved setup plan, feature switches,
   completion state, saved mappings, and ticket choices. It never deletes
   Discord roles, channels, messages, tickets, or members.
-- Clear Roles & Channels clears only saved Discord mappings. It preserves
+- Clear Roles/Chan clears only saved Discord mappings. It preserves
   the selected setup plan and enabled feature switches.
 
 Every destructive Discord-object cleanup remains owned by
@@ -541,7 +541,7 @@ async def _restore_last_reset(guild: discord.Guild) -> tuple[str, bool]:
         if not snapshot:
             return (
                 "🚫 No emergency reset snapshot exists for this server. "
-                "Use Backups & History for normal saved versions.",
+                "Use Backup History for normal saved versions.",
                 False,
             )
 
@@ -746,9 +746,9 @@ async def _build_recovery_embed(
         inline=False,
     )
     embed.add_field(
-        name="Restore Last Reset vs. Backups & History",
+        name="Restore Reset vs. Backup History",
         value=(
-            "**Restore Last Reset** restores only the emergency snapshot made "
+            "**Restore Reset** restores only the emergency snapshot made "
             "immediately before the most recent reset.\n"
             "Use **Backups & History** when you want normal saved versions or "
             "selective recovery."
@@ -837,7 +837,7 @@ class RecoveryCenterView(solid.BackToSetupView):
         )
 
     @discord.ui.button(
-        label="Clear Roles & Channels",
+        label="Clear Roles/Chan",
         emoji="🧽",
         style=discord.ButtonStyle.secondary,
         custom_id="stoney_recovery:reset_config",
@@ -856,7 +856,7 @@ class RecoveryCenterView(solid.BackToSetupView):
         )
 
     @discord.ui.button(
-        label="Clear Ticket Choices Only",
+        label="Clear Tickets",
         emoji="🧾",
         style=discord.ButtonStyle.secondary,
         custom_id="stoney_recovery:reset_menu",
@@ -875,7 +875,7 @@ class RecoveryCenterView(solid.BackToSetupView):
         )
 
     @discord.ui.button(
-        label="Restore Last Reset",
+        label="Restore Reset",
         emoji="↩️",
         style=discord.ButtonStyle.primary,
         custom_id="stoney_recovery:restore",
@@ -894,7 +894,7 @@ class RecoveryCenterView(solid.BackToSetupView):
         )
 
     @discord.ui.button(
-        label="Rebuild Ticket Choices",
+        label="Rebuild Tickets",
         emoji="🧱",
         style=discord.ButtonStyle.success,
         custom_id="stoney_recovery:rebuild_menu",
@@ -945,7 +945,7 @@ class ConfirmRecoveryModal(discord.ui.Modal):
             "start_over": "Confirm Safe Start Over",
             "reset_config": "Clear Saved Roles & Channels",
             "reset_menu": "Clear Ticket Choices",
-            "restore": "Restore Last Reset",
+            "restore": "Restore Reset",
         }
         super().__init__(title=titles.get(action, "Confirm Recovery"))
 

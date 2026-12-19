@@ -280,7 +280,7 @@ def _history_embed(
         embed.add_field(
             name="No Versions Yet",
             value=(
-                "Press **Choose Backup Contents** and select Core Settings, Ticket Choices, or both. "
+                "Press **Backup Contents** and select Core Settings, Ticket Choices, or both. "
                 "Automatic versions will also appear after future saved changes."
             ),
             inline=False,
@@ -395,7 +395,7 @@ def _version_detail_embed(
         name="Choose the Safe Restore Mode",
         value=(
             "**Missing Only** — add back items that are absent or blank now; existing configured values stay untouched.\n"
-            "**Choose Exact Changes** — manually pick individual settings or ticket choices.\n"
+            "**Exact Changes** — manually pick individual settings or ticket choices.\n"
             "**All Differences** — make every currently different item match this saved version."
         ),
         inline=False,
@@ -641,7 +641,7 @@ class ConfigHistoryView(discord.ui.View):
         await self._change_page(interaction, self.page + 1)
 
     @discord.ui.button(
-        label="Choose Backup Contents",
+        label="Backup Contents",
         emoji="💾",
         style=discord.ButtonStyle.success,
         custom_id="dank_setup_config_history:choose_backup",
@@ -652,7 +652,7 @@ class ConfigHistoryView(discord.ui.View):
         await open_backup_contents(interaction)
 
     @discord.ui.button(
-        label="Server Structure Backups",
+        label="Server Backups",
         emoji="🗂️",
         style=discord.ButtonStyle.primary,
         custom_id="dank_setup_config_history:server_backups",
@@ -676,7 +676,7 @@ class ConfigHistoryView(discord.ui.View):
         await open_config_history(interaction)
 
     @discord.ui.button(
-        label="Back to All Features",
+        label="Back to Features",
         emoji="↩️",
         style=discord.ButtonStyle.secondary,
         custom_id="dank_setup_config_history:back",
@@ -819,7 +819,7 @@ class BackupContentsView(discord.ui.View):
         return None
 
     @discord.ui.button(
-        label="Create Selected Backup",
+        label="Create Backup",
         emoji="💾",
         style=discord.ButtonStyle.success,
         custom_id="dank_setup_config_history:create_selected_backup",
@@ -914,7 +914,7 @@ class ConfigVersionDetailView(discord.ui.View):
         self.restore_all.disabled = not bool(_changed_items(self.plan))
 
     @discord.ui.button(
-        label="Restore Missing Only",
+        label="Restore Missing",
         emoji="➕",
         style=discord.ButtonStyle.success,
         custom_id="dank_setup_config_history:restore_missing",
@@ -930,7 +930,7 @@ class ConfigVersionDetailView(discord.ui.View):
         )
 
     @discord.ui.button(
-        label="Choose Exact Changes",
+        label="Exact Changes",
         emoji="🎯",
         style=discord.ButtonStyle.primary,
         custom_id="dank_setup_config_history:restore_choose",

@@ -314,7 +314,7 @@ def test_panel_storage_unavailable(panel):
     panel.store.ready = False
     embed, view = render_panel(panel)
     assert "aren't available yet" in embed_text(embed)
-    assert button_labels(view) == {"Backups & History", "Close"}
+    assert button_labels(view) == {"Backup History", "Close"}
 
 
 # ---------------------------------------------------------------------------
@@ -430,7 +430,7 @@ def _open_mode_view(panel) -> ui.RestoreModeView:
 def test_restore_plan_preview_counts(panel):
     panel.store.plan = _sample_plan()
     mode_view = _open_mode_view(panel)
-    run(find_button(mode_view, "Preview Restore Plan").callback(FakeInteraction()))
+    run(find_button(mode_view, "Restore Plan").callback(FakeInteraction()))
     embed, view = panel.edits[-1]
     assert isinstance(view, ui.RestorePlanView)
     text = embed_text(embed)
@@ -448,14 +448,14 @@ def test_restore_missing_mode_passes_through(panel):
     panel.store.plan = [plan_row("channel", "chan:2", "create")]
     mode_view = _open_mode_view(panel)
     mode_view.mode = "missing"
-    run(find_button(mode_view, "Preview Restore Plan").callback(FakeInteraction()))
+    run(find_button(mode_view, "Restore Plan").callback(FakeInteraction()))
     assert panel.store.plan_modes == ["missing"]
 
 
 def test_plan_view_hides_continue_when_nothing_actionable(panel):
     panel.store.plan = [plan_row("role", "role:4", "skip")]
     mode_view = _open_mode_view(panel)
-    run(find_button(mode_view, "Preview Restore Plan").callback(FakeInteraction()))
+    run(find_button(mode_view, "Restore Plan").callback(FakeInteraction()))
     _embed, view = panel.edits[-1]
     assert "Run Safety Check" not in button_labels(view)
 
@@ -464,7 +464,7 @@ def test_preflight_failure_stops_before_confirm(panel):
     panel.store.plan = _sample_plan()
     panel.store.preflight_errors = ["chan:3: changed after the preview (name)."]
     mode_view = _open_mode_view(panel)
-    run(find_button(mode_view, "Preview Restore Plan").callback(FakeInteraction()))
+    run(find_button(mode_view, "Restore Plan").callback(FakeInteraction()))
     _embed, plan_view = panel.edits[-1]
     run(find_button(plan_view, "Run Safety Check").callback(FakeInteraction()))
     embed, view = panel.edits[-1]
@@ -476,7 +476,7 @@ def test_preflight_failure_stops_before_confirm(panel):
 def _reach_confirm(panel) -> ui.RestoreConfirmView:
     panel.store.plan = _sample_plan()
     mode_view = _open_mode_view(panel)
-    run(find_button(mode_view, "Preview Restore Plan").callback(FakeInteraction()))
+    run(find_button(mode_view, "Restore Plan").callback(FakeInteraction()))
     _embed, plan_view = panel.edits[-1]
     run(find_button(plan_view, "Run Safety Check").callback(FakeInteraction()))
     _embed, view = panel.edits[-1]
@@ -637,6 +637,6 @@ def test_recent_update_entry_appended_after_pinned_eight():
 def test_config_history_view_has_structure_backups_button():
     view = ConfigHistoryView([])
     labels = button_labels(view)
-    assert "Server Structure Backups" in labels
+    assert "Server Backups" in labels
     buttons = [c for c in view.children if isinstance(c, discord.ui.Button)]
     assert len(buttons) <= 9

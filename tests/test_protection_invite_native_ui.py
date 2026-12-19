@@ -189,12 +189,12 @@ def test_native_invite_view_uses_buttons_not_raw_resource_selectors() -> None:
     labels = {str(getattr(child, "label", "") or "") for child in view.children}
     assert {
         "Fix This Channel",
-        "Turn Shield On / Off",
+        "Shield On/Off",
         "Watch Every Bot",
-        "Choose Watched Channel",
+        "Watched Channel",
         "All Channels",
         "Advanced IDs",
-        "Clean Existing Invites",
+        "Clean Invites",
         "Back to Protection",
     }.issubset(labels)
     assert not any(isinstance(child, (discord.ui.ChannelSelect, discord.ui.RoleSelect)) for child in view.children)
@@ -221,7 +221,7 @@ def test_native_cleanup_deep_scans_and_explicitly_handles_contentless_protected_
 
 def test_native_cleanup_acknowledges_before_deep_history_scan() -> None:
     source = Path(invite_ui.__file__).read_text(encoding="utf-8")
-    cleanup_start = source.index('label="Clean Existing Invites"')
+    cleanup_start = source.index('label="Clean Invites"')
     cleanup_end = source.index('label="Back to Protection"', cleanup_start)
     cleanup = source[cleanup_start:cleanup_end]
 
@@ -232,7 +232,7 @@ def test_native_cleanup_acknowledges_before_deep_history_scan() -> None:
 
 def test_native_editor_preserves_original_on_off_action() -> None:
     source = Path(invite_ui.__file__).read_text(encoding="utf-8")
-    assert 'label="Turn Shield On / Off"' in source
+    assert 'label="Shield On/Off"' in source
     assert "await _ORIGINAL_TOGGLE(interaction)" in source
     assert "_ORIGINAL_TOGGLE = original" in source
     assert "center._toggle_invite_shield = open_invite_shield" not in source
