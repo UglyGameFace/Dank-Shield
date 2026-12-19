@@ -46,8 +46,8 @@ def _call_leaf(call: ast.Call) -> str:
 
 def test_one_item_screen_has_both_plain_choices():
     assert "Choose one I already have" in TEXT
-    assert "Create this for me" in TEXT
-    assert "Back to Guided Setup" in TEXT
+    assert "Create for me" in TEXT
+    assert "Back to Setup" in TEXT
 
     _class("GuidedOneItemView")
     _class("_GuidedExistingOpenButton")

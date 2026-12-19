@@ -467,7 +467,7 @@ async def _undo_batch(interaction: discord.Interaction, undo: list[dict[str, Any
 
 class QueuedFontRenamePreviewButton(discord.ui.Button):
     def __init__(self, *, row: int = 3) -> None:
-        super().__init__(label="Preview & Apply Channel Renames", emoji="👀", style=discord.ButtonStyle.success, custom_id="dank_setup_font:preview_renames", row=row)
+        super().__init__(label="Preview & Apply Renames", emoji="👀", style=discord.ButtonStyle.success, custom_id="dank_setup_font:preview_renames", row=row)
 
     async def callback(self, interaction: discord.Interaction) -> None:  # type: ignore[override]
         if not await _require_setup(interaction):
@@ -818,7 +818,7 @@ class QueuedFontRenameConfirmView(discord.ui.View):
             return await interaction.response.send_message("❌ This must be used inside a server.", ephemeral=True)
         plan = _remaining_plan(int(guild.id), int(interaction.user.id))
         if not plan:
-            return await interaction.response.edit_message(content="No ready rename plan found. Fix blocked access, then press Preview & Apply Channel Renames again.", embed=None, view=None)
+            return await interaction.response.edit_message(content="No ready rename plan found. Fix blocked access, then press Preview & Apply Renames again.", embed=None, view=None)
         await interaction.response.defer(ephemeral=True, thinking=False)
         from stoney_verify.operation_queue import run_interaction_exclusive
         result = await run_interaction_exclusive(

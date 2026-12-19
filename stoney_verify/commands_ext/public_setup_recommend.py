@@ -1182,7 +1182,7 @@ class _SetupChoiceOpenButton(discord.ui.Button):
 
     def __init__(self, selected_key: Optional[str] = None) -> None:
         super().__init__(
-            label="Choose what this server needs",
+            label="Choose this server's needs",
             emoji="🧭",
             style=discord.ButtonStyle.primary,
             custom_id="dank_setup_choice:open:v1",
@@ -2712,7 +2712,7 @@ def _guided_item_embed(
         description=(
             f"{spec.get('description', '')}\n\n"
             "**Choose one I already have** using the picker below, "
-            "or press **Create this for me**."
+            "or press **Create for me**."
         ),
         color=discord.Color.blurple(),
         timestamp=now_utc(),
@@ -3171,7 +3171,7 @@ class _GuidedExistingOpenButton(discord.ui.Button):
                 title="🎭 Choose an Existing Role",
                 placeholder="Choose one I already have",
                 on_home=on_home,
-                home_label="Back to Guided Setup",
+                home_label="Back to Setup",
             )
         else:
             async def on_pick(pick_interaction: discord.Interaction, channel: Any) -> None:
@@ -3186,7 +3186,7 @@ class _GuidedExistingOpenButton(discord.ui.Button):
                 title="🧭 Choose an Existing Channel / Category",
                 placeholder="Choose one I already have",
                 on_home=on_home,
-                home_label="Back to Guided Setup",
+                home_label="Back to Setup",
             )
         await interaction.response.edit_message(embed=browser.embed(), view=browser)
 
@@ -3218,7 +3218,7 @@ class GuidedCreateItemButton(discord.ui.Button):
     def __init__(self, *, requirement_key: str) -> None:
         self.requirement_key = str(requirement_key)
         super().__init__(
-            label="Create this for me",
+            label="Create for me",
             emoji="✨",
             style=discord.ButtonStyle.success,
             custom_id=(
@@ -3241,7 +3241,7 @@ class GuidedCreateItemButton(discord.ui.Button):
 class GuidedBackButton(discord.ui.Button):
     def __init__(self, *, requirement_key: str) -> None:
         super().__init__(
-            label="Back to Guided Setup",
+            label="Back to Setup",
             emoji="↩️",
             style=discord.ButtonStyle.secondary,
             custom_id=(

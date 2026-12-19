@@ -3345,7 +3345,7 @@ def _channel_editor_embed(guild: discord.Guild, *, page: int, category_id: int |
     if category is not None:
         embed.add_field(
             name="Category on this page",
-            value=f"🗂️ `{_safe_str(getattr(category, 'name', 'Category'))}`\nUse **Edit This Category** for the category name/rules.",
+            value=f"🗂️ `{_safe_str(getattr(category, 'name', 'Category'))}`\nUse **Edit Category** for the category name/rules.",
             inline=False,
         )
     else:
@@ -3410,7 +3410,7 @@ class CategoryPickButton(discord.ui.Button):
 class EditCategoryFromChannelEditorButton(discord.ui.Button):
     def __init__(self, category_id: int, *, row: int = 4) -> None:
         super().__init__(
-            label="Edit This Category",
+            label="Edit Category",
             emoji="🗂️",
             style=discord.ButtonStyle.secondary,
             custom_id=f"dank_design:channel_editor_edit_category:{int(category_id)}",
@@ -5781,7 +5781,7 @@ def _style_change_issue_lines(items: list[dict[str, Any]]) -> list[str]:
 
     if missing_emoji:
         lines.append(
-            f"• **{len(missing_emoji)} missing emoji** — use **Choose Missing Icons**; it opens them in batches of 5."
+            f"• **{len(missing_emoji)} missing emoji** — use **Missing Icons**; it opens them in batches of 5."
         )
 
     permission_count = 0
@@ -5926,7 +5926,7 @@ class StyleChangeFixMissingEmojiModal(discord.ui.Modal):
 
 class StyleChangeApplySafeOnlyButton(discord.ui.Button):
     def __init__(self, *, pending_created_at: float, row: int = 2) -> None:
-        super().__init__(label="Apply Safe Ones Only", emoji="✅", style=discord.ButtonStyle.secondary, custom_id="dank_design:style_change_skip_issues", row=row)
+        super().__init__(label="Apply Safe Only", emoji="✅", style=discord.ButtonStyle.secondary, custom_id="dank_design:style_change_skip_issues", row=row)
         self.pending_created_at = float(pending_created_at)
 
     async def callback(self, interaction: discord.Interaction) -> None:
@@ -5965,7 +5965,7 @@ class StyleChangeApplySafeOnlyButton(discord.ui.Button):
 
 class StyleChangeFixMissingEmojiButton(discord.ui.Button):
     def __init__(self, *, pending_created_at: float, row: int = 2) -> None:
-        super().__init__(label="Choose Missing Icons", emoji="😀", style=discord.ButtonStyle.primary, custom_id="dank_design:style_change_fix_missing_emojis", row=row)
+        super().__init__(label="Missing Icons", emoji="😀", style=discord.ButtonStyle.primary, custom_id="dank_design:style_change_fix_missing_emojis", row=row)
         self.pending_created_at = float(pending_created_at)
 
     async def callback(self, interaction: discord.Interaction) -> None:

@@ -48,7 +48,7 @@ def _load_access_repair() -> None:
 
 class DirectPreviewApplyButton(discord.ui.Button):
     def __init__(self, *, row: int = 3) -> None:
-        super().__init__(label="Preview & Apply Channel Renames", emoji="👀", style=discord.ButtonStyle.success, custom_id="dank_setup_font:preview_renames", row=row)
+        super().__init__(label="Preview & Apply Renames", emoji="👀", style=discord.ButtonStyle.success, custom_id="dank_setup_font:preview_renames", row=row)
 
     async def callback(self, interaction: discord.Interaction) -> None:  # type: ignore[override]
         try:

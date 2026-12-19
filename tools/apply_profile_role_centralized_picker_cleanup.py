@@ -215,7 +215,7 @@ class ProfileRolePickerPageButton(discord.ui.Button):
 class ProfileRolePickerBackButton(discord.ui.Button):
     def __init__(self, *, row: int) -> None:
         super().__init__(
-            label="Back to Role Manager",
+            label="Back to Roles",
             emoji="↩️",
             style=discord.ButtonStyle.secondary,
             custom_id=f"{PROFILE_PREFIX}builder:role_picker_back",
@@ -306,7 +306,7 @@ def main() -> None:
         "Browse / Add Server Roles",
         "Previous Roles",
         "Next Roles",
-        "Back to Role Manager",
+        "Back to Roles",
         "_profile_role_picker_candidates",
     )
     missing = [token for token in required if token not in text]

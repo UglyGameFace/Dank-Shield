@@ -78,7 +78,7 @@ async def _repair(guild: discord.Guild, actor_id: int, blocked: list[dict[str, A
 
 class FontAccessRepairButton(discord.ui.Button):
     def __init__(self) -> None:
-        super().__init__(label="Fix Bot Access for These", emoji="🛠️", style=discord.ButtonStyle.primary, custom_id="dank_setup_font:fix_bot_access", row=1)
+        super().__init__(label="Fix Bot Access", emoji="🛠️", style=discord.ButtonStyle.primary, custom_id="dank_setup_font:fix_bot_access", row=1)
 
     async def callback(self, interaction: discord.Interaction) -> None:  # type: ignore[override]
         try:
@@ -125,7 +125,7 @@ class FontAccessRepairButton(discord.ui.Button):
             embed.add_field(name="Changed", value="\n".join(result["changed"][:8])[:1024], inline=False)
         if result.get("failed"):
             embed.add_field(name="Still blocked", value="\n".join(result["failed"][:8])[:1024], inline=False)
-        embed.add_field(name="Next", value="Run **Preview & Apply Channel Renames** again so the ready list refreshes.", inline=False)
+        embed.add_field(name="Next", value="Run **Preview & Apply Renames** again so the ready list refreshes.", inline=False)
         try:
             await interaction.edit_original_response(embed=embed, view=None)
         except Exception:

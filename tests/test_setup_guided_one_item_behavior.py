@@ -118,8 +118,8 @@ def test_each_requirement_builds_one_combined_screen(
         for child in view.children
     }
 
-    assert "Create this for me" in labels
-    assert "Back to Guided Setup" in labels
+    assert "Create for me" in labels
+    assert "Back to Setup" in labels
     assert "Choose one I already have" in labels
     # Only text-channel steps get the fourth Use This Channel shortcut.
     kind = str(recommend._guided_item_spec(requirement_key).get("kind", ""))

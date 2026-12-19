@@ -314,7 +314,7 @@ def _setup_embed(
 class _PreviewButton(discord.ui.Button):
     def __init__(self) -> None:
         super().__init__(
-            label="Preview Compact Signature",
+            label="Preview Compact",
             emoji="👀",
             style=discord.ButtonStyle.secondary,
             custom_id="dank_setup_profile_cards:preview",
@@ -361,7 +361,7 @@ class _PreviewButton(discord.ui.Button):
 class _ServerDefaultsButton(discord.ui.Button):
     def __init__(self) -> None:
         super().__init__(
-            label="Server Signature Defaults",
+            label="Server Defaults",
             emoji="🎨",
             style=discord.ButtonStyle.primary,
             custom_id="dank_setup_profile_cards:defaults",
@@ -377,7 +377,7 @@ class _ServerDefaultsButton(discord.ui.Button):
 class _ProfileRoleBuilderButton(discord.ui.Button):
     def __init__(self) -> None:
         super().__init__(
-            label="Profile Tags & Cosmetics",
+            label="Tags & Cosmetics",
             emoji="🎭",
             style=discord.ButtonStyle.secondary,
             custom_id="dank_setup_profile_cards:profile_tags",

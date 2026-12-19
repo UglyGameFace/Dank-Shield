@@ -285,7 +285,7 @@ def build_basic_verify_embed(guild: discord.Guild, cfg: Any) -> discord.Embed:
                 + "Staff may receive private "
                 "safety alerts, but Dank Shield does not store raw audio.\n\n"
                 "By selecting **Agree & Verify**, you consent to monitoring in designated "
-                "channels. If you decline, press **Decline & Exit Server**. Your access roles "
+                "channels. If you decline, press **Decline & Exit**. Your access roles "
                 "will be removed, Unverified assigned, and a 10-second grace period offered "
                 "to change your mind before removal."
             ),
@@ -383,7 +383,7 @@ class BasicVerifyDeclineButton(discord.ui.Button):
     def __init__(self) -> None:
         from stoney_verify.verification_new.decline_exit import DECLINE_CUSTOM_ID
         super().__init__(
-            label="Decline & Exit Server", emoji="🚪",
+            label="Decline & Exit", emoji="🚪",
             style=discord.ButtonStyle.secondary, custom_id=DECLINE_CUSTOM_ID,
         )
 

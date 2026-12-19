@@ -27,7 +27,7 @@ def test_profile_tag_picker_has_pagination_controls() -> None:
     assert "PROFILE_ROLE_PICKER_PAGE_SIZE" in PROFILE
     assert "Previous Roles" in PROFILE
     assert "Next Roles" in PROFILE
-    assert "Back to Role Manager" in PROFILE
+    assert "Back to Roles" in PROFILE
     assert "role_picker_page" in PROFILE
 
 

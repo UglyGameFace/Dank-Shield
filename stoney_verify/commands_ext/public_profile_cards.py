@@ -185,7 +185,7 @@ class _ProfilePreviewView(discord.ui.View):
 class _PreviewProfileButton(discord.ui.Button):
     def __init__(self, *, row: int) -> None:
         super().__init__(
-            label="Preview Signature",
+            label="Preview Card",
             emoji="👀",
             style=discord.ButtonStyle.primary,
             custom_id="dank:profilecard:v3:preview_compact",

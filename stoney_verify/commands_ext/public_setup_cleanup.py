@@ -878,7 +878,7 @@ class _RemoveOneOpenButton(discord.ui.Button):
 
     def __init__(self, candidates: list[CleanupCandidate]) -> None:
         super().__init__(
-            label="Choose exactly one setup item to remove",
+            label="Pick setup item to remove",
             emoji="🧭",
             style=discord.ButtonStyle.primary,
             custom_id="dank:setup_cleanup:remove_one:open:v1",

@@ -422,7 +422,7 @@ class _OriginalReportOpenButton(discord.ui.Button):
 
     def __init__(self, subject: int, reports: list[dict[str, Any]]) -> None:
         super().__init__(
-            label="Choose your server's report to amend…",
+            label="Choose a report to amend",
             style=discord.ButtonStyle.primary,
             custom_id="dank_network_safety:original_reports:open:v1",
             row=0,
