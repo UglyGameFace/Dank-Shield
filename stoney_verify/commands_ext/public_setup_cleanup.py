@@ -538,7 +538,7 @@ async def build_cleanup_preview_embed(
             "• **Remove Setup Channels** — only detected default setup channels.\n"
             "• **Remove Setup Roles** — only detected default setup roles.\n"
             "• **Remove Empty Setup Folders** — only safe empty default folders.\n"
-            "• **Remove All Detected Setup Items** — every currently safe detected default."
+            "• **Remove All Setup Items** — every currently safe detected default."
         ),
         inline=False,
     )
@@ -1011,7 +1011,7 @@ class CleanupPreviewView(RepairNavigationView):
         await _ask_confirm_type(interaction, "categories")
 
     @discord.ui.button(
-        label="Remove All Detected Setup Items",
+        label="Remove All Setup Items",
         emoji="🧨",
         style=discord.ButtonStyle.danger,
         custom_id="stoney_cleanup:all",
@@ -1145,7 +1145,7 @@ class PatchedRecoveryCenterView(RepairNavigationView):
         )
 
     @discord.ui.button(
-        label="Start Over & Remove Bot Setup",
+        label="Start Over & Remove Setup",
         emoji="🧨",
         style=discord.ButtonStyle.danger,
         custom_id="stoney_cleanup:full_start_over",
@@ -1162,7 +1162,7 @@ class PatchedRecoveryCenterView(RepairNavigationView):
         await interaction.response.send_modal(ConfirmDeleteModal(mode="all"))
 
     @discord.ui.button(
-        label="Clear Saved Roles & Channels",
+        label="Clear Roles & Channels",
         emoji="🧽",
         style=discord.ButtonStyle.secondary,
         custom_id="stoney_recovery:reset_config",
@@ -1219,7 +1219,7 @@ class PatchedRecoveryCenterView(RepairNavigationView):
         )
 
     @discord.ui.button(
-        label="Rebuild Default Ticket Choices",
+        label="Rebuild Ticket Choices",
         emoji="🧱",
         style=discord.ButtonStyle.success,
         custom_id="stoney_recovery:rebuild_menu",

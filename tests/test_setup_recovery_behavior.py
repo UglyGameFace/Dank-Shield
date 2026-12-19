@@ -156,11 +156,11 @@ def test_repair_and_restart_actions_explain_destructive_scope() -> None:
 
     assert "Preview Cleanup" in labels
     assert "Safe Start Over" in labels
-    assert "Start Over & Remove Bot Setup" in labels
-    assert "Clear Saved Roles & Channels" in labels
+    assert "Start Over & Remove Setup" in labels
+    assert "Clear Roles & Channels" in labels
     assert "Clear Ticket Choices Only" in labels
     assert "Restore Last Reset" in labels
-    assert "Rebuild Default Ticket Choices" in labels
+    assert "Rebuild Ticket Choices" in labels
 
     assert "Reset Saved Setup Only" not in labels
     assert "Reset Ticket Menu Only" not in labels
@@ -171,7 +171,7 @@ def test_cleanup_preview_uses_plain_folder_language() -> None:
     labels = button_labels(cleanup.CleanupPreviewView())
 
     assert "Remove Empty Setup Folders" in labels
-    assert "Remove All Detected Setup Items" in labels
+    assert "Remove All Setup Items" in labels
     assert "Remove Empty Setup Categories" not in labels
     assert "Delete All Bot-Created Setup Items" not in labels
 
@@ -192,10 +192,10 @@ def test_fallback_recovery_view_matches_current_recovery_language() -> None:
     labels = button_labels(recovery.RecoveryCenterView())
     expected = {
         "Safe Start Over",
-        "Clear Saved Roles & Channels",
+        "Clear Roles & Channels",
         "Clear Ticket Choices Only",
         "Restore Last Reset",
-        "Rebuild Default Ticket Choices",
+        "Rebuild Ticket Choices",
     }
 
     assert expected.issubset(set(labels))

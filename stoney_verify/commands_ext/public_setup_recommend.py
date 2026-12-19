@@ -4223,7 +4223,7 @@ class AdvancedDangerZoneView(discord.ui.View):
     def __init__(self) -> None:
         super().__init__(timeout=900)
 
-    @discord.ui.button(label="Open Repair & Restart Tools", emoji="🧯", style=discord.ButtonStyle.danger, custom_id="dank_setup_repair:open", row=0)
+    @discord.ui.button(label="Repair & Restart Tools", emoji="🧯", style=discord.ButtonStyle.danger, custom_id="dank_setup_repair:open", row=0)
     async def recovery(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         _ = button
         await _open_recovery_center(interaction)

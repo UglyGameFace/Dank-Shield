@@ -144,7 +144,7 @@ def test_legacy_focused_submenus_keep_existing_tools() -> None:
         "Close",
     }
     assert labels(recommend.AdvancedDangerZoneView()) == {
-        "Open Repair & Restart Tools",
+        "Repair & Restart Tools",
         "Back to Manage Setup",
         "Setup Home",
         "Close",
@@ -172,8 +172,8 @@ def test_repair_is_not_mixed_into_normal_feature_sections() -> None:
         recommend.AdvancedAppearanceView(),
     )
     for view in normal_views:
-        assert "Open Repair & Restart Tools" not in labels(view)
-    assert "Open Repair & Restart Tools" in labels(
+        assert "Repair & Restart Tools" not in labels(view)
+    assert "Repair & Restart Tools" in labels(
         recommend.AdvancedDangerZoneView()
     )
 
@@ -395,8 +395,8 @@ def test_timers_rules_reuses_native_behavior_view(
 def test_native_timers_rules_owns_verification_timer_entry() -> None:
     view = solid.BehaviorSettingsView()
     assert "Verification Timers" in labels(view)
-    assert "Set Prefix / Ticket Timer Hours" in labels(view)
-    assert "Clear Optional Access Roles" in labels(view)
+    assert "Set Prefix / Timer Hours" in labels(view)
+    assert "Clear Access Roles" in labels(view)
 
 
 def test_native_verification_timer_flow_exposes_no_start_controls() -> None:
