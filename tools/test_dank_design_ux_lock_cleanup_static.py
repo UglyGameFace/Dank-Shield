@@ -33,7 +33,7 @@ def test_rules_and_protection_copy_explains_non_rename_behavior() -> None:
     assert 'label="Reset This Channel"' in LEGACY
     assert "Narrower rules always win" in V2
     assert "Protection is separate" in V2
-    assert "Reset All Rules + Protection" in LEGACY
+    assert 'label="Reset All Rules"' in LEGACY
 
 
 def test_exact_item_editor_makes_immediate_rename_exception_explicit() -> None:
