@@ -280,7 +280,7 @@ def test_roles_and_profiles_sections_preserve_permission_gated_controls():
         # "Choose Section" opener button on the panel.
         expected = set(names) | {"Dank Shield Home", "Close", "Choose Section"}
         if section == "profile":
-            expected.discard("My Community & Pings")  # staff use manager entry instead
+            expected.discard("My Community")  # staff use manager entry instead
         assert actual == expected
         assert len(view.children) <= 7
         assert len(roles._center_embed(
@@ -296,7 +296,7 @@ def test_roles_and_profiles_sections_preserve_permission_gated_controls():
         123, "profile", staff=False, role_manager=False, setup_manager=False,
     )
     assert {item.value for item in member_picker.options} == {"profile"}
-    assert all(item.label not in {"Server Role Editor", "Create Role", "Role Health"}
+    assert all(item.label not in {"Role Editor", "Create Role", "Role Health"}
                for item in member.children if getattr(item, "label", None))
 
 
