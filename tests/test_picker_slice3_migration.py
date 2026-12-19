@@ -416,7 +416,7 @@ def test_solid_category_default_pick_writes_default(monkeypatch: pytest.MonkeyPa
     # name is owned by the ticket category guard in production.
     opener = solid._CategoryPickOpenButton(
         rows, action="default",
-        label="Choose default fallback ticket choice", emoji="⭐", row=1,
+        label="Choose fallback choice", emoji="⭐", row=1,
     )
     picker = open_picker(None, opener, guild=FakeGuild())
     run(picker.handle_pick(FakeInteraction(guild=FakeGuild()), "support"))
@@ -434,7 +434,7 @@ def test_solid_category_choices_never_truncate() -> None:
     assert len(choices) == 30
     opener = solid._CategoryPickOpenButton(
         rows, action="edit",
-        label="Edit an existing ticket choice", emoji="✏️", row=0,
+        label="Edit a ticket choice", emoji="✏️", row=0,
     )
     picker = open_picker(None, opener, guild=FakeGuild())
     assert picker.pages == 2
