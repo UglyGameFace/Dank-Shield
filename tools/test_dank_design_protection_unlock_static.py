@@ -9,10 +9,10 @@ SERVICE = (ROOT / "stoney_verify/services/server_design_studio.py").read_text(en
 
 
 def test_protection_manager_has_obvious_unlock_controls() -> None:
-    assert 'label="Saved Style Exceptions"' in V2
+    assert 'label="Style Exceptions"' in V2
     assert 'label="Protection"' in V2
-    assert "Allow Font + Layout" in LEGACY
-    assert "Restore Default Protection" in LEGACY
+    assert "Font + Layout" in LEGACY
+    assert "Restore Defaults" in LEGACY
     assert "Pick Category" in LEGACY
     assert "Pick Channel" in LEGACY
     assert "Rename Protection" not in LEGACY

@@ -877,7 +877,7 @@ class DesignServerCategoryFrameView(DesignView):
             view=DesignServerCategoryFrameView(self.options, page=page),
         )
 
-    @discord.ui.button(label="Preview Separator Only", emoji="⚡", style=discord.ButtonStyle.secondary, custom_id="dank_design_v2:separator_only", row=3)
+    @discord.ui.button(label="Preview Separator Only", emoji="⚡", style=discord.ButtonStyle.secondary, custom_id="dank_design_v2:separator_only", row=4)
     async def separator_only(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         if not await _require_design_permission(interaction):
             return
@@ -932,7 +932,7 @@ class DesignServerCategoryFrameView(DesignView):
             view=view,
         )
 
-    @discord.ui.button(label="Back to Server Design", emoji="↩️", style=discord.ButtonStyle.secondary, custom_id="dank_design_v2:category_frame_back", row=2)
+    @discord.ui.button(label="Back to Server", emoji="↩️", style=discord.ButtonStyle.secondary, custom_id="dank_design_v2:category_frame_back", row=2)
     async def back(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         if not await _require_design_permission(interaction):
             return
@@ -974,7 +974,7 @@ class CleanRedesignConfirmView(DesignView):
         super().__init__(timeout=300)
         self.options = dict(options)
 
-    @discord.ui.button(label="Clear Design Overrides", emoji="🧹", style=discord.ButtonStyle.danger, custom_id="dank_design_v2:clean_redesign_confirm", row=0)
+    @discord.ui.button(label="Clear Overrides", emoji="🧹", style=discord.ButtonStyle.danger, custom_id="dank_design_v2:clean_redesign_confirm", row=0)
     async def confirm(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         if not await _require_design_permission(interaction):
             return
@@ -1188,7 +1188,7 @@ def _category_styles_embed(guild: discord.Guild, view: "DesignCategoryStylesView
     embed.set_footer(
         text=(
             f"{styled_count} categor{'y' if styled_count == 1 else 'ies'} with a saved style · "
-            "Choose category → stamp a template or pick fonts → Save Category Style"
+            "Choose category → stamp a template or pick fonts → Save Style"
         )
     )
     return legacy._clean_design_embed(embed)  # type: ignore[attr-defined]
@@ -1576,7 +1576,7 @@ class DesignCategoryStylesView(DesignView):
             clear_style=self.clear_style,
         )
 
-    @discord.ui.button(label="Save Category Style", emoji="💾", style=discord.ButtonStyle.success, custom_id="dank_design_v2:category_style_save", row=4)
+    @discord.ui.button(label="Save Style", emoji="💾", style=discord.ButtonStyle.success, custom_id="dank_design_v2:category_style_save", row=4)
     async def save(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         if not await _require_design_permission(interaction):
             return
@@ -1612,7 +1612,7 @@ class DesignCategoryStylesView(DesignView):
         view = DesignCategoryStylesView(guild, options, category_id=self.category_id)
         await interaction.edit_original_response(embed=_category_styles_embed(guild, view), view=view)
 
-    @discord.ui.button(label="Back to Frame / Icons", emoji="↩️", style=discord.ButtonStyle.secondary, custom_id="dank_design_v2:category_style_back", row=4)
+    @discord.ui.button(label="Back to Frame", emoji="↩️", style=discord.ButtonStyle.secondary, custom_id="dank_design_v2:category_style_back", row=4)
     async def back(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         if not await _require_design_permission(interaction):
             return
@@ -1631,7 +1631,7 @@ def _edit_one_embed() -> discord.Embed:
         description=(
             "Choose **Category** or **Channel**, then pick the exact item.\n\n"
             "On the item screen, **Rename** is the only immediate name change. "
-            "**Preview Fixes** and **Custom Format** show a preview and require **Apply Reviewed Changes**."
+            "**Preview Fixes** and **Custom Format** show a preview and require **Apply Changes**."
         ),
         color=discord.Color.blurple(),
     )
@@ -1678,15 +1678,15 @@ def _review_embed() -> discord.Embed:
     embed = discord.Embed(
         title="🩺 Check & Fix Names",
         description=(
-            "**Scan Saved Design** is read-only and tells you what disagrees with your saved rules.\n"
-            "**Build Smart Repair Preview** learns the established style inside each category and fixes what is out of line. "
+            "**Scan Design** is read-only and tells you what disagrees with your saved rules.\n"
+            "**Smart Repair** learns the established style inside each category and fixes what is out of line. "
             "Your server's live look wins: saved layout rules only fill gaps, and any rule the scan overrules is listed so you can "
             "keep it or let Apply update it to match. Exact names and protection are always respected. "
             "Smart Repair keeps unsafe rows out of Apply while high-confidence Ready repairs can proceed."
         ),
         color=discord.Color.blurple(),
     )
-    embed.set_footer(text="Scan first • Preview second • Nothing is renamed until Apply Reviewed Changes")
+    embed.set_footer(text="Scan first • Preview second • Nothing is renamed until Apply Changes")
     return embed
 
 
@@ -1727,7 +1727,7 @@ def _scan_embed(guild: discord.Guild, options: Mapping[str, Any], items: list[di
         embed.add_field(name="Sample differences", value="\n".join(lines)[:1024], inline=False)
     embed.add_field(
         name="Next step",
-        value="Use **Build Smart Repair Preview** only if you want Dank Design to prepare a safe repair plan. Otherwise Back leaves everything exactly as it is.",
+        value="Use **Smart Repair** only if you want Dank Design to prepare a safe repair plan. Otherwise Back leaves everything exactly as it is.",
         inline=False,
     )
     embed.set_footer(text="Read-only • Saved rules remain authoritative")
@@ -1873,7 +1873,7 @@ def _rule_sync_field_text(report: Mapping[str, Any]) -> str:
         reason = "; ".join(list(row.get("reasons") or []))
         lines.append(f"• Left {scope} ({names}) as-is: {reason}"[:220])
     if unresolved:
-        lines.append("Edit or remove those under **Saved Style Exceptions** if you want them gone.")
+        lines.append("Edit or remove those under **Style Exceptions** if you want them gone.")
     return "\n".join(lines)[:1024]
 
 
@@ -2010,7 +2010,7 @@ class ReviewRepairView(DesignView):
     def __init__(self) -> None:
         super().__init__(timeout=900)
 
-    @discord.ui.button(label="Scan Saved Design", emoji="🩺", style=discord.ButtonStyle.primary, custom_id="dank_design_v2:doctor", row=0)
+    @discord.ui.button(label="Scan Design", emoji="🩺", style=discord.ButtonStyle.primary, custom_id="dank_design_v2:doctor", row=0)
     async def doctor(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         if not await _require_design_permission(interaction):
             return
@@ -2021,7 +2021,7 @@ class ReviewRepairView(DesignView):
         items, plan_options, _analysis = await plans.build_saved_design_plan(guild, options)
         await interaction.edit_original_response(embed=_scan_embed(guild, plan_options, items), view=ReviewRepairView())
 
-    @discord.ui.button(label="Build Smart Repair Preview", emoji="🧭", style=discord.ButtonStyle.success, custom_id="dank_design_v2:drift", row=0)
+    @discord.ui.button(label="Smart Repair", emoji="🧭", style=discord.ButtonStyle.success, custom_id="dank_design_v2:drift", row=0)
     async def drift(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         if not await _require_design_permission(interaction):
             return
@@ -2111,7 +2111,7 @@ def _advanced_embed() -> discord.Embed:
     return discord.Embed(
         title="⚙️ Advanced Appearance",
         description=(
-            "**Saved Style Exceptions** manages custom looks and exclusions. "
+            "**Style Exceptions** manages custom looks and exclusions. "
             "**Searchable Names** keeps Discord role/channel names findable. "
             "**History & Reset** contains Undo and carefully confirmed resets. "
             "Appearance exclusions do not manage server security permissions."
@@ -2133,7 +2133,7 @@ class DesignAdvancedView(DesignView):
     def __init__(self) -> None:
         super().__init__(timeout=900)
 
-    @discord.ui.button(label="Saved Style Exceptions", emoji="🔐", style=discord.ButtonStyle.primary, custom_id="dank_design_v2:advanced_rules", row=0)
+    @discord.ui.button(label="Style Exceptions", emoji="🔐", style=discord.ButtonStyle.primary, custom_id="dank_design_v2:advanced_rules", row=0)
     async def rules(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         if not await _require_design_permission(interaction):
             return
@@ -2158,7 +2158,7 @@ class DesignAdvancedView(DesignView):
         options = await _load_design_options(int(guild.id))
         await interaction.edit_original_response(embed=_history_embed(options), view=DesignHistoryView(options))
 
-    @discord.ui.button(label="Back to Appearance", emoji="⬅️", style=discord.ButtonStyle.secondary, custom_id="dank_design_v2:advanced_back", row=1)
+    @discord.ui.button(label="To Appearance", emoji="⬅️", style=discord.ButtonStyle.secondary, custom_id="dank_design_v2:advanced_back", row=1)
     async def back(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         await _go_home(interaction)
 
@@ -2391,7 +2391,7 @@ class DoneView(DesignView):
         super().__init__(timeout=900)
         self.rollback.disabled = not can_rollback
 
-    @discord.ui.button(label="Undo Latest Apply", emoji="↩️", style=discord.ButtonStyle.danger, custom_id="dank_design_v2:done_rollback", row=0)
+    @discord.ui.button(label="Undo Apply", emoji="↩️", style=discord.ButtonStyle.danger, custom_id="dank_design_v2:done_rollback", row=0)
     async def rollback(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         await _open_undo(interaction)
 
@@ -2411,7 +2411,7 @@ class UndoConfirmView(DesignView):
         self.snapshot_created_at = float(snapshot_created_at)
         self.naming_policy = search_safe_naming.policy_fingerprint(dict(naming_policy))
 
-    @discord.ui.button(label="Confirm Undo Last Apply", emoji="↩️", style=discord.ButtonStyle.danger, custom_id="dank_design_v2:undo_confirm", row=0)
+    @discord.ui.button(label="Confirm Undo", emoji="↩️", style=discord.ButtonStyle.danger, custom_id="dank_design_v2:undo_confirm", row=0)
     async def confirm(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         async def action() -> None:
             await self._confirm_undo_action(interaction, button)
@@ -2852,7 +2852,7 @@ class ProtectedItemButton(discord.ui.Button):
             )
         embed.add_field(
             name="How to allow this item",
-            value="Choose **Protection / Skip Rule**, then select **Full styling**. Rebuild the preview afterward.",
+            value="Choose **Protection Rule**, then select **Full styling**. Rebuild the preview afterward.",
             inline=False,
         )
         await interaction.response.edit_message(embed=embed, view=view)
@@ -2907,7 +2907,7 @@ class ProtectedItemsView(DesignView):
             self.add_item(next_button)
 
         allow_all = discord.ui.Button(
-            label="Allow Full Styling",
+            label="Allow Styling",
             emoji="🔓",
             style=discord.ButtonStyle.primary,
             custom_id="dank_design_v2:allow_listed_protected",
@@ -3229,7 +3229,7 @@ class ReviewedPreviewView(DesignView):
             keep.callback = self._keep_saved_rules
             self.add_item(keep)
             sync = discord.ui.Button(
-                label="Update Rules Only",
+                label="Update Rules",
                 emoji="🔄",
                 style=discord.ButtonStyle.secondary,
                 custom_id="dank_design_v2:preview_sync_rules",
@@ -3292,7 +3292,7 @@ class ReviewedPreviewView(DesignView):
 
         await _guard_design_v2_action(interaction, "design.v2.preview_sync_rules", action)
 
-    @discord.ui.button(label="Apply Reviewed Changes", emoji="✅", style=discord.ButtonStyle.success, custom_id="dank_design_v2:apply", row=0)
+    @discord.ui.button(label="Apply Changes", emoji="✅", style=discord.ButtonStyle.success, custom_id="dank_design_v2:apply", row=0)
     async def apply(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         async def action() -> None:
             await self._apply_reviewed_action(interaction, button)
@@ -3421,7 +3421,7 @@ class ReviewedPreviewView(DesignView):
                 if result.rollback_failures:
                     embed.add_field(name="Compensation attention", value="\n".join(f"• {line}" for line in result.rollback_failures[:8])[:1024], inline=False)
                 if snapshot and not durable:
-                    embed.add_field(name="Important", value="Emergency Undo history is memory-only because durable snapshot storage failed. Use **Undo Latest Apply** before a bot restart.", inline=False)
+                    embed.add_field(name="Important", value="Emergency Undo history is memory-only because durable snapshot storage failed. Use **Undo Apply** before a bot restart.", inline=False)
                 await interaction.edit_original_response(content=None, embed=embed, view=DoneView(can_rollback=bool(snapshot)))
                 return
 
@@ -3496,7 +3496,7 @@ class ReviewedPreviewView(DesignView):
         elif rule_sync_error:
             description += (
                 f"\n\n⚠️ **Saved rules not updated** ({rule_sync_error}). The repairs stay applied, but Saved Design may still flag "
-                "these items; run Smart Repair again and use **Update Rules Only**."
+                "these items; run Smart Repair again and use **Update Rules**."
             )
         embed = discord.Embed(
             title=title,

@@ -446,7 +446,7 @@ def test_save_category_style_uses_the_shared_options_save_path(monkeypatch) -> N
             draft=zones.category_style_from_template("nightlife"),
             template_id="nightlife",
         )
-        await _button(view, "Save Category Style").callback(interaction)  # type: ignore[attr-defined]
+        await _button(view, "Save Style").callback(interaction)  # type: ignore[attr-defined]
 
     asyncio.run(check())
 
@@ -480,7 +480,7 @@ def test_save_with_no_style_selected_removes_the_entry(monkeypatch) -> None:
 
     async def check() -> None:
         view = design.DesignCategoryStylesView(guild, existing, category_id=CATEGORY_ID, clear_style=True)
-        await _button(view, "Save Category Style").callback(interaction)  # type: ignore[attr-defined]
+        await _button(view, "Save Style").callback(interaction)  # type: ignore[attr-defined]
 
     asyncio.run(check())
 

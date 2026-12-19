@@ -1308,7 +1308,7 @@ class FormatLocksView(LegacyDesignView):
         )
         await interaction.response.edit_message(embed=embed, view=CategoryFormatLockPickerView())
 
-    @discord.ui.button(label="Lock Channel Override", emoji="#️⃣", style=discord.ButtonStyle.primary, custom_id="dank_design:open_channel_lock", row=1)
+    @discord.ui.button(label="Lock Channel", emoji="#️⃣", style=discord.ButtonStyle.primary, custom_id="dank_design:open_channel_lock", row=1)
     async def open_channel_lock(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         if not await _require_design_permission(interaction):
             return
@@ -1319,7 +1319,7 @@ class FormatLocksView(LegacyDesignView):
         )
         await interaction.response.edit_message(embed=embed, view=ChannelFormatLockPickerView())
 
-    @discord.ui.button(label="Clear Global Lock", emoji="🧹", style=discord.ButtonStyle.secondary, custom_id="dank_design:clear_global_lock", row=2)
+    @discord.ui.button(label="Clear Global", emoji="🧹", style=discord.ButtonStyle.secondary, custom_id="dank_design:clear_global_lock", row=2)
     async def clear_global(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         if not await _require_design_permission(interaction):
             return
@@ -1809,7 +1809,7 @@ def _exact_format_embed(guild: discord.Guild, *, scope: str, target_id: int, loc
             "**1. Choose** how this item should look.\n"
             "**2. Optional:** set an emoji/icon.\n"
             "**3. Press Save Rule & Preview.**\n"
-            "**4. Press Apply Reviewed Changes** on the preview."
+            "**4. Press Apply Changes** on the preview."
         ),
         color=discord.Color.blurple(),
     )
@@ -2424,7 +2424,7 @@ class ExactFrameBrowserView(LegacyDesignView):
             view=ExactFrameBrowserView(guild, scope=self.scope, target_id=self.target_id, lock=lock, page=page),
         )
 
-    @discord.ui.button(label="Back to Custom Format", emoji="↩️", style=discord.ButtonStyle.secondary, custom_id="dank_design:exact_frame_back", row=1)
+    @discord.ui.button(label="Back to Format", emoji="↩️", style=discord.ButtonStyle.secondary, custom_id="dank_design:exact_frame_back", row=1)
     async def back(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         if not await _require_design_permission(interaction):
             return
@@ -2671,7 +2671,7 @@ class SeparatorExamplesPageButton(discord.ui.Button):
 
 class SeparatorExamplesBackButton(discord.ui.Button):
     def __init__(self, *, row: int) -> None:
-        super().__init__(label="Back to Custom Format", emoji="⬅️", style=discord.ButtonStyle.secondary, custom_id="dank_design:sep_examples_back", row=row)
+        super().__init__(label="Back to Format", emoji="⬅️", style=discord.ButtonStyle.secondary, custom_id="dank_design:sep_examples_back", row=row)
 
     async def callback(self, interaction: discord.Interaction) -> None:  # type: ignore[override]
         async def action() -> None:
@@ -2819,7 +2819,7 @@ class ExactFormatEditorView(LegacyDesignView):
 
         await _guard_design_action(interaction, "design.exact.examples", action, defer=False)
 
-    @discord.ui.button(label="Save Rule & Preview", emoji="👁️", style=discord.ButtonStyle.primary, custom_id="dank_design:exact_save_preview", row=4)
+    @discord.ui.button(label="Save & Preview", emoji="👁️", style=discord.ButtonStyle.primary, custom_id="dank_design:exact_save_preview", row=4)
     async def save_and_preview(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         async def action() -> None:
             await _save_exact_and_preview(interaction, scope=self.scope, target_id=self.target_id)
@@ -4026,9 +4026,9 @@ def _category_action_embed(category: discord.CategoryChannel) -> discord.Embed:
         name="Advanced options",
         value=(
             "**Custom Format** = choose font/separator/frame manually.\n"
-            "**Change Icon / Emoji** = set the category icon draft; use **Save Rule & Preview** before Apply.\n"
-            "**Lock Category Rule** = remember a special rule for this category.\n"
-            "**Protection / Skip Rule** = control whether this exact category is styled, partially styled, or skipped."
+            "**Change Icon** = set the category icon draft; use **Save & Preview** before Apply.\n"
+            "**Lock Category** = remember a special rule for this category.\n"
+            "**Protection Rule** = control whether this exact category is styled, partially styled, or skipped."
         ),
         inline=False,
     )
@@ -4065,9 +4065,9 @@ def _channel_action_embed(channel: discord.abc.GuildChannel) -> discord.Embed:
         name="Advanced options",
         value=(
             "**Custom Format** = choose this item's exact font/separator settings.\n"
-            "**Change Icon / Emoji** = set the item icon draft; use **Save Rule & Preview** before Apply.\n"
-            "**Lock Channel Rule** = remember a special rule for this item.\n"
-            "**Protection / Skip Rule** = control whether this exact item is styled, partially styled, or skipped."
+            "**Change Icon** = set the item icon draft; use **Save & Preview** before Apply.\n"
+            "**Lock Channel** = remember a special rule for this item.\n"
+            "**Protection Rule** = control whether this exact item is styled, partially styled, or skipped."
         ),
         inline=False,
     )
@@ -4108,7 +4108,7 @@ class CategoryEditorActionView(LegacyDesignView):
             )
         )
 
-    @discord.ui.button(label="Edit Channels Here", emoji="#️⃣", style=discord.ButtonStyle.primary, custom_id="dank_design:category_children", row=1)
+    @discord.ui.button(label="Edit Channels", emoji="#️⃣", style=discord.ButtonStyle.primary, custom_id="dank_design:category_children", row=1)
     async def edit_children(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         if not await _require_design_permission(interaction):
             return
@@ -4128,7 +4128,7 @@ class CategoryEditorActionView(LegacyDesignView):
             editor_page=self.editor_page,
         )
 
-    @discord.ui.button(label="Lock Category Rule", emoji="🔒", style=discord.ButtonStyle.secondary, custom_id="dank_design:category_lock_here", row=2)
+    @discord.ui.button(label="Lock Category", emoji="🔒", style=discord.ButtonStyle.secondary, custom_id="dank_design:category_lock_here", row=2)
     async def lock_here(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         if not await _require_design_permission(interaction):
             return
@@ -4154,7 +4154,7 @@ class CategoryEditorActionView(LegacyDesignView):
             else:
                 await interaction.response.send_message(f"❌ Could not save category rule: `{type(exc).__name__}: {_safe_str(exc)[:120]}`", ephemeral=True)
 
-    @discord.ui.button(label="Protection / Skip Rule", emoji="🛡️", style=discord.ButtonStyle.secondary, custom_id="dank_design:category_protection_mode", row=3)
+    @discord.ui.button(label="Protection Rule", emoji="🛡️", style=discord.ButtonStyle.secondary, custom_id="dank_design:category_protection_mode", row=3)
     async def protection_mode(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         await _open_protection_mode_editor(
             interaction,
@@ -4163,7 +4163,7 @@ class CategoryEditorActionView(LegacyDesignView):
         )
 
 
-    @discord.ui.button(label="Change Icon / Emoji", emoji="😀", style=discord.ButtonStyle.primary, custom_id="dank_design:category_change_icon", row=1)
+    @discord.ui.button(label="Change Icon", emoji="😀", style=discord.ButtonStyle.primary, custom_id="dank_design:category_change_icon", row=1)
     async def change_icon(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         if not await _require_design_permission(interaction):
             return
@@ -4176,7 +4176,7 @@ class CategoryEditorActionView(LegacyDesignView):
         )
 
 
-    @discord.ui.button(label="Reset This Category", emoji="🧹", style=discord.ButtonStyle.danger, custom_id="dank_design:category_reset_item", row=3)
+    @discord.ui.button(label="Reset Category", emoji="🧹", style=discord.ButtonStyle.danger, custom_id="dank_design:category_reset_item", row=3)
     async def reset_category(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         if not await _require_design_permission(interaction):
             return
@@ -4282,7 +4282,7 @@ class ChannelEditorActionView(LegacyDesignView):
             editor_category_filter_id=self.editor_category_filter_id,
         )
 
-    @discord.ui.button(label="Lock Channel Rule", emoji="🔒", style=discord.ButtonStyle.secondary, custom_id="dank_design:channel_lock_here", row=1)
+    @discord.ui.button(label="Lock Channel", emoji="🔒", style=discord.ButtonStyle.secondary, custom_id="dank_design:channel_lock_here", row=1)
     async def lock_here(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         if not await _require_design_permission(interaction):
             return
@@ -4313,7 +4313,7 @@ class ChannelEditorActionView(LegacyDesignView):
             else:
                 await interaction.response.send_message(f"❌ Could not save channel rule: `{type(exc).__name__}: {_safe_str(exc)[:120]}`", ephemeral=True)
 
-    @discord.ui.button(label="Protection / Skip Rule", emoji="🛡️", style=discord.ButtonStyle.secondary, custom_id="dank_design:channel_protection_mode", row=2)
+    @discord.ui.button(label="Protection Rule", emoji="🛡️", style=discord.ButtonStyle.secondary, custom_id="dank_design:channel_protection_mode", row=2)
     async def protection_mode(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         await _open_protection_mode_editor(
             interaction,
@@ -4322,7 +4322,7 @@ class ChannelEditorActionView(LegacyDesignView):
             editor_category_filter_id=self.editor_category_filter_id,
         )
 
-    @discord.ui.button(label="Change Icon / Emoji", emoji="😀", style=discord.ButtonStyle.primary, custom_id="dank_design:channel_change_icon", row=2)
+    @discord.ui.button(label="Change Icon", emoji="😀", style=discord.ButtonStyle.primary, custom_id="dank_design:channel_change_icon", row=2)
     async def change_icon(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         if not await _require_design_permission(interaction):
             return
@@ -4862,7 +4862,7 @@ class ProtectionManagerView(LegacyDesignView):
     def __init__(self) -> None:
         super().__init__(timeout=900)
 
-    @discord.ui.button(label="Allow Font + Layout", emoji="🔤", style=discord.ButtonStyle.primary, custom_id="dank_design:protection_allow_font_defaults", row=0)
+    @discord.ui.button(label="Font + Layout", emoji="🔤", style=discord.ButtonStyle.primary, custom_id="dank_design:protection_allow_font_defaults", row=0)
     async def allow_font_defaults(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         if not await _require_design_permission(interaction):
             return
@@ -4879,7 +4879,7 @@ class ProtectionManagerView(LegacyDesignView):
         )
         await interaction.edit_original_response(embed=embed, view=ProtectionManagerView())
 
-    @discord.ui.button(label="Restore Default Protection", emoji="↩️", style=discord.ButtonStyle.secondary, custom_id="dank_design:protection_restore_defaults", row=0)
+    @discord.ui.button(label="Restore Defaults", emoji="↩️", style=discord.ButtonStyle.secondary, custom_id="dank_design:protection_restore_defaults", row=0)
     async def restore_defaults(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         if not await _require_design_permission(interaction):
             return
@@ -5527,7 +5527,7 @@ def _style_change_embed(guild: discord.Guild, options: Mapping[str, Any], *, sep
         description=(
             "This tool changes only the **separator between an existing icon and channel name**.\n\n"
             "It keeps current emoji/icons, font, category frames, permissions, tickets, verification, and channel order unchanged.\n"
-            "Use **Preview This Change** next, then **Apply Reviewed Changes**."
+            "Use **Preview This Change** next, then **Apply Changes**."
         ),
         color=discord.Color.blurple(),
     )

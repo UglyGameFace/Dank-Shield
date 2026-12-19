@@ -109,7 +109,7 @@ def test_manual_name_override_outranks_style_plan_and_is_resettable() -> None:
     assert 'elif scope == "manual_name":' in PUBLIC_STUDIO
     assert "rule_service.reset_item_overrides" in PUBLIC_STUDIO
     assert "rule_service.reset_all_overrides" in PUBLIC_STUDIO
-    assert 'label="Reset This Category"' in PUBLIC_STUDIO
+    assert 'label="Reset Category"' in PUBLIC_STUDIO
     assert 'label="Reset This Channel"' in PUBLIC_STUDIO
 
 
