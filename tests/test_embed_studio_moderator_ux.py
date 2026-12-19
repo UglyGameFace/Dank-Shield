@@ -27,7 +27,7 @@ def test_home_is_a_9_action_guided_post_instead_of_20_technical_buttons():
     assert len(openers)==1 and openers[0].custom_id=="dank:embed_studio:destination:open:v1"
     assert max(sum(1 for item in home.children if item.row==row) for row in range(5))<=5
     assert {"Pick a Layout","Write Message","Look & Images","Add Buttons",
-            "Saved Designs","More Tools","Edit Existing Post","Undo",
+            "Saved Designs","More Tools","Edit Post","Undo",
             "Preview & Post", "Use This Channel", "Choose a Channel"} == {item.label for item in buttons}
     assert "JSON Files" not in _labels(home)
     guide=ui._summary(session)
@@ -45,11 +45,11 @@ def test_all_existing_features_remain_accessible_through_task_groups():
         ui.StudioAdvancedTools(session),
     ]
     expected=[
-        {"Colors & Style","Add Pictures","Saved Pictures","Reuse Server Style"},
-        {"Website Buttons","Let Members Pick Roles","Collect Answers"},
-        {"Saved Post Layouts","Restore My Draft","Share With Staff","Import / Export"},
-        {"Extra Text Sections","Multiple Post Cards","Automatic Server Details",
-         "Upcoming Scheduled Posts"},
+        {"Colors & Style","Add Pictures","Saved Pictures","Reuse Style"},
+        {"Website Buttons","Pick Roles","Collect Answers"},
+        {"Saved Layouts","Restore My Draft","Share With Staff","Import / Export"},
+        {"Text Sections","More Post Cards","Server Details",
+         "Scheduled Posts"},
     ]
     for view,labels in zip(groups,expected):
         assert labels <= _labels(view)

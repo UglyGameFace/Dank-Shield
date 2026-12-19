@@ -145,7 +145,7 @@ def test_mobile_studio_has_clear_separate_sections_and_one_confirmation() -> Non
     assert {
         "Pick a Layout", "Write Message", "Look & Images",
         "Add Buttons", "Saved Designs", "More Tools",
-        "Edit Existing Post", "Undo", "Preview & Post",
+        "Edit Post", "Undo", "Preview & Post",
     } <= labels
     # 10 section buttons + the Choose a Channel button that opens the
     # house destination picker (the raw ChannelSelect is gone).
@@ -156,17 +156,17 @@ def test_mobile_studio_has_clear_separate_sections_and_one_confirmation() -> Non
     from stoney_verify.embed_studio_ui import (
         StudioDesignTools, StudioButtonTools, StudioSavedTools, StudioAdvancedTools,
     )
-    assert {"Colors & Style", "Add Pictures", "Saved Pictures", "Reuse Server Style"} <= {
+    assert {"Colors & Style", "Add Pictures", "Saved Pictures", "Reuse Style"} <= {
         item.label for item in StudioDesignTools(session).children
     }
-    assert {"Website Buttons", "Let Members Pick Roles", "Collect Answers"} <= {
+    assert {"Website Buttons", "Pick Roles", "Collect Answers"} <= {
         item.label for item in StudioButtonTools(session).children
     }
-    assert {"Saved Post Layouts", "Restore My Draft", "Share With Staff", "Import / Export"} <= {
+    assert {"Saved Layouts", "Restore My Draft", "Share With Staff", "Import / Export"} <= {
         item.label for item in StudioSavedTools(session).children
     }
-    assert {"Extra Text Sections", "Multiple Post Cards", "Automatic Server Details",
-            "Upcoming Scheduled Posts"} <= {
+    assert {"Text Sections", "More Post Cards", "Server Details",
+            "Scheduled Posts"} <= {
         item.label for item in StudioAdvancedTools(session).children
     }
     # Picker migration slice 1: the home view carries no raw ChannelSelect;

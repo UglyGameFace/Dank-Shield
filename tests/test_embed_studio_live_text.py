@@ -53,7 +53,7 @@ def test_live_content_only_uses_safe_smart_text_and_digests_stably():
 def test_private_ui_attached_to_existing_post_manager():
     session=StudioSession(guild_id=12,owner_id=34)
     menu=PublishedMenu(session,{"published":{}})
-    assert "Live Text Updates" in {getattr(i,"label","") for i in menu.children}
+    assert "Live Text" in {getattr(i,"label","") for i in menu.children}
     empty=LiveTextMenu(session,[])
     # Slice 9: the live-text select is a house picker behind an
     # opener button on the menu; the picker itself keeps the

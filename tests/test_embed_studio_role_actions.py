@@ -109,7 +109,7 @@ def test_editor_displays_role_picker_and_disables_preview_role_actions():
     home = StudioHomeView(session)
     assert "Add Buttons" in {str(getattr(item, "label", "")) for item in home.children}
     from stoney_verify.embed_studio_ui import StudioButtonTools
-    assert "Let Members Pick Roles" in {item.label for item in StudioButtonTools(session).children}
+    assert "Pick Roles" in {item.label for item in StudioButtonTools(session).children}
     menu = StudioRolesMenu(session)
     assert any(isinstance(item, discord.ui.RoleSelect) for item in menu.children)
     preview = StudioReviewView(session)
