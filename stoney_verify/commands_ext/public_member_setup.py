@@ -1677,7 +1677,7 @@ async def open_member_setup_admin(interaction: discord.Interaction) -> None:
     state = await load_guild_setup_state(guild.id, refresh=True)
     await _replace(
         interaction,
-        embed=_admin_embed(guild, state, section=self.section),
+        embed=_admin_embed(guild, state),
         view=MemberSetupAdminView(interaction.user.id),
     )
 
