@@ -543,13 +543,13 @@ class MemberSetupView(discord.ui.View):
         await _reply(interaction, "Open your own Member Setup panel.", ok=False)
         return False
 
-    @discord.ui.button(label="Community/Pings", emoji="🌿", style=discord.ButtonStyle.secondary, row=0)
+    @discord.ui.button(label="Community & Pings", emoji="🌿", style=discord.ButtonStyle.secondary, row=0)
     async def community(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         _ = button
         from .public_toke import open_member_community_pings
         await open_member_community_pings(interaction)
 
-    @discord.ui.button(label="Profile & Sig", emoji="🎭", style=discord.ButtonStyle.secondary, row=0)
+    @discord.ui.button(label="Profile & Signature", emoji="🎭", style=discord.ButtonStyle.secondary, row=0)
     async def profile(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         _ = button
         from .public_command_hub import open_profile_entry
@@ -574,7 +574,7 @@ class MemberSetupView(discord.ui.View):
             allowed_mentions=discord.AllowedMentions.none(),
         )
 
-    @discord.ui.button(label="Confirm Choices", emoji="✅", style=discord.ButtonStyle.success, row=1)
+    @discord.ui.button(label="Confirm Current Choices", emoji="✅", style=discord.ButtonStyle.success, row=1)
     async def confirm(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         _ = button
         member = interaction.user if isinstance(interaction.user, discord.Member) else None
@@ -862,9 +862,9 @@ def _admin_embed(guild: discord.Guild, state: Mapping[str, Any], *, section: str
         embed.add_field(
             name="Public panel action",
             value=(
-                "Connected — **Refresh Panel** to publish the latest revision."
+                "Connected — **Refresh Public Panel** to publish the latest revision."
                 if _safe_int(state.get("panel_message_id"), 0) > 0
-                else "Needs refresh — use **Refresh Panel** to post the current revision."
+                else "Needs refresh — use **Refresh Public Panel** to post the current revision."
             ),
             inline=False,
         )
@@ -1317,12 +1317,12 @@ class GateSuspendConfirmModal(discord.ui.Modal):
 
 
 _MEMBER_SETUP_SECTIONS = {
-    "roles": ("Setup Channel", "Use This Channel", "Access Role",
-              "Create Access", "Prerequisite", "Clear Prereq"),
-    "categories": ("Add Category", "Clear Categories"),
-    "publish": ("Publish Minor", "Publish Rec.", "Publish Required",
-                "Publish Gated", "Refresh Panel"),
-    "gate": ("Activate Gate", "Suspend Gate"),
+    "roles": ("Setup Channel", "Use This Channel", "Member Access Role",
+              "Create Member Access", "Eligibility Prerequisite", "Clear Eligibility Rule"),
+    "categories": ("Add Protected Category", "Clear Protected Categories"),
+    "publish": ("Publish Minor", "Publish Recommended", "Publish Required",
+                "Publish Access-Gated", "Refresh Public Panel"),
+    "gate": ("Activate Strict Gate", "Suspend Strict Gate"),
 }
 
 
@@ -1459,7 +1459,7 @@ class MemberSetupAdminView(discord.ui.View):
         )
         await _replace(interaction, embed=_admin_embed(guild, state, section=self.section), view=MemberSetupAdminView(self.owner_id, section=self.section))
 
-    @discord.ui.button(label="Access Role", emoji="🔑", style=discord.ButtonStyle.secondary, row=0)
+    @discord.ui.button(label="Member Access Role", emoji="🔑", style=discord.ButtonStyle.secondary, row=0)
     async def access_role(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         _ = button
         await _open_member_setup_resource_browser(
@@ -1468,7 +1468,7 @@ class MemberSetupAdminView(discord.ui.View):
             mode="access_role",
         )
 
-    @discord.ui.button(label="Create Access", emoji="➕", style=discord.ButtonStyle.secondary, row=0)
+    @discord.ui.button(label="Create Member Access", emoji="➕", style=discord.ButtonStyle.secondary, row=0)
     async def create_access(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         _ = button
         if not await _staff_authorized(interaction):
@@ -1518,7 +1518,7 @@ class MemberSetupAdminView(discord.ui.View):
         state = await configure_guild_setup(guild.id, access_role_id=role.id, actor_id=interaction.user.id)
         await _replace(interaction, embed=_admin_embed(guild, state, section=self.section), view=MemberSetupAdminView(self.owner_id, section=self.section))
 
-    @discord.ui.button(label="Prerequisite", emoji="✅", style=discord.ButtonStyle.secondary, row=1)
+    @discord.ui.button(label="Eligibility Prerequisite", emoji="✅", style=discord.ButtonStyle.secondary, row=1)
     async def prerequisite(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         _ = button
         await _open_member_setup_resource_browser(
@@ -1527,7 +1527,7 @@ class MemberSetupAdminView(discord.ui.View):
             mode="prerequisite_role",
         )
 
-    @discord.ui.button(label="Clear Prereq", emoji="🧹", style=discord.ButtonStyle.secondary, row=1)
+    @discord.ui.button(label="Clear Eligibility Rule", emoji="🧹", style=discord.ButtonStyle.secondary, row=1)
     async def clear_prerequisite(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         _ = button
         if not await _staff_authorized(interaction):
@@ -1546,7 +1546,7 @@ class MemberSetupAdminView(discord.ui.View):
         )
         await _replace(interaction, embed=_admin_embed(guild, state, section=self.section), view=MemberSetupAdminView(self.owner_id, section=self.section))
 
-    @discord.ui.button(label="Add Category", emoji="🔒", style=discord.ButtonStyle.secondary, row=1)
+    @discord.ui.button(label="Add Protected Category", emoji="🔒", style=discord.ButtonStyle.secondary, row=1)
     async def add_category(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         _ = button
         await _open_member_setup_resource_browser(
@@ -1555,7 +1555,7 @@ class MemberSetupAdminView(discord.ui.View):
             mode="protected_category",
         )
 
-    @discord.ui.button(label="Clear Categories", emoji="🧹", style=discord.ButtonStyle.secondary, row=1)
+    @discord.ui.button(label="Clear Protected Categories", emoji="🧹", style=discord.ButtonStyle.secondary, row=1)
     async def clear_categories(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         _ = button
         if not await _staff_authorized(interaction):
@@ -1575,7 +1575,7 @@ class MemberSetupAdminView(discord.ui.View):
         _ = button
         await interaction.response.send_modal(PublishRevisionModal(SEVERITY_MINOR))
 
-    @discord.ui.button(label="Publish Rec.", emoji="🆕", style=discord.ButtonStyle.secondary, row=2)
+    @discord.ui.button(label="Publish Recommended", emoji="🆕", style=discord.ButtonStyle.secondary, row=2)
     async def publish_recommended(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         _ = button
         await interaction.response.send_modal(PublishRevisionModal(SEVERITY_RECOMMENDED))
@@ -1585,12 +1585,12 @@ class MemberSetupAdminView(discord.ui.View):
         _ = button
         await interaction.response.send_modal(PublishRevisionModal(SEVERITY_REQUIRED))
 
-    @discord.ui.button(label="Publish Gated", emoji="🔐", style=discord.ButtonStyle.danger, row=2)
+    @discord.ui.button(label="Publish Access-Gated", emoji="🔐", style=discord.ButtonStyle.danger, row=2)
     async def publish_gated(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         _ = button
         await interaction.response.send_modal(PublishRevisionModal(SEVERITY_ACCESS_GATED))
 
-    @discord.ui.button(label="Refresh Panel", emoji="♻️", style=discord.ButtonStyle.primary, row=3)
+    @discord.ui.button(label="Refresh Public Panel", emoji="♻️", style=discord.ButtonStyle.primary, row=3)
     async def refresh_public_panel(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         _ = button
         if not await _staff_authorized(interaction):
@@ -1613,7 +1613,7 @@ class MemberSetupAdminView(discord.ui.View):
             view=MemberSetupAdminView(self.owner_id, section=self.section),
         )
 
-    @discord.ui.button(label="Activate Gate", emoji="🛡️", style=discord.ButtonStyle.danger, row=3)
+    @discord.ui.button(label="Activate Strict Gate", emoji="🛡️", style=discord.ButtonStyle.danger, row=3)
     async def activate(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         _ = button
         if not await _staff_authorized(interaction):
@@ -1631,7 +1631,7 @@ class MemberSetupAdminView(discord.ui.View):
         # Eligibility → Setup → Member Access → Protected Categories chain.
         await interaction.response.send_modal(GateActivationConfirmModal(guild))
 
-    @discord.ui.button(label="Suspend Gate", emoji="🧯", style=discord.ButtonStyle.secondary, row=3)
+    @discord.ui.button(label="Suspend Strict Gate", emoji="🧯", style=discord.ButtonStyle.secondary, row=3)
     async def suspend(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         _ = button
         if not await _staff_authorized(interaction):
@@ -1677,7 +1677,7 @@ async def open_member_setup_admin(interaction: discord.Interaction) -> None:
     state = await load_guild_setup_state(guild.id, refresh=True)
     await _replace(
         interaction,
-        embed=_admin_embed(guild, state, section=self.section),
+        embed=_admin_embed(guild, state),
         view=MemberSetupAdminView(interaction.user.id),
     )
 
