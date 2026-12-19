@@ -13,7 +13,7 @@ from discord import app_commands
 from .public_setup_group import _require_setup_permission, dank_group
 from stoney_verify.panel_lifecycle import public_panel_lifecycle_text
 from stoney_verify.ui import cards
-from stoney_verify.ui.picker import DankChoice, DankMultiPickerView, DankPickerView, chunk_choices, make_choice
+from stoney_verify.ui.picker import DankChoice, DankMultiPickerView, DankPersistentSelect, DankPickerView, chunk_choices, make_choice
 
 
 SELF_ROLE_PREFIX = "dank:selfrole:v1:"
@@ -2240,6 +2240,52 @@ def _profile_panel_chip_labels() -> list[str]:
     return [label for _emoji, label, _names, _desc in PROFILE_CATEGORIES.values()] + ["Pings", "Tags"]
 
 
+def _profile_panel_section_select() -> DankPersistentSelect:
+    """The panel's own role selection area.
+
+    The posted panel is the role selector, so the selection area lives
+    on the panel itself — not two ephemeral menus deep behind the
+    editor. This is the framework's persistent select: it carries no
+    callback of its own and is resolved by the canonical profile
+    interaction listener under the stable ``jump`` custom_id, exactly
+    like Embed Studio's persistent role dropdown. Picking a section
+    opens the same category picker the editor's Change/Add buttons
+    open (the ``open:`` flow), so there is one apply path either way.
+    """
+    options = [
+        discord.SelectOption(
+            label=label,
+            value=key,
+            emoji=emoji,
+            description=cards.clip(desc, 100),
+        )
+        for key, (emoji, label, _names, desc) in PROFILE_CATEGORIES.items()
+    ]
+    options.append(
+        discord.SelectOption(
+            label="Community & Pings",
+            value="community_pings",
+            emoji="🌿",
+            description="Opt-in community and notification roles, like Stoner and sesh pings.",
+        )
+    )
+    options.append(
+        discord.SelectOption(
+            label="Tags & Cosmetics",
+            value="cosmetics",
+            emoji="🎭",
+            description="Extra profile tags and member-made cosmetic roles.",
+        )
+    )
+    return DankPersistentSelect(
+        custom_id=f"{PROFILE_PREFIX}jump",
+        placeholder="Pick a role section to edit…",
+        options=options,
+        min_values=1,
+        max_values=1,
+    )
+
+
 class ProfilePanelLayout(discord.ui.LayoutView):
     """Public, persistent Member Setup & Profile panel."""
 
@@ -2253,6 +2299,7 @@ class ProfilePanelLayout(discord.ui.LayoutView):
             items += [cards.divider(), cards.note(notice)]
         items += [
             cards.divider(),
+            cards.row(_profile_panel_section_select()),
             cards.row(
                 cards.button("Set up my profile", f"{PROFILE_PREFIX}edit", style="success", emoji="✏️"),
             ),
@@ -3149,6 +3196,23 @@ def _release_profile_gate(key: Optional[tuple[int, int]]) -> None:
         lock.release()
 
 
+async def _open_profile_category_picker(
+    interaction: discord.Interaction,
+    guild: discord.Guild,
+    member: discord.Member,
+    category: str,
+) -> None:
+    # The picker is a components-v2 ephemeral so a pick can replace
+    # this very message with the refreshed profile editor (see
+    # ProfileCategoryPickerLayout); the classic embed picker could
+    # never become the v2 editor and left members on stale surfaces.
+    await interaction.response.send_message(
+        view=ProfileCategoryPickerLayout(guild, member, category),
+        ephemeral=True,
+        allowed_mentions=discord.AllowedMentions.none(),
+    )
+
+
 async def _handle_profile_interaction(interaction: discord.Interaction) -> bool:
     data = interaction.data if isinstance(interaction.data, dict) else {}
     custom_id = str(data.get("custom_id") or "")
@@ -3242,21 +3306,32 @@ async def _handle_profile_interaction(interaction: discord.Interaction) -> bool:
         )
         return True
 
+    if suffix == "jump":
+        # The panel's own role selection area: one pick on the posted
+        # panel lands straight on that section's role picker (or the
+        # pings / cosmetics surfaces), with no editor detour.
+        raw_values = data.get("values") if isinstance(data.get("values"), list) else []
+        target = str(raw_values[0]) if raw_values else ""
+        if target == "community_pings":
+            from .public_toke import open_member_community_pings
+            await open_member_community_pings(interaction)
+            return True
+        if target == "cosmetics":
+            await _open_profile_cosmetics(interaction, guild, member)
+            return True
+        if target not in PROFILE_CATEGORIES:
+            await _reply(interaction, "That profile section no longer exists.", ok=False)
+            return True
+        await _open_profile_category_picker(interaction, guild, member, target)
+        return True
+
     if suffix.startswith("open:"):
         category = suffix.split(":", 1)[1]
         payload = PROFILE_CATEGORIES.get(category)
         if not payload:
             await _reply(interaction, "That profile section no longer exists.", ok=False)
             return True
-        # The picker is a components-v2 ephemeral so a pick can replace
-        # this very message with the refreshed profile editor (see
-        # ProfileCategoryPickerLayout); the classic embed picker could
-        # never become the v2 editor and left members on stale surfaces.
-        await interaction.response.send_message(
-            view=ProfileCategoryPickerLayout(guild, member, category),
-            ephemeral=True,
-            allowed_mentions=discord.AllowedMentions.none(),
-        )
+        await _open_profile_category_picker(interaction, guild, member, category)
         return True
 
     if suffix.startswith("select:"):
@@ -3438,7 +3513,7 @@ def _profile_action_key_from_custom_id(custom_id: str) -> str:
         suffix = text[len("dank:profile:v1:"):]
         if suffix.startswith("open:"):
             return suffix
-        if suffix in {"view", "edit", "full_roles_self", "cosmetics", "clear", "missing", "missing_interest"}:
+        if suffix in {"view", "edit", "jump", "full_roles_self", "cosmetics", "clear", "missing", "missing_interest"}:
             return suffix
     if text.startswith("dank:rolepicker:v2:"):
         suffix = text[len("dank:rolepicker:v2:"):]

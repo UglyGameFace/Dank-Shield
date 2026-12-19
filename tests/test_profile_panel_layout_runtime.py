@@ -141,6 +141,75 @@ def test_member_setup_finds_profile_buttons_nested_in_layout_panels() -> None:
     assert _looks_like_member_setup_panel(message, guild) is True
 
 
+def _panel_selects(view: discord.ui.BaseView) -> list[discord.ui.Select]:
+    return [item for item in view.walk_children() if isinstance(item, discord.ui.Select)]
+
+
+def test_public_panel_has_an_actual_role_selection_area() -> None:
+    """The posted panel itself must carry a role selection area.
+
+    Owner report (2026-12-18): the profile role selector panel had no
+    actual role selection area on it — only buttons that bounce through
+    two ephemeral menus before any role can be picked. The panel must
+    offer a section select directly, whose choices open the same
+    category pickers the editor's Change/Add buttons open.
+    """
+    view = profile.ProfilePanelLayout()
+
+    selects = _panel_selects(view)
+    assert len(selects) == 1
+    select = selects[0]
+    assert select.custom_id == f"{profile.PROFILE_PREFIX}jump"
+    assert select.min_values == 1
+    assert select.max_values == 1
+
+    values = [str(option.value) for option in select.options]
+    for key in profile.PROFILE_CATEGORIES:
+        assert key in values, f"panel selection area is missing the {key} section"
+    assert "community_pings" in values
+    assert "cosmetics" in values
+    for option in select.options:
+        assert option.label
+        assert len(str(option.description or "")) <= 100
+
+
+def test_panel_section_select_opens_the_category_picker() -> None:
+    async def no_roles(guild, key):
+        return []
+
+    member = SimpleNamespace(id=4242, roles=[])
+    sent: list[dict] = []
+
+    class _Response:
+        def is_done(self) -> bool:
+            return False
+
+        async def send_message(self, *args, **kwargs) -> None:
+            sent.append(kwargs)
+
+    interaction = SimpleNamespace(
+        guild=SimpleNamespace(id=777, roles=[]),
+        user=member,
+        data={"custom_id": f"{profile.PROFILE_PREFIX}jump", "values": ["colors"]},
+        response=_Response(),
+    )
+    # _handle_profile_interaction requires a real discord.Member presser.
+    real_member = object.__new__(discord.Member)
+    real_member._user = SimpleNamespace(id=4242, name="picker", global_name=None, bot=False, discriminator="0", avatar=None)
+    real_member.nick = None
+    real_member.joined_at = None
+    real_member._roles = []
+    interaction.user = real_member
+    interaction.guild = SimpleNamespace(id=777, roles=[])
+
+    assert asyncio.run(profile._handle_profile_interaction(interaction)) is True
+    assert len(sent) == 1
+    view = sent[0].get("view")
+    assert isinstance(view, profile.ProfileCategoryPickerLayout)
+    assert view.category_key == "colors"
+    assert sent[0].get("ephemeral") is True
+
+
 def test_card_helpers() -> None:
     assert cards.summarize([]) == "Not set"
     assert cards.summarize(["a", "b"]) == "a, b"
