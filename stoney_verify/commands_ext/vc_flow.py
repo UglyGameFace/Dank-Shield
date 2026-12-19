@@ -1617,7 +1617,7 @@ async def _vc_reissue_command(
                 )
                 new_view.add_item(
                     discord.ui.Button(
-                        label="⛔ Deny & Close (VC)",
+                        label="⛔ Deny & Close",
                         style=discord.ButtonStyle.danger,
                         custom_id=make_custom_id("vc_denyclose", new_token),
                     )

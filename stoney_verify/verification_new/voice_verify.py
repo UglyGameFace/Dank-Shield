@@ -393,7 +393,7 @@ def _build_ticket_vc_staff_controls(token: str) -> discord.ui.View:
     )
     view.add_item(
         discord.ui.Button(
-            label="⛔ Deny & Close (VC)",
+            label="⛔ Deny & Close",
             style=discord.ButtonStyle.danger,
             custom_id=make_custom_id("vc_denyclose", token),
         )
