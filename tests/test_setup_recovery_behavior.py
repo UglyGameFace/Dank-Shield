@@ -156,10 +156,10 @@ def test_repair_and_restart_actions_explain_destructive_scope() -> None:
 
     assert "Preview Cleanup" in labels
     assert "Safe Start Over" in labels
-    assert "Start Over & Remove Setup" in labels
-    assert "Clear Roles & Channels" in labels
-    assert "Clear Ticket Choices Only" in labels
-    assert "Restore Last Reset" in labels
+    assert "Full Start Over" in labels
+    assert "Clear Mappings" in labels
+    assert "Clear Tickets" in labels
+    assert "Restore Reset" in labels
     assert "Rebuild Ticket Choices" in labels
 
     assert "Reset Saved Setup Only" not in labels
@@ -170,7 +170,7 @@ def test_repair_and_restart_actions_explain_destructive_scope() -> None:
 def test_cleanup_preview_uses_plain_folder_language() -> None:
     labels = button_labels(cleanup.CleanupPreviewView())
 
-    assert "Remove Empty Setup Folders" in labels
+    assert "Remove Folders" in labels
     assert "Remove All Setup Items" in labels
     assert "Remove Empty Setup Categories" not in labels
     assert "Delete All Bot-Created Setup Items" not in labels

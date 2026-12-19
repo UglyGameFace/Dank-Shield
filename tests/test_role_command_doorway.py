@@ -112,7 +112,7 @@ def test_normal_members_only_receive_existing_self_service_roles() -> None:
 
 def test_direct_self_role_card_is_small_and_routes_back_to_canonical_center() -> None:
     labels = _labels(SelfServiceRoleView(1, 123))
-    assert labels == {"Add / Remove Role", "Roles & Profiles", "Close"}
+    assert labels == {"Add/Remove Role", "Roles & Profiles", "Close"}
 
 
 def test_role_center_separates_member_and_staff_community_pings_surfaces() -> None:
@@ -124,8 +124,8 @@ def test_role_center_separates_member_and_staff_community_pings_surfaces() -> No
             setup_manager=False,
         )
     )
-    assert "My Community & Pings" in member_labels
-    assert "Community & Pings Manager" not in member_labels
+    assert "My Community" in member_labels
+    assert "Pings Manager" not in member_labels
 
     staff_labels = _labels(
         RolesProfilesView(
@@ -136,12 +136,12 @@ def test_role_center_separates_member_and_staff_community_pings_surfaces() -> No
             section="staff",
         )
     )
-    assert "My Community & Pings" not in staff_labels
-    assert "Community & Pings Manager" in staff_labels
-    assert "Member Role Manager" in staff_labels
+    assert "My Community" not in staff_labels
+    assert "Pings Manager" in staff_labels
+    assert "Role Manager" in staff_labels
     role_labels = _labels(RolesProfilesView(1, staff=True, role_manager=True, setup_manager=True, section="roles"))
-    assert "Server Role Editor" in role_labels
-    assert "Server Role Editor" not in staff_labels
+    assert "Role Editor" in role_labels
+    assert "Role Editor" not in staff_labels
 
     limited_staff_labels = _labels(
         RolesProfilesView(
@@ -151,8 +151,8 @@ def test_role_center_separates_member_and_staff_community_pings_surfaces() -> No
             setup_manager=False,
         )
     )
-    assert "My Community & Pings" not in limited_staff_labels
-    assert "Community & Pings Manager" not in limited_staff_labels
+    assert "My Community" not in limited_staff_labels
+    assert "Pings Manager" not in limited_staff_labels
 
 
 def test_staff_community_pings_manager_reuses_canonical_manager() -> None:
@@ -161,8 +161,8 @@ def test_staff_community_pings_manager_reuses_canonical_manager() -> None:
     end = source.index("class RoleEditorHomeView", start)
     block = source[start:end]
 
-    assert 'label="My Community & Pings"' in block
-    assert 'label="Community & Pings Manager"' in block
+    assert 'label="My Community"' in block
+    assert 'label="Pings Manager"' in block
     assert "from .public_community_pings import open_community_ping_setup" in block
     assert "await open_community_ping_setup(interaction)" in block
 
