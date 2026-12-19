@@ -18,8 +18,8 @@ def test_member_setup_explains_eligibility_access_and_visibility_chain() -> None
     assert '**Eligibility prerequisite (optional):**' in source
     assert 'name="How Strict Gate works"' in source
     assert 'name="How Strict Gate works"' in source
-    assert 'label="Member Access Role"' in source
-    assert 'label="Eligibility Prerequisite"' in source
+    assert 'label="Access Role"' in source
+    assert 'label="Prerequisite"' in source
     assert "**1. Eligibility:**" in source
     assert "**2. Setup:**" in source
     assert "**3. Access:**" in source

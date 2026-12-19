@@ -93,12 +93,12 @@ def test_persistent_stop_control_and_search_safe_role_browser():
     labels = {b.label for b in user.children if isinstance(b, discord.ui.Button)}
     assert "Stop Stoners Heads-Up" in labels
     assert "Resume Stoners Heads-Up" not in labels
-    assert "Stop My Daily DMs" in labels
+    assert "Stop Daily DMs" in labels
     muted = settings.Personal420View(123, {"enabled": False}, guild_id=456, role_muted=True)
     muted_labels = {b.label for b in muted.children if isinstance(b, discord.ui.Button)}
     assert "Resume Stoners Heads-Up" in muted_labels
     assert "Stop Stoners Heads-Up" not in muted_labels
-    assert "Stop My Daily DMs" not in muted_labels
+    assert "Stop Daily DMs" not in muted_labels
     unknown = settings.Personal420View(123, None, guild_id=456)
     unknown_labels = {b.label for b in unknown.children if isinstance(b, discord.ui.Button)}
     assert "Stop Stoners Heads-Up" not in unknown_labels

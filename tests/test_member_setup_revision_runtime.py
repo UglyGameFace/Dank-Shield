@@ -251,9 +251,9 @@ def test_member_setup_manager_explains_prerequisite_vs_access_role_chain() -> No
     assert 'name="How Strict Gate works"' in RUNTIME
     assert '_strict_gate_flow_value(guild, state)' in RUNTIME
     assert "Dank Shield **does not grant** the eligibility prerequisite" in RUNTIME
-    assert 'label="Member Access Role"' in RUNTIME
-    assert 'label="Eligibility Prerequisite"' in RUNTIME
-    assert 'label="Clear Eligibility Rule"' in RUNTIME
+    assert 'label="Access Role"' in RUNTIME
+    assert 'label="Prerequisite"' in RUNTIME
+    assert 'label="Clear Prereq"' in RUNTIME
     assert "Dank Shield **grants/removes** this role automatically" in RUNTIME
     assert "member must **already have** this role" in RUNTIME
     assert "Dank Shield does **not** grant it" in RUNTIME
@@ -399,5 +399,5 @@ def test_member_setup_admin_hides_internal_panel_identity_copy() -> None:
     assert "Tracked message:" not in RUNTIME
     assert "Legacy/untracked" not in RUNTIME
     assert "canonical Member Setup & Profile panel" not in RUNTIME
-    assert "Connected — **Refresh Public Panel**" in RUNTIME
-    assert "Needs refresh — use **Refresh Public Panel**" in RUNTIME
+    assert "Connected — **Refresh Panel**" in RUNTIME
+    assert "Needs refresh — use **Refresh Panel**" in RUNTIME

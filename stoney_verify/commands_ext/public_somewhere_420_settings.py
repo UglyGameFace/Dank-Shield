@@ -238,7 +238,7 @@ class Personal420View(_OwnedView):
         for item in list(self.children):
             if not isinstance(item, discord.ui.Button):
                 continue
-            if item.label == "Stop My Daily DMs" and not (saved or {}).get("enabled"):
+            if item.label == "Stop Daily DMs" and not (saved or {}).get("enabled"):
                 self.remove_item(item)
             elif item.label in {"Stop Stoners Heads-Up", "Resume Stoners Heads-Up"}:
                 if not self.guild_id or role_muted is None:
@@ -248,11 +248,11 @@ class Personal420View(_OwnedView):
                 elif not role_muted and item.label == "Resume Stoners Heads-Up":
                     self.remove_item(item)
 
-    @discord.ui.button(label="Edit Timezone, City & DMs", emoji="🕓", style=discord.ButtonStyle.primary)
+    @discord.ui.button(label="Edit Preferences", emoji="🕓", style=discord.ButtonStyle.primary)
     async def edit(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         await interaction.response.send_modal(PersonalSettingsModal(self.owner_id, self.saved, origin=self.origin))
 
-    @discord.ui.button(label="Stop My Daily DMs", emoji="🔕", style=discord.ButtonStyle.danger)
+    @discord.ui.button(label="Stop Daily DMs", emoji="🔕", style=discord.ButtonStyle.danger)
     async def stop(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         await interaction.response.defer(ephemeral=True, thinking=True)
         cfg = self.saved or {}
@@ -405,7 +405,7 @@ class Staff420View(_OwnedView):
     async def _home(self, interaction: discord.Interaction) -> None:
         await open_staff_420(interaction, origin=self.origin)
 
-    @discord.ui.button(label="Announcement Channel", emoji="🔎", style=discord.ButtonStyle.primary, row=0)
+    @discord.ui.button(label="Announce Channel", emoji="🔎", style=discord.ButtonStyle.primary, row=0)
     async def channel(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         if interaction.guild is None or not interaction_has_manage_guild_authority(interaction):
             return await _reply(interaction, "You need server management permission.")
@@ -430,10 +430,10 @@ class Staff420View(_OwnedView):
         channel = current_text_channel(interaction)
         if channel is None:
             return await _reply(interaction, "Open this menu in the text channel you want, "
-                                "or use Announcement Channel to search.")
+                                "or use Announce Channel to search.")
         await _save_staff_420_channel(interaction, self.owner_id, channel, origin=self.origin)
 
-    @discord.ui.button(label="Timezone, Hours & Role", emoji="⚙️", style=discord.ButtonStyle.secondary, row=0)
+    @discord.ui.button(label="TZ, Hours & Role", emoji="⚙️", style=discord.ButtonStyle.secondary, row=0)
     async def settings(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         if not interaction_has_manage_guild_authority(interaction):
             return await _reply(interaction, "You need Manage Server permission.")

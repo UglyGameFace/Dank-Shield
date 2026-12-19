@@ -520,6 +520,14 @@ RECENT_UPDATES: tuple[RecentFeatureUpdate, ...] = (
     # Requests, Manage Routes, Choose Door, My Destinations, Post /
     # Refresh. Same buttons, same actions — display repair of
     # already-advertised flows, so no new entry here.
+    # 2026-12-18: Member Setup and 4:20 Settings button labels shortened
+    # again for the shared-row mobile band (19–28 visible chars sharing
+    # a row): Community/Pings, Profile & Sig, Confirm Choices, Access
+    # Role, Create Access, Prerequisite, Clear Prereq, Add Category,
+    # Clear Categories, Publish Rec., Publish Gated, Refresh Panel,
+    # Activate Gate, Suspend Gate, Edit Preferences, Stop Daily DMs,
+    # Announce Channel, TZ, Hours & Role. Same buttons, same actions —
+    # display repair of already-advertised flows, so no new entry here.
     # 2026-11-23: the share_router entry was rewritten in place for
     # Single-Door Mode (one entry per destination, per the convention
     # above). The headline stays pinned by the What's New embed test.
