@@ -1849,7 +1849,7 @@ def _advanced_section_embed(
     )
     embed.set_footer(
         text=(
-            "All Features & Settings • use Back to All Features to return"
+            "All Features & Settings • use Back to Features to return"
         )
     )
     return embed
@@ -3736,7 +3736,7 @@ class ManageSetupView(discord.ui.View):
         super().__init__(timeout=900)
 
     @discord.ui.button(
-        label="Change Setup Plan",
+        label="Change Plan",
         emoji="🧭",
         style=discord.ButtonStyle.primary,
         custom_id="dank_setup_manage:plan",
@@ -3751,7 +3751,7 @@ class ManageSetupView(discord.ui.View):
         await _open_choose_setup_type(interaction)
 
     @discord.ui.button(
-        label="All Features & Settings",
+        label="All Features",
         emoji="🧰",
         style=discord.ButtonStyle.primary,
         custom_id="dank_setup_manage:features",
@@ -3781,7 +3781,7 @@ class ManageSetupView(discord.ui.View):
         await _open_health_check(interaction)
 
     @discord.ui.button(
-        label="Repair or Restart Setup",
+        label="Repair / Restart",
         emoji="🧯",
         style=discord.ButtonStyle.danger,
         custom_id="dank_setup_manage:repair",
@@ -3853,7 +3853,7 @@ class AdvancedSettingsHubView(discord.ui.View):
         super().__init__(timeout=900)
 
     @discord.ui.button(
-        label="Setup Plan & Server Items",
+        label="Setup Plan Items",
         emoji="🧩",
         style=discord.ButtonStyle.primary,
         custom_id="dank_setup_features:core",
@@ -3886,7 +3886,7 @@ class AdvancedSettingsHubView(discord.ui.View):
         await _open_advanced_verification(interaction)
 
     @discord.ui.button(
-        label="Security & SpamGuard",
+        label="Security & Spam",
         emoji="🛡️",
         style=discord.ButtonStyle.primary,
         custom_id="dank_setup_features:security",
@@ -3936,7 +3936,7 @@ class AdvancedSettingsHubView(discord.ui.View):
         await open_member_lifecycle_setup(interaction)
 
     @discord.ui.button(
-        label="Profile Signatures",
+        label="Signatures",
         emoji="🪪",
         style=discord.ButtonStyle.secondary,
         custom_id="dank_setup_features:profiles",
@@ -3953,7 +3953,7 @@ class AdvancedSettingsHubView(discord.ui.View):
         await profile_card_setup_ui.open_profile_card_setup(interaction)
 
     @discord.ui.button(
-        label="Backups & History",
+        label="Backups/History",
         emoji="💾",
         style=discord.ButtonStyle.secondary,
         custom_id="dank_setup_features:history",
@@ -3968,7 +3968,7 @@ class AdvancedSettingsHubView(discord.ui.View):
         await _open_config_history(interaction)
 
     @discord.ui.button(
-        label="Back to Manage Setup",
+        label="Back to Manage",
         emoji="↩️",
         style=discord.ButtonStyle.secondary,
         custom_id="dank_setup_features:back",
@@ -4005,7 +4005,7 @@ class AdvancedCoreSetupView(discord.ui.View):
     def __init__(self) -> None:
         super().__init__(timeout=900)
 
-    @discord.ui.button(label="Choose Core Modules", emoji="🧩", style=discord.ButtonStyle.primary, custom_id="dank_setup_core:services", row=0)
+    @discord.ui.button(label="Core Modules", emoji="🧩", style=discord.ButtonStyle.primary, custom_id="dank_setup_core:services", row=0)
     async def services(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         _ = button
         await _open_services(interaction)
@@ -4020,7 +4020,7 @@ class AdvancedCoreSetupView(discord.ui.View):
         _ = button
         await _open_existing_server(interaction, parent="core")
 
-    @discord.ui.button(label="Back to All Features", emoji="↩️", style=discord.ButtonStyle.secondary, custom_id="dank_setup_core:back", row=2)
+    @discord.ui.button(label="Back to Features", emoji="↩️", style=discord.ButtonStyle.secondary, custom_id="dank_setup_core:back", row=2)
     async def back(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         _ = button
         await _open_advanced_settings(interaction)
@@ -4055,7 +4055,7 @@ class AdvancedMemberExperienceView(discord.ui.View):
         _ = button
         await _open_timers_behavior(interaction)
 
-    @discord.ui.button(label="Back to All Features", emoji="↩️", style=discord.ButtonStyle.secondary, custom_id="dank_setup_tickets:back", row=2)
+    @discord.ui.button(label="Back to Features", emoji="↩️", style=discord.ButtonStyle.secondary, custom_id="dank_setup_tickets:back", row=2)
     async def back(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         _ = button
         await _open_advanced_settings(interaction)
@@ -4075,7 +4075,7 @@ class AdvancedVerificationView(discord.ui.View):
     def __init__(self) -> None:
         super().__init__(timeout=900)
 
-    @discord.ui.button(label="Choose Core Modules", emoji="✅", style=discord.ButtonStyle.primary, custom_id="dank_setup_verify:features", row=0)
+    @discord.ui.button(label="Core Modules", emoji="✅", style=discord.ButtonStyle.primary, custom_id="dank_setup_verify:features", row=0)
     async def features(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         _ = button
         await _open_services(interaction)
@@ -4090,7 +4090,7 @@ class AdvancedVerificationView(discord.ui.View):
         _ = button
         await _open_timers_behavior(interaction)
 
-    @discord.ui.button(label="Review Old Voice Items", emoji="🎙️", style=discord.ButtonStyle.secondary, custom_id="dank_setup_verify:legacy_voice", row=1)
+    @discord.ui.button(label="Old Voice Items", emoji="🎙️", style=discord.ButtonStyle.secondary, custom_id="dank_setup_verify:legacy_voice", row=1)
     async def legacy_voice_items(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         _ = button
         from stoney_verify import setup_legacy_voice_cleanup_ui
@@ -4099,7 +4099,7 @@ class AdvancedVerificationView(discord.ui.View):
             interaction
         )
 
-    @discord.ui.button(label="Back to All Features", emoji="↩️", style=discord.ButtonStyle.secondary, custom_id="dank_setup_verify:back", row=2)
+    @discord.ui.button(label="Back to Features", emoji="↩️", style=discord.ButtonStyle.secondary, custom_id="dank_setup_verify:back", row=2)
     async def back(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         _ = button
         await _open_advanced_settings(interaction)
@@ -4119,7 +4119,7 @@ class AdvancedSecurityView(discord.ui.View):
     def __init__(self) -> None:
         super().__init__(timeout=900)
 
-    @discord.ui.button(label="Protection Center", emoji="🛡️", style=discord.ButtonStyle.primary, custom_id="dank_setup_security:protection", row=0)
+    @discord.ui.button(label="Protection", emoji="🛡️", style=discord.ButtonStyle.primary, custom_id="dank_setup_security:protection", row=0)
     async def protection(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         _ = button
         await _open_protection_options(interaction)
@@ -4134,7 +4134,7 @@ class AdvancedSecurityView(discord.ui.View):
         _ = button
         await _open_permission_repair(interaction)
 
-    @discord.ui.button(label="Back to All Features", emoji="↩️", style=discord.ButtonStyle.secondary, custom_id="dank_setup_security:back", row=2)
+    @discord.ui.button(label="Back to Features", emoji="↩️", style=discord.ButtonStyle.secondary, custom_id="dank_setup_security:back", row=2)
     async def back(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         _ = button
         await _open_advanced_settings(interaction)
@@ -4154,12 +4154,12 @@ class AdvancedLogsActivityView(discord.ui.View):
     def __init__(self) -> None:
         super().__init__(timeout=900)
 
-    @discord.ui.button(label="Choose What Gets Logged", emoji="🧾", style=discord.ButtonStyle.primary, custom_id="dank_setup_logs:events", row=0)
+    @discord.ui.button(label="What Gets Logged", emoji="🧾", style=discord.ButtonStyle.primary, custom_id="dank_setup_logs:events", row=0)
     async def modlog_tracking(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         _ = button
         await _open_modlog_tracking(interaction)
 
-    @discord.ui.button(label="Check Activity Access", emoji="🔐", style=discord.ButtonStyle.secondary, custom_id="dank_setup_logs:access", row=0)
+    @discord.ui.button(label="Check Access", emoji="🔐", style=discord.ButtonStyle.secondary, custom_id="dank_setup_logs:access", row=0)
     async def bot_access(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         _ = button
         await _open_bot_access_check(interaction, parent="logs")
@@ -4169,7 +4169,7 @@ class AdvancedLogsActivityView(discord.ui.View):
         _ = button
         await _open_existing_server(interaction, parent="logs")
 
-    @discord.ui.button(label="Back to All Features", emoji="↩️", style=discord.ButtonStyle.secondary, custom_id="dank_setup_logs:back", row=2)
+    @discord.ui.button(label="Back to Features", emoji="↩️", style=discord.ButtonStyle.secondary, custom_id="dank_setup_logs:back", row=2)
     async def back(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         _ = button
         await _open_advanced_settings(interaction)
@@ -4203,7 +4203,7 @@ class AdvancedAppearanceView(discord.ui.View):
         from . import public_design_bridge
         await public_design_bridge.open_design_studio_from_setup(interaction)
 
-    @discord.ui.button(label="Back to All Features", emoji="↩️", style=discord.ButtonStyle.secondary, custom_id="dank_setup_design:back", row=1)
+    @discord.ui.button(label="Back to Features", emoji="↩️", style=discord.ButtonStyle.secondary, custom_id="dank_setup_design:back", row=1)
     async def back(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         _ = button
         await _open_advanced_settings(interaction)
@@ -4228,7 +4228,7 @@ class AdvancedDangerZoneView(discord.ui.View):
         _ = button
         await _open_recovery_center(interaction)
 
-    @discord.ui.button(label="Back to Manage Setup", emoji="↩️", style=discord.ButtonStyle.secondary, custom_id="dank_setup_repair:back", row=1)
+    @discord.ui.button(label="Back to Manage", emoji="↩️", style=discord.ButtonStyle.secondary, custom_id="dank_setup_repair:back", row=1)
     async def back(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         _ = button
         await _open_manage_setup(interaction)

@@ -79,7 +79,7 @@ def test_welcome_and_profiles_are_separate_ui_destinations() -> None:
     welcome_source = (ROOT / "stoney_verify/welcome_setup_ui.py").read_text(encoding="utf-8")
     studio_source = (ROOT / "stoney_verify/welcome_card_studio_ui.py").read_text(encoding="utf-8")
     assert 'label="Welcome & Join"' in setup_source
-    assert 'label="Profile Signatures"' in setup_source
+    assert 'label="Signatures"' in setup_source
     assert "Add Welcome Channel" not in profile_source
     assert "Live join card" in welcome_source
     assert 'label="Join Card Studio"' in welcome_source

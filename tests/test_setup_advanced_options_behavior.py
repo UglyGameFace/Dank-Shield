@@ -97,10 +97,10 @@ def test_advanced_settings_aliases_the_single_compact_manager() -> None:
 
 def test_legacy_focused_submenus_keep_existing_tools() -> None:
     assert labels(recommend.AdvancedCoreSetupView()) == {
-        "Choose Core Modules",
+        "Core Modules",
         "Timers & Rules",
         "Choose Roles & Channels",
-        "Back to All Features",
+        "Back to Features",
         "Setup Home",
         "Close",
     }
@@ -108,44 +108,44 @@ def test_legacy_focused_submenus_keep_existing_tools() -> None:
         "Ticket Choices",
         "Roles & Channels",
         "Timers & Rules",
-        "Back to All Features",
+        "Back to Features",
         "Setup Home",
         "Close",
     }
     assert labels(recommend.AdvancedVerificationView()) == {
-        "Choose Core Modules",
+        "Core Modules",
         "Roles & Channels",
         "Timers & Rules",
-        "Review Old Voice Items",
-        "Back to All Features",
+        "Old Voice Items",
+        "Back to Features",
         "Setup Home",
         "Close",
     }
     assert labels(recommend.AdvancedSecurityView()) == {
-        "Protection Center",
+        "Protection",
         "Check Bot Access",
         "Fix Channel Permissions",
-        "Back to All Features",
+        "Back to Features",
         "Setup Home",
         "Close",
     }
     assert labels(recommend.AdvancedLogsActivityView()) == {
-        "Choose What Gets Logged",
-        "Check Activity Access",
+        "What Gets Logged",
+        "Check Access",
         "Log Channels",
-        "Back to All Features",
+        "Back to Features",
         "Setup Home",
         "Close",
     }
     assert labels(recommend.AdvancedAppearanceView()) == {
         "Open Server Design",
-        "Back to All Features",
+        "Back to Features",
         "Setup Home",
         "Close",
     }
     assert labels(recommend.AdvancedDangerZoneView()) == {
         "Repair & Restart Tools",
-        "Back to Manage Setup",
+        "Back to Manage",
         "Setup Home",
         "Close",
     }
@@ -158,7 +158,7 @@ def test_advanced_section_footer_matches_back_button_label() -> None:
         items=("Test",),
     )
     footer = str(embed.footer.text or "")
-    assert "Back to All Features" in footer
+    assert "Back to Features" in footer
     assert "Back to All Features & Settings" not in footer
 
 
