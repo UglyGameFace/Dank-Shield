@@ -485,7 +485,7 @@ class SoundDetailView(_PrivateView):
         super().__init__(owner_id, guild_id)
         self.sound_id = sound_id
 
-    @discord.ui.button(label="Edit name / emoji / volume", emoji="✏️", style=discord.ButtonStyle.primary)
+    @discord.ui.button(label="Edit Name/Emoji", emoji="✏️", style=discord.ButtonStyle.primary)
     async def edit(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         if not await _require(interaction, "manage"):
             return

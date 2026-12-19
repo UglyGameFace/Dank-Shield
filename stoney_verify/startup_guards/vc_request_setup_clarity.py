@@ -492,7 +492,7 @@ def _build_staff_panel_view(vc_flow: Any, token: str) -> discord.ui.View:
 
     view = discord.ui.View(timeout=None)
     view.add_item(discord.ui.Button(label="✅ Accept VC Verify", style=discord.ButtonStyle.success, custom_id=make_custom_id("vc_accept", str(token))))
-    view.add_item(discord.ui.Button(label="🔁 Ask for Upload Instead", style=discord.ButtonStyle.secondary, custom_id=make_custom_id("vc_upload", str(token))))
+    view.add_item(discord.ui.Button(label="🔁 Ask for Upload", style=discord.ButtonStyle.secondary, custom_id=make_custom_id("vc_upload", str(token))))
     view.add_item(discord.ui.Button(label="♻️ Reissue Token", style=discord.ButtonStyle.secondary, custom_id=make_custom_id("vc_reissue", str(token))))
     return view
 

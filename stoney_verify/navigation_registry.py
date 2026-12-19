@@ -584,6 +584,23 @@ RECENT_UPDATES: tuple[RecentFeatureUpdate, ...] = (
     # Find by ID, Ban/Unban ID, Enforcement, Add Channel, Protect
     # Channel, Restore View, Intelligence. Same buttons, same actions —
     # display repair of already-advertised flows, so no new entry here.
+    # 2026-12-18: font tools, service modes, studios, toke, birthdays,
+    # search-safe naming and the misc tail button labels shortened for
+    # the shared-row mobile band (19–28 visible chars sharing a row):
+    # Refresh Panel, Edit First, Remove Birthday, Announce Channel,
+    # Birthday Role, Welcome Studio, Clear Font, Create & Wear,
+    # Purge-Safe, Correct/Withdraw, Preview Repair, Keep Full Style,
+    # Repair Next 25, Search-Safe, Refresh Clock, My Reminders, 4:20
+    # Setup, Edit Name/Emoji, Soundboard, Join/Exit Cards, Collapse,
+    # Invite Shield, Ask for Upload, Stop Sends, Hourly Updates,
+    # Sticky Posts, Use This Channel, Remove Name, Restore Name, Apply
+    # Renames, Font Settings, Undo Rename, Apply Next Batch, Preview
+    # Renames, Auto-Fix Font, Style Name, Text Only, Enable Guard,
+    # Disable Guard, Own Invites, Advanced Panel, Add Choice, Default
+    # VC, Community & Pings, Post No Media, Owner Emergency, Suggest
+    # Tag, Import Join Look, Reset Defaults. Same buttons, same
+    # actions — display repair of already-advertised flows, so no new
+    # entry here.
     # 2026-11-23: the share_router entry was rewritten in place for
     # Single-Door Mode (one entry per destination, per the convention
     # above). The headline stays pinned by the What's New embed test.

@@ -26,7 +26,7 @@ def test_self_roles_applies_profile_tag_guard_before_registration() -> None:
 def test_profile_panel_and_editor_get_review_only_suggestion_buttons() -> None:
     assert "ProfilePanelViewWithTagSuggestions" in GUARD
     assert "ProfileEditViewWithTagSuggestions" in GUARD
-    assert "Suggest Profile Tag" in GUARD
+    assert "Suggest Tag" in GUARD
     assert "suggest_role" in GUARD
     assert "never creates or assigns" in GUARD
     assert "await guild.create_role" not in GUARD

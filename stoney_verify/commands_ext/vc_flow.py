@@ -512,7 +512,7 @@ def _build_staff_vc_request_view(token: str) -> discord.ui.View:
     )
     staff_view.add_item(
         discord.ui.Button(
-            label="🔁 Ask for Upload Instead",
+            label="🔁 Ask for Upload",
             style=discord.ButtonStyle.secondary,
             custom_id=make_custom_id("vc_upload", token),
         )

@@ -104,7 +104,7 @@ def _retitle_profile_tags_button(view: discord.ui.View, prefix: str) -> None:
 
 def _suggest_button(prefix: str, *, row: int) -> discord.ui.Button:
     return discord.ui.Button(
-        label="Suggest Profile Tag",
+        label="Suggest Tag",
         emoji="💡",
         style=discord.ButtonStyle.secondary,
         custom_id=f"{prefix}suggest_role",
@@ -228,7 +228,7 @@ def _patch_embeds(profile: Any) -> None:
         embed = original_panel_embed(guild, *args, **kwargs) if callable(original_panel_embed) else discord.Embed()
         embed.add_field(
             name="Missing profile tag?",
-            value="Use **Suggest Profile Tag**. Staff or the owner reviews it before anything is created or offered.",
+            value="Use **Suggest Tag**. Staff or the owner reviews it before anything is created or offered.",
             inline=False,
         )
         return embed

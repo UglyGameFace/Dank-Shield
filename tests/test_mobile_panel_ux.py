@@ -382,7 +382,7 @@ def test_setup_and_trusted_advert_buttons_are_partitioned_not_deleted():
         panel = ads.TrustedAdsView(10, guild, 123, rules=[], section=section)
         # Picker migration slice 8: the section select is a house picker
         # opened by the "Switch Section" button.
-        assert _buttons(panel) == set(names) | {"Refresh", "Back to Invite Shield", "Switch Section"}
+        assert _buttons(panel) == set(names) | {"Refresh", "Invite Shield", "Switch Section"}
         _assert_compact(panel)
         embed = ads._embed(guild, 123, [], section=section)
         assert len(embed.fields) <= 3

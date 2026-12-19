@@ -61,7 +61,7 @@ def test_private_ui_attached_to_existing_post_manager():
     assert any(getattr(item,"label","")=="Choose a Post" for item in empty.children)
     assert LiveTextSelect(session,[]).options[0].value=="none"
     choice=LiveTextChoice(session,"1:2")
-    assert {"Enable Hourly Updates","Disable Updates"} <= {
+    assert {"Hourly Updates","Disable Updates"} <= {
         getattr(x,"label","") for x in choice.children
     }
 

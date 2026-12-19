@@ -281,7 +281,7 @@ class SearchSafeHomeView(discord.ui.View):
         )
 
     @discord.ui.button(
-        label="Preview Search-Safe Repair",
+        label="Preview Repair",
         emoji="🔎",
         style=discord.ButtonStyle.primary,
         custom_id="dank_design_search_safe:preview",
@@ -306,7 +306,7 @@ class SearchSafeHomeView(discord.ui.View):
         )
 
     @discord.ui.button(
-        label="Preserve Full Styling",
+        label="Keep Full Style",
         emoji="🎨",
         style=discord.ButtonStyle.secondary,
         custom_id="dank_design_search_safe:preserve",
@@ -356,7 +356,7 @@ class SearchSafePreviewView(discord.ui.View):
         self.apply.disabled = not bool(self.reviewed_rows)
 
     @discord.ui.button(
-        label="Enable + Repair Next 25",
+        label="Repair Next 25",
         emoji="✅",
         style=discord.ButtonStyle.success,
         custom_id="dank_design_search_safe:apply",
@@ -443,7 +443,7 @@ class SearchSafeResultView(discord.ui.View):
         )
 
     @discord.ui.button(
-        label="Back to Search-Safe Naming",
+        label="Search-Safe",
         emoji="⬅️",
         style=discord.ButtonStyle.secondary,
         custom_id="dank_design_search_safe:result_back",

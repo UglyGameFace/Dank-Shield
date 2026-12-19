@@ -444,7 +444,7 @@ def test_every_review_control_dispatches_and_responds(monkeypatch: pytest.Monkey
             "Next",
             "Previous",
             "Notice Review",
-            "Notice Purge-Safe",
+            "Purge-Safe",
             "Notice Manual",
             "Notice Results",
             "Locked Users",

@@ -43,7 +43,7 @@ def _patch_embed(font_guard: Any) -> None:
             "This only saves settings and updates the preview.\n\n"
             "**Step 2 — Rename existing channels:** press **Preview & Apply Channel Renames**. "
             "You will see the exact rename plan before anything changes.\n\n"
-            "**Step 3 — Undo:** after applying, use **Undo Last Font Rename** if needed."
+            "**Step 3 — Undo:** after applying, use **Undo Rename** if needed."
         )
         try:
             for index, field in enumerate(list(embed.fields)):

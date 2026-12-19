@@ -173,7 +173,7 @@ def test_status_and_cancel_are_staff_only_and_old_cleanup_independent():
     assert "Bulk Progress" in labels
     assert "Cancel Bulk" in labels
     assert "Enable Cleanup" in labels
-    assert "Collapse Previews" in labels
+    assert "Collapse" in labels
     assert len(labels) <= 25
     modal = ui.TrustedPreviewModal(OWNER, channel_id=CHANNEL, bot_id=BOT)
     assert len(modal.action.label) <= 45

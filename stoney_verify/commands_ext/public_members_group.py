@@ -1876,7 +1876,7 @@ class MemberActivityReviewView(discord.ui.View):
         preset_90_button = discord.ui.Button(label="90d", emoji="🎯", style=discord.ButtonStyle.secondary, custom_id=f"{MEMBER_REVIEW_CUSTOM_ID_PREFIX}p90", row=3)
         preset_180_button = discord.ui.Button(label="180d", emoji="🧊", style=discord.ButtonStyle.secondary, custom_id=f"{MEMBER_REVIEW_CUSTOM_ID_PREFIX}p180", row=3)
         notice_review_button = discord.ui.Button(label="Notice Review", emoji="📣", style=discord.ButtonStyle.primary, custom_id=f"{MEMBER_REVIEW_CUSTOM_ID_PREFIX}notice_review", row=4)
-        notice_purge_button = discord.ui.Button(label="Notice Purge-Safe", emoji="⚠️", style=discord.ButtonStyle.secondary, custom_id=f"{MEMBER_REVIEW_CUSTOM_ID_PREFIX}notice_purge", row=4)
+        notice_purge_button = discord.ui.Button(label="Purge-Safe", emoji="⚠️", style=discord.ButtonStyle.secondary, custom_id=f"{MEMBER_REVIEW_CUSTOM_ID_PREFIX}notice_purge", row=4)
         notice_manual_button = discord.ui.Button(label="Notice Manual", emoji="📩", style=discord.ButtonStyle.secondary, custom_id=f"{MEMBER_REVIEW_CUSTOM_ID_PREFIX}notice_manual", row=4)
         notice_results_button = discord.ui.Button(label="Notice Results", emoji="📊", style=discord.ButtonStyle.secondary, custom_id=f"{MEMBER_REVIEW_CUSTOM_ID_PREFIX}notice_results", row=4)
 

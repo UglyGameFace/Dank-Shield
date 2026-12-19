@@ -62,7 +62,7 @@ def _hub_embed() -> discord.Embed:
             "**Design Studio** — channel and category appearance.\n"
             "**Soundboard Studio** — native Discord sounds.\n"
             "**Live Captions** — text captions for voice chat.\n"
-            "**Join & Exit Cards** — the cards members see when they arrive or leave."
+            "**Join/Exit Cards** — the cards members see when they arrive or leave."
         ),
         color=discord.Color.blurple(),
     )
@@ -101,7 +101,7 @@ class StudioHubView(_OwnedView):
         _ = button
         await _open_feature(interaction, "server_design")
 
-    @discord.ui.button(label="Soundboard Studio", emoji="🔊", style=discord.ButtonStyle.secondary, custom_id="dank:studios:soundboard:v1", row=0)
+    @discord.ui.button(label="Soundboard", emoji="🔊", style=discord.ButtonStyle.secondary, custom_id="dank:studios:soundboard:v1", row=0)
     async def soundboard_studio(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         _ = button
         await _open_feature(interaction, "soundboard_studio")
@@ -111,7 +111,7 @@ class StudioHubView(_OwnedView):
         _ = button
         await _open_feature(interaction, "live_captions")
 
-    @discord.ui.button(label="Join & Exit Cards", emoji="👋", style=discord.ButtonStyle.secondary, custom_id="dank:studios:cards:v1", row=1)
+    @discord.ui.button(label="Join/Exit Cards", emoji="👋", style=discord.ButtonStyle.secondary, custom_id="dank:studios:cards:v1", row=1)
     async def cards(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         _ = button
         await _private(

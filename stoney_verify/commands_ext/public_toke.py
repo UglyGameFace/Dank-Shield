@@ -634,7 +634,7 @@ class TokeHomeView(discord.ui.View):
         self.owner_id = int(owner_id)
         if not can_manage:
             for item in list(self.children):
-                if isinstance(item, discord.ui.Button) and item.label == "Server 4:20 Setup":
+                if isinstance(item, discord.ui.Button) and item.label == "4:20 Setup":
                     self.remove_item(item)
 
     async def interaction_check(self, interaction: discord.Interaction) -> bool:
@@ -649,7 +649,7 @@ class TokeHomeView(discord.ui.View):
         # permissions, cooldowns and the normal GIF composer before publishing.
         await _open_toke_command_impl(interaction)
 
-    @discord.ui.button(label="My 4:20 Reminders", emoji="🔔", style=discord.ButtonStyle.primary, row=0)
+    @discord.ui.button(label="My Reminders", emoji="🔔", style=discord.ButtonStyle.primary, row=0)
     async def reminders(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         from .public_somewhere_420_settings import open_personal_420
         await open_personal_420(interaction, origin="toke")
@@ -666,7 +666,7 @@ class TokeHomeView(discord.ui.View):
         from .public_somewhere_420 import open_somewhere_420
         await open_somewhere_420(interaction)
 
-    @discord.ui.button(label="Server 4:20 Setup", emoji="⚙️", style=discord.ButtonStyle.secondary, row=1)
+    @discord.ui.button(label="4:20 Setup", emoji="⚙️", style=discord.ButtonStyle.secondary, row=1)
     async def server(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         # The existing staff editor independently checks Manage Server on click.
         from .public_somewhere_420_settings import open_staff_420
@@ -684,10 +684,10 @@ async def open_toke_home(interaction: discord.Interaction) -> None:
         description=(
             "**Start Sesh** to call the configured opt-in crowd and add an optional GIF. "
             "Posting still requires the server's Toke starter role.\n\n"
-            "**My 4:20 Reminders** to set your timezone and optional daily private reminder.\n"
+            "**My Reminders** to set your timezone and optional daily private reminder.\n"
             "**Join Active Sesh** to jump to a sesh that is already running.\n"
             "**World 4:20 Clock** to see where it's 4:20 right now."
-            + ("\n**Server 4:20 Setup** to manage daily announcements." if manager else "")
+            + ("\n**4:20 Setup** to manage daily announcements." if manager else "")
         ),
         color=discord.Color.green(),
     )
@@ -806,7 +806,7 @@ async def _open_toke_command_impl(
             )
         draft = pending_for(guild.id, member.id)
         if draft is not None:
-            return await _reply(interaction, "You already have a Toke draft waiting for a GIF. Use its Post Without Media or Cancel button.")
+            return await _reply(interaction, "You already have a Toke draft waiting for a GIF. Use its Post No Media or Cancel button.")
         compose = begin_capture(
             guild.id, member.id, source.id, channel.id, clean_message,
             voice_channel_id=int(voice.id) if voice is not None else 0,
@@ -815,7 +815,7 @@ async def _open_toke_command_impl(
             "💨 **Toke is ready.** Send a GIF or picture using Discord's normal message box "
             "in this channel within 90 seconds. Dank Shield will create the sesh card and "
             "remove your temporary GIF message only after it posts successfully. "
-            "Or tap **Post Without Media**.",
+            "Or tap **Post No Media**.",
             view=compose, ephemeral=True,
             allowed_mentions=discord.AllowedMentions.none(),
         )

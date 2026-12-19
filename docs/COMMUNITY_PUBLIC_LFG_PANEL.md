@@ -11,7 +11,7 @@ This is **not** a fake always-online claim or a raw Discord presence tracker. Th
 1. Open `/dank → Community Hub → Staff Dashboard → Public LFG Panel` with Manage Server permission.
 2. Tap **Use This Channel** to post where you ran the command, or **Choose Channel** for the existing shared Search-Safe text channel picker. It recognizes styled names, emojis and IDs.
 3. Confirm Dank Shield can View Channel, Send Messages, Embed Links and Read Message History. A single shared panel message is posted, and its channel/message IDs are persisted under `community_hub_public_lfg_panel_v1` using guild-config compare-and-swap.
-4. Staff can **Refresh Live Panel**, **Remove Panel**, or move it with Use This Channel/Choose Channel. Moving installs the new message first, saves its ID, and only then attempts to delete the old bot-authored panel. A concurrent second install cannot create a second accepted public panel.
+4. Staff can **Refresh Panel**, **Remove Panel**, or move it with Use This Channel/Choose Channel. Moving installs the new message first, saves its ID, and only then attempts to delete the old bot-authored panel. A concurrent second install cannot create a second accepted public panel.
 5. The same view is registered on boot with `timeout=None` and stable custom IDs. Restarts do not strand the panel's buttons. When staff removes/moves a panel, the old message's interaction guard no longer authorizes its buttons.
 
 ## Buttons members see

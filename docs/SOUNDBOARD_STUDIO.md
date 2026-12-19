@@ -18,7 +18,7 @@ expires in 10 minutes. Prepared sound bytes are discarded on timeout or cancel.
 
 ## Browse and manage
 
-Open `/dank home` → **Voice & Accessibility** → **Soundboard Studio**,
+Open `/dank home` → **Voice & Accessibility** → **Soundboard**,
 or use Find Feature and search for *soundboard*.
 
 The Studio browses Discord's actual server sound list, with pagination and

@@ -177,13 +177,13 @@ async def preview_font_renames_embed(guild: discord.Guild, user_id: int, options
     embed.add_field(name="Changes found", value=str(len(plan)), inline=True)
     embed.add_field(name="Safety cap", value=str(MAX_PLAN_ITEMS), inline=True)
     embed.add_field(name="Preview", value=_plan_text(plan), inline=False)
-    embed.set_footer(text="Review this first. Press Apply Previewed Renames only when it looks right.")
+    embed.set_footer(text="Review this first. Press Apply Renames only when it looks right.")
     return embed, plan
 
 
 class FontRenamePreviewButton(discord.ui.Button):
     def __init__(self, *, row: int = 3) -> None:
-        super().__init__(label="Preview Channel Renames", emoji="👀", style=discord.ButtonStyle.success, custom_id="dank_setup_font:preview_renames", row=row)
+        super().__init__(label="Preview Renames", emoji="👀", style=discord.ButtonStyle.success, custom_id="dank_setup_font:preview_renames", row=row)
 
     async def callback(self, interaction: discord.Interaction) -> None:  # type: ignore[override]
         if not await _require_setup(interaction):
@@ -202,7 +202,7 @@ class FontRenameConfirmView(discord.ui.View):
         super().__init__(timeout=900)
         self.apply_preview.disabled = not enabled
 
-    @discord.ui.button(label="Apply Previewed Renames", emoji="✅", style=discord.ButtonStyle.danger, custom_id="dank_setup_font:apply_preview", row=0)
+    @discord.ui.button(label="Apply Renames", emoji="✅", style=discord.ButtonStyle.danger, custom_id="dank_setup_font:apply_preview", row=0)
     async def apply_preview(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         if not await _require_setup(interaction):
             return
@@ -252,10 +252,10 @@ class FontRenameConfirmView(discord.ui.View):
         if failed:
             embed.add_field(name="Skipped / failed", value="\n".join(failed[:10])[:1024], inline=False)
         if undo_plan:
-            embed.add_field(name="Undo available", value="Use **Undo Last Font Rename** if this needs to be rolled back.", inline=False)
+            embed.add_field(name="Undo available", value="Use **Undo Rename** if this needs to be rolled back.", inline=False)
         await interaction.edit_original_response(embed=embed, view=FontRenameDoneView(can_undo=bool(undo_plan)))
 
-    @discord.ui.button(label="Back to Font Settings", emoji="⬅️", style=discord.ButtonStyle.secondary, custom_id="dank_setup_font:back_to_fonts", row=0)
+    @discord.ui.button(label="Font Settings", emoji="⬅️", style=discord.ButtonStyle.secondary, custom_id="dank_setup_font:back_to_fonts", row=0)
     async def back_to_fonts(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         if not await _require_setup(interaction):
             return
@@ -272,7 +272,7 @@ class FontRenameDoneView(discord.ui.View):
         super().__init__(timeout=900)
         self.undo_last.disabled = not can_undo
 
-    @discord.ui.button(label="Undo Last Font Rename", emoji="↩️", style=discord.ButtonStyle.danger, custom_id="dank_setup_font:undo_last", row=0)
+    @discord.ui.button(label="Undo Rename", emoji="↩️", style=discord.ButtonStyle.danger, custom_id="dank_setup_font:undo_last", row=0)
     async def undo_last(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         if not await _require_setup(interaction):
             return
@@ -317,7 +317,7 @@ class FontRenameDoneView(discord.ui.View):
             embed.add_field(name="Skipped / failed", value="\n".join(failed[:10])[:1024], inline=False)
         await interaction.edit_original_response(embed=embed, view=FontRenameDoneView(can_undo=False))
 
-    @discord.ui.button(label="Back to Font Settings", emoji="🔤", style=discord.ButtonStyle.secondary, custom_id="dank_setup_font:done_back", row=0)
+    @discord.ui.button(label="Font Settings", emoji="🔤", style=discord.ButtonStyle.secondary, custom_id="dank_setup_font:done_back", row=0)
     async def done_back(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         if not await _require_setup(interaction):
             return

@@ -144,8 +144,8 @@ HELP_GUIDES: dict[str, HelpGuide] = {
         "Only ping members through their configured opt-in community roles."),
     "somewhere_420": HelpGuide(
         "See where it is 4:20 and join or start a session.",
-        ("Open It's 4:20 Somewhere and use Refresh World Clock if needed.",
-         "Choose Start /toke to celebrate; Post Without Media makes a text-only sesh.",
+        ("Open It's 4:20 Somewhere and use Refresh Clock if needed.",
+         "Choose Start /toke to celebrate; Post No Media makes a text-only sesh.",
          "Use My 4:20 Preferences to manage your participation and notification choices."),
         "World-clock viewing alone does not start or send a session.",
         "Use the staff-only server settings for server-wide posting behavior."),
@@ -188,7 +188,7 @@ HELP_GUIDES: dict[str, HelpGuide] = {
         "Open every Dank Shield studio from one place.",
         ("Open Studio Hub.",
          "Choose Post Builder, Design Studio, Soundboard Studio or Live Captions to open that studio directly.",
-         "Choose Join & Exit Cards, then Join Card Studio or Exit Card Studio, to design the member join and exit cards."),
+         "Choose Join/Exit Cards, then Join Card Studio or Exit Card Studio, to design the member join and exit cards."),
         "Each studio opens with its own settings and permission checks, exactly as when opened from its own menu entry.",
         "Staff studios still require the same permissions as before; the hub only gathers the doors in one place."),
     "soundboard_studio": HelpGuide(

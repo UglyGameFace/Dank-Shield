@@ -245,7 +245,7 @@ async def join_active_sesh(interaction: discord.Interaction) -> None:
             continue
         visible.append(session)
     if not visible:
-        return await _feedback(interaction, "No active sesh is visible to you. Use Start /toke to call one (Post Without Media for a text-only sesh).")
+        return await _feedback(interaction, "No active sesh is visible to you. Use Start /toke to call one (Post No Media for a text-only sesh).")
     current = max(visible, key=lambda item: float(item.get("created_at") or 0))
     channel_id = int(current.get("channel_id") or 0)
     message_id = int(current.get("message_id") or 0)
@@ -267,7 +267,7 @@ class Somewhere420View(discord.ui.View):
             return False
         return True
 
-    @discord.ui.button(label="Refresh World Clock", emoji="🔄", style=discord.ButtonStyle.primary, row=0)
+    @discord.ui.button(label="Refresh Clock", emoji="🔄", style=discord.ButtonStyle.primary, row=0)
     async def refresh(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         await _show_board(interaction, hour=self.hour, owner_id=self.owner_id)
 
@@ -287,12 +287,12 @@ class Somewhere420View(discord.ui.View):
     async def join(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         await join_active_sesh(interaction)
 
-    @discord.ui.button(label="My 4:20 Reminders", emoji="⭐", style=discord.ButtonStyle.secondary, row=3)
+    @discord.ui.button(label="My Reminders", emoji="⭐", style=discord.ButtonStyle.secondary, row=3)
     async def personal(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         from .public_somewhere_420_settings import open_personal_420
         await open_personal_420(interaction, origin="world")
 
-    @discord.ui.button(label="Server 4:20 Setup", emoji="⚙️", style=discord.ButtonStyle.secondary, row=3)
+    @discord.ui.button(label="4:20 Setup", emoji="⚙️", style=discord.ButtonStyle.secondary, row=3)
     async def staff(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         from .public_somewhere_420_settings import open_staff_420
         await open_staff_420(interaction, origin="world")

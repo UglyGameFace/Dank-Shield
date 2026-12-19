@@ -181,7 +181,7 @@ class LiveTextChoice(_StudioView):
             "✅ Hourly Live Text enabled for this existing post." if enable
             else "✅ Hourly Live Text disabled. Existing message remains.")
 
-    @discord.ui.button(label="Enable Hourly Updates",emoji="✅",style=discord.ButtonStyle.success)
+    @discord.ui.button(label="Hourly Updates",emoji="✅",style=discord.ButtonStyle.success)
     async def enable(self,interaction: discord.Interaction,_button: discord.ui.Button) -> None:
         await self.change(interaction,enable=True)
 

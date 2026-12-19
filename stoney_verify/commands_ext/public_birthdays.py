@@ -214,7 +214,7 @@ class MemberBirthdayView(discord.ui.View):
     async def dm(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         await self._toggle(interaction, "dm_wishes")
 
-    @discord.ui.button(label="Remove My Birthday", emoji="🗑️", style=discord.ButtonStyle.danger, row=1)
+    @discord.ui.button(label="Remove Birthday", emoji="🗑️", style=discord.ButtonStyle.danger, row=1)
     async def remove(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         await _defer(interaction)
         try:
@@ -367,11 +367,11 @@ class BirthdayStaffView(discord.ui.View):
         await _defer(interaction)
         await interaction.edit_original_response(embed=view.embed(), view=view)
 
-    @discord.ui.button(label="Announcement Channel", emoji="📣", row=2)
+    @discord.ui.button(label="Announce Channel", emoji="📣", row=2)
     async def channel(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         await self._browse(interaction, roles=False)
 
-    @discord.ui.button(label="Choose Birthday Role", emoji="🏷️", row=2)
+    @discord.ui.button(label="Birthday Role", emoji="🏷️", row=2)
     async def choose_role(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         await self._browse(interaction, roles=True)
 

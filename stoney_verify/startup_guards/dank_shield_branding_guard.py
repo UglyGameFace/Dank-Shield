@@ -26,7 +26,7 @@ _DISCORD_PATCHED = False
 _COMMAND_HINT_REPLACEMENTS: tuple[tuple[str, str], ...] = (
     ("`/dank welcome exit-card-upload`", "`/dank upload` → **Exit Card Background**"),
     ("`/dank welcome card-font-upload`", "`/dank upload` → **Custom Card Font**"),
-    ("`/dank welcome card-font-clear`", "`/dank home` → **Card Assets** → **Clear Uploaded Font**"),
+    ("`/dank welcome card-font-clear`", "`/dank home` → **Card Assets** → **Clear Font**"),
     ("`/dank welcome card-upload`", "`/dank upload` → **Join Card Background**"),
     ("`/dank welcome exit-card-studio`", "`/dank home` → **Welcome, Join & Exit** → **Exit Card Studio**"),
     ("`/dank welcome exit-card-preview`", "`/dank home` → **Welcome, Join & Exit** → **Preview Exit**"),

@@ -77,8 +77,8 @@ def test_420_board_and_navigation_are_discoverable_and_no_ping_by_default() -> N
     view = ui.Somewhere420View(owner_id=123)
     labels = {item.label for item in view.children if isinstance(item, discord.ui.Button)}
     assert labels == {
-        "Refresh World Clock", "Switch AM / PM", "Start /toke", "Share Here (staff)",
-        "Join Active Sesh", "My 4:20 Reminders", "Server 4:20 Setup",
+        "Refresh Clock", "Switch AM / PM", "Start /toke", "Share Here (staff)",
+        "Join Active Sesh", "My Reminders", "4:20 Setup",
     }
     assert len(view.children) <= 25
 

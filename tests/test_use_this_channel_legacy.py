@@ -71,8 +71,8 @@ def test_wizard_stages_only_chosen_field_no_implicit_save(monkeypatch):
 def test_roles_center_buttons_have_explicit_destination_kind():
     view=RolesCenterView()
     labels={getattr(item,"label","") for item in view.children}
-    assert "Use This Channel: Pronouns" in labels
-    assert "Use This Channel: Identity" in labels
+    assert "Use This Channel" in labels
+    assert "Use This Channel" in labels
     assert sum(isinstance(item,discord.ui.ChannelSelect) for item in view.children)==2
     assert len(view.children)==4
 

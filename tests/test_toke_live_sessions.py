@@ -112,7 +112,7 @@ def test_per_guild_settings_modal_and_mobile_controls_render():
     assert str(modal.names.default) == "no"
     panel = live.TokeSettingsView(123, saved)
     labels = {getattr(child, "label", "") for child in panel.children}
-    assert {"Edit Settings", "Choose Default VC", "Clear Default VC", "Back to Community & Pings"} <= labels
+    assert {"Edit Settings", "Default VC", "Clear Default VC", "Community & Pings"} <= labels
     assert len(panel.children) <= 5
 
 

@@ -424,8 +424,8 @@ def test_panel_view_shape():
         sn.REMOVE_CUSTOM_ID, sn.BACK_CUSTOM_ID, sn.CUSTOM_CUSTOM_ID,
     ]
     assert [b.label for b in buttons] == [
-        "Take my seasonal name off",
-        "Put my seasonal name back",
+        "Remove Name",
+        "Restore Name",
         "Make my own",
     ]
 
@@ -433,8 +433,8 @@ def test_panel_view_shape():
 def test_panel_embed_explains_both_buttons():
     embed = sn.panel_embed()
     text = f"{embed.title} {embed.description}"
-    assert "Take my seasonal name off" in text
-    assert "Put my seasonal name back" in text
+    assert "Remove Name" in text
+    assert "Restore Name" in text
     assert "Make my own" in text
     assert "January 2" in text
 

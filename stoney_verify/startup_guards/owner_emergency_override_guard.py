@@ -439,7 +439,7 @@ def _patch_view_init(view_class: Any, *, custom_id: str, row: int) -> bool:
             return
 
         button = discord.ui.Button(
-            label="Emergency Override",
+            label="Owner Emergency",
             style=discord.ButtonStyle.danger,
             emoji="🚨",
             custom_id=custom_id,

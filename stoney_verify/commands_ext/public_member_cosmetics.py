@@ -639,7 +639,7 @@ class MemberCosmeticConfirmView(discord.ui.View):
             return False
         return True
 
-    @discord.ui.button(label="Create and wear it", emoji="✅", style=discord.ButtonStyle.success, custom_id=f"{PROFILE_PREFIX}member_cosmetic:confirm")
+    @discord.ui.button(label="Create & Wear", emoji="✅", style=discord.ButtonStyle.success, custom_id=f"{PROFILE_PREFIX}member_cosmetic:confirm")
     async def confirm(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         _ = button
         guild = interaction.guild

@@ -427,7 +427,7 @@ class CategorySetupManagerView(discord.ui.View):
 
         if self.context == _MANAGER_CONTEXT_SETUP:
             add = discord.ui.Button(
-                label="Add Custom Ticket Choice",
+                label="Add Choice",
                 emoji="➕",
                 style=discord.ButtonStyle.primary,
                 custom_id="dank_ticket_category_setup:add_custom",

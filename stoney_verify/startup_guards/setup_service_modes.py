@@ -419,11 +419,11 @@ def _spam_guard_solution_lines(state: SpamGuardActualState) -> list[str]:
     if not state.service_selected:
         lines.append("**Service not selected:** press **Back to Services** and turn on **Use: SpamGuard service**.")
     if state.service_selected and not state.guard_active:
-        lines.append("**Guard is not active:** press **Enable Actual Guard** on this page.")
+        lines.append("**Guard is not active:** press **Enable Guard** on this page.")
     if state.guard_active and not state.persisted:
         lines.append(
             "**Runtime-only saving:** create/fix the `guild_security_settings` table, keep `SUPABASE_SERVICE_ROLE_KEY` set, "
-            "then press **Enable Actual Guard** again. Runtime-only settings reset on restart."
+            "then press **Enable Guard** again. Runtime-only settings reset on restart."
         )
     if state.mode == "quarantine":
         qrid = _safe_str((state.settings or {}).get("quarantine_role_id"))
@@ -473,7 +473,7 @@ async def build_spamguard_setup_embed(guild: discord.Guild, *, save_note: str = 
     embed.add_field(
         name="Recommended Public Setup",
         value=(
-            "Use **Timeout Mode**, keep **External Only** on, keep **Allow Own Invites** on, and keep **Watch Verified** on. "
+            "Use **Timeout Mode**, keep **External Only** on, keep **Own Invites** on, and keep **Watch Verified** on. "
             "That protects against hacked verified accounts without blocking your own invite links."
         ),
         inline=False,
@@ -591,7 +591,7 @@ def _warning_fix_for_line(line: str) -> Optional[str]:
     if "runtime only" in text or "resets on restart" in text:
         return "Fix persistence by creating `guild_security_settings`, confirming `SUPABASE_SERVICE_ROLE_KEY`, then saving the setting again."
     if "spamguard" in text and "off" in text:
-        return "Open **Services → SpamGuard Setup** and press **Enable Actual Guard**."
+        return "Open **Services → SpamGuard Setup** and press **Enable Guard**."
     if "permission" in text:
         return "Open **Existing Server** and reselect the channel/role so the bot can validate permissions, then rerun Health Check."
     return None
@@ -923,11 +923,11 @@ class SpamGuardSetupView(discord.ui.View):
         super().__init__(timeout=900)
         _append_native_setup_navigation(self)
 
-    @discord.ui.button(label="Enable Actual Guard", emoji="✅", style=discord.ButtonStyle.success, row=0)
+    @discord.ui.button(label="Enable Guard", emoji="✅", style=discord.ButtonStyle.success, row=0)
     async def enable_guard(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         await _spamguard_update_and_show(interaction, {"enabled": True, "mode": "timeout"})
 
-    @discord.ui.button(label="Disable Actual Guard", emoji="🛑", style=discord.ButtonStyle.danger, row=0)
+    @discord.ui.button(label="Disable Guard", emoji="🛑", style=discord.ButtonStyle.danger, row=0)
     async def disable_guard(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         await _spamguard_update_and_show(interaction, {"enabled": False})
 
@@ -944,7 +944,7 @@ class SpamGuardSetupView(discord.ui.View):
         state = await _load_spam_actual_state(interaction.guild.id) if interaction.guild else None
         await _spamguard_update_and_show(interaction, {"block_external_invites_only": not bool(state.external_only if state else True)})
 
-    @discord.ui.button(label="Allow Own Invites", emoji="🔗", style=discord.ButtonStyle.secondary, row=1)
+    @discord.ui.button(label="Own Invites", emoji="🔗", style=discord.ButtonStyle.secondary, row=1)
     async def allow_own(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         state = await _load_spam_actual_state(interaction.guild.id) if interaction.guild else None
         await _spamguard_update_and_show(interaction, {"allow_server_invites": not bool(state.allow_own_invites if state else True)})
@@ -963,7 +963,7 @@ class SpamGuardSetupView(discord.ui.View):
         embed = await build_service_picker_embed(guild, state)
         await interaction.response.edit_message(embed=embed, view=ServiceModeView(state))
 
-    @discord.ui.button(label="Advanced Standalone Panel", emoji="🧰", style=discord.ButtonStyle.secondary, row=3)
+    @discord.ui.button(label="Advanced Panel", emoji="🧰", style=discord.ButtonStyle.secondary, row=3)
     async def advanced_panel(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         try:
             from stoney_verify.commands_ext import public_spam_group

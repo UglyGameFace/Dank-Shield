@@ -186,7 +186,7 @@ class StopStudioCampaignView(_StudioView):
         self.campaign_id = campaign_id
         self.used = False
 
-    @discord.ui.button(label="Stop Future Sends", emoji="🛑", style=discord.ButtonStyle.danger)
+    @discord.ui.button(label="Stop Sends", emoji="🛑", style=discord.ButtonStyle.danger)
     async def stop(self, interaction: discord.Interaction, _button: discord.ui.Button) -> None:
         if self.used:
             return await _say(interaction, "This stop request has already been submitted.")

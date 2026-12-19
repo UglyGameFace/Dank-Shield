@@ -12,7 +12,7 @@ is **not** proof of age or a Discord age-verification mechanism.
 - Enter your full birth date as `MM-DD-YYYY` (for example `06-20-2002`).
   Valid calendar dates and past years are required. All sharing options default **off**.
 - Individually opt into public wishes, a temporary birthday role, and private DMs.
-- Use **Remove My Birthday** to stop future celebrations and delete the saved date.
+- Use **Remove Birthday** to stop future celebrations and delete the saved date.
   An active role lease is revoked immediately when Discord permissions permit it;
   otherwise the expiration worker retains the removal task.
 
