@@ -234,7 +234,7 @@ class AppOwnerCanaryView(discord.ui.View):
             view=AppOwnerCanaryView(self.user_id, self.guild_id, self.target_id, self.revision),
         )
 
-    @discord.ui.button(label="Review & Confirm One DM", emoji="🔐", style=discord.ButtonStyle.danger, row=0)
+    @discord.ui.button(label="Confirm One DM", emoji="🔐", style=discord.ButtonStyle.danger, row=0)
     async def confirm(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         if not await _is_app_owner(interaction):
             return await _msg(interaction, "Only the application owner can authorize a canary.")

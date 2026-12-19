@@ -51,7 +51,7 @@ HELP_GUIDES: dict[str, HelpGuide] = {
         "Verification roles and private-channel permissions must agree; a bot cannot bypass Discord's channel permissions."),
     "action_reminder_center": HelpGuide(
         "See member setup tasks and every reminder setting in one place.",
-        ("Open Reminders. Choose Review Member Setup or Find Verification to see what needs attention, or My Reminder Preferences for your own reminder choices.",
+        ("Open Reminders. Choose Review Setup or Find Verify to see what needs attention, or My Preferences for your own reminder choices.",
          "Staff: open Staff Tools for Verification Reminder Settings (audience, destination and schedule for unverified members; preview before any manual send, Check Scheduled Due for automatic eligibility, Check Database if sending is blocked), Reminder Rules (Preview) to see who a rule would affect, and Reminder Times & Limits for timing, rate limits and send readiness.",
          "Use Notification Systems inside Staff Tools to find the owner of another kind of server message — verification, tickets, member activity and more each keep their own settings, channels and opt-ins."),
         "This is a directory and status screen. Opening it does not send any messages; previews and drafts never deliver anything by themselves.",

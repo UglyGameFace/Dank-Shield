@@ -568,6 +568,21 @@ RECENT_UPDATES: tuple[RecentFeatureUpdate, ...] = (
     # Community Tools, Remove Notice, Post Panel, Restore All, Update
     # Panel, Old Topics, Clean Topics, Ghost Ticket, Ghost + Reason,
     # Request Resubmit, Join Verify VC. Same buttons, same actions —
+    # 2026-12-18: Live Captions, Voice Safety, Action Center, cleanup
+    # and moderation button labels shortened for the shared-row mobile
+    # band (19–28 visible chars sharing a row): Captions On/Off,
+    # Auto-Caption, Output Channel, #live-captions, Toggle All, Add
+    # Category, Language, Clear Rules, Monitored VC, VC Coverage, Staff
+    # Alerts, Enable/Disable, Start/Stop, Reaction Mode, I Understand,
+    # Find Verify, Review Setup, Verify Reminders, Setup Manager,
+    # Action Builder, Notifications, My Preferences, Verify Rule, Setup
+    # Rule, Conditions, Confirm One DM, Saved Status, Action Center,
+    # Future Setup DMs, Setup DM Status, Action Inbox, Auto Setup DMs,
+    # Timing & Limits, Readiness Check, Opted-in Members, Canary
+    # Console, Run Cleanup, Purge by User, Blocked Invites, Mod Center,
+    # Invite Options, Purge Messages, Delete Matched, Member Center,
+    # Find by ID, Ban/Unban ID, Enforcement, Add Channel, Protect
+    # Channel, Restore View, Intelligence. Same buttons, same actions —
     # display repair of already-advertised flows, so no new entry here.
     # 2026-11-23: the share_router entry was rewritten in place for
     # Single-Door Mode (one entry per destination, per the convention

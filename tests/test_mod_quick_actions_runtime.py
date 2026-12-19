@@ -50,9 +50,9 @@ def test_mod_opens_on_a_member_picker_and_keeps_every_old_path() -> None:
     assert len(first_row) == 1 and isinstance(first_row[0], ModMemberSelect)
     labels = {str(item.label) for item in view.children if isinstance(item, discord.ui.Button)}
     assert {
-        "Member Command Center",
+        "Member Center",
         "Cleanup Tools",
-        "Ban / Unban by ID",
+        "Ban/Unban ID",
         "Gateway Intents",
         "Dank Shield Home",
     } <= labels

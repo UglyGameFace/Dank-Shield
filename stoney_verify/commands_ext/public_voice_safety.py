@@ -499,11 +499,11 @@ class VoiceSafetyStaffView(discord.ui.View):
         await interaction.response.send_message("Open your own /dank protection Voice Safety panel.", ephemeral=True)
         return False
 
-    @discord.ui.button(label="Monitored Voice Channel", emoji="🔊", style=discord.ButtonStyle.secondary, row=0)
+    @discord.ui.button(label="Monitored VC", emoji="🔊", style=discord.ButtonStyle.secondary, row=0)
     async def choose_voice(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         await _open_voice_safety_channel_browser(interaction, owner_id=self.owner_id, kind="voice")
 
-    @discord.ui.button(label="VC Coverage: Single / All", emoji="🌐", style=discord.ButtonStyle.secondary, row=2)
+    @discord.ui.button(label="VC Coverage", emoji="🌐", style=discord.ButtonStyle.secondary, row=2)
     async def toggle_coverage(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         await interaction.response.defer()
         guild = interaction.guild
@@ -524,11 +524,11 @@ class VoiceSafetyStaffView(discord.ui.View):
             embed=await _embed(interaction), view=VoiceSafetyStaffView(self.owner_id)
         )
 
-    @discord.ui.button(label="Private Staff Alerts", emoji="🔒", style=discord.ButtonStyle.secondary, row=0)
+    @discord.ui.button(label="Staff Alerts", emoji="🔒", style=discord.ButtonStyle.secondary, row=0)
     async def choose_staff(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         await _open_voice_safety_channel_browser(interaction, owner_id=self.owner_id, kind="staff")
 
-    @discord.ui.button(label="Enable / Disable Setup", emoji="⚙️", style=discord.ButtonStyle.secondary, row=1)
+    @discord.ui.button(label="Enable/Disable", emoji="⚙️", style=discord.ButtonStyle.secondary, row=1)
     async def toggle_enabled(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         await interaction.response.defer()
         guild = interaction.guild
@@ -631,7 +631,7 @@ class VoiceSafetyStaffView(discord.ui.View):
                 ephemeral=True,
             )
 
-    @discord.ui.button(label="Start / Stop Review", emoji="🛡️", style=discord.ButtonStyle.primary, row=1)
+    @discord.ui.button(label="Start/Stop", emoji="🛡️", style=discord.ButtonStyle.primary, row=1)
     async def control(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         await interaction.response.defer()
         guild = interaction.guild
@@ -644,7 +644,7 @@ class VoiceSafetyStaffView(discord.ui.View):
             await interaction.edit_original_response(embed=await _embed(interaction), view=VoiceSafetyStaffView(self.owner_id))
             return await interaction.followup.send(
                 "✅ Voice Safety stopped for this session. It starts again automatically "
-                "when two humans are in a monitored VC — use Enable / Disable Setup to turn it off.",
+                "when two humans are in a monitored VC — use Enable/Disable to turn it off.",
                 ephemeral=True,
             )
         cfg = await get_guild_config(int(guild.id), refresh=True)
@@ -677,7 +677,7 @@ class VoiceSafetyStaffView(discord.ui.View):
             ephemeral=True,
         )
 
-    @discord.ui.button(label="Reaction: Alerts / Silent", emoji="🔔", style=discord.ButtonStyle.secondary, row=2)
+    @discord.ui.button(label="Reaction Mode", emoji="🔔", style=discord.ButtonStyle.secondary, row=2)
     async def toggle_reaction(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         await interaction.response.defer()
         guild = interaction.guild
@@ -728,7 +728,7 @@ class VoiceSafetyPaidAckView(discord.ui.View):
         await interaction.response.send_message("Open your own /dank protection Voice Safety panel.", ephemeral=True)
         return False
 
-    @discord.ui.button(label="I Understand — Enable", emoji="✅", style=discord.ButtonStyle.success, row=0)
+    @discord.ui.button(label="I Understand", emoji="✅", style=discord.ButtonStyle.success, row=0)
     async def confirm(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         _ = button
         await interaction.response.defer()

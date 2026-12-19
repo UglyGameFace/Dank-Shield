@@ -116,7 +116,7 @@ class ConnectionControlsView(OwnedView):
         await interaction.response.defer(ephemeral=True)
         await _render_protection(interaction, self.owner_id)
 
-    @discord.ui.button(label="Back to Intelligence", emoji="◀️",
+    @discord.ui.button(label="Intelligence", emoji="◀️",
                        style=discord.ButtonStyle.secondary, row=1)
     async def back(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         await _back_to_intelligence(interaction, self.owner_id)
@@ -157,7 +157,7 @@ class ProtectChannelsView(OwnedView):
             if getattr(component, "custom_id", "") == "dank:connections:remove":
                 component.disabled = not has_entries
 
-    @discord.ui.button(label="Add protected channel", emoji="➕", style=discord.ButtonStyle.primary, row=0)
+    @discord.ui.button(label="Add Channel", emoji="➕", style=discord.ButtonStyle.primary, row=0)
     async def add(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         if not await _authorized(interaction):
             return
@@ -384,7 +384,7 @@ class ConfirmProtectionView(OwnedView):
         super().__init__(owner_id)
         self.channel_id, self.role_id = channel_id, role_id
 
-    @discord.ui.button(label="Protect this channel", emoji="🔒", style=discord.ButtonStyle.danger, row=0)
+    @discord.ui.button(label="Protect Channel", emoji="🔒", style=discord.ButtonStyle.danger, row=0)
     async def confirm(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         if not await _authorized(interaction):
             return
@@ -492,7 +492,7 @@ class ConfirmRestoreView(OwnedView):
         super().__init__(owner_id)
         self.channel_id = channel_id
 
-    @discord.ui.button(label="Restore visibility", emoji="↩️",
+    @discord.ui.button(label="Restore View", emoji="↩️",
                        style=discord.ButtonStyle.danger, row=0)
     async def confirm(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         if not await _authorized(interaction):

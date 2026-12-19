@@ -51,7 +51,7 @@ Five entrypoints are registered under this category:
 - **Action & Reminder Center:** the existing private Action Inbox.
 - **Notification Systems:** staff-only directory into the six existing
   notification owner controls.
-- **Action Builder (Draft):** staff-only rule editing, no active delivery.
+- **Action Builder:** staff-only rule editing, no active delivery.
 - **Schedule & Readiness (Draft):** staff-only timing/limits, private
   read-only readiness checks and the already locked app-owner canary console.
 - **My Reminder Preferences:** per-member, per-guild consent and read-only
@@ -67,7 +67,7 @@ marked as not shipped until implemented.
 ## Slice 4H: saved policy status from the existing notification owners
 
 From `/dank home → 📋 Actions & Notifications → Notification Systems`,
-authorized guild staff can choose **Check Saved Status**. This is an
+authorized guild staff can choose **Saved Status**. This is an
 on-demand, private, read-only snapshot, not a monitoring worker.
 
 - Simple Verify reminders: the existing guild config + Verification Reminders
@@ -121,7 +121,7 @@ production data mutation are part of this slice.
 ## Slice 4J: integrated Member Setup reminder dry-run workflow
 
 In **/dank home → 📋 Actions & Notifications → Schedule & Readiness
-(Draft) → Preview Opted-in Members**, authorized staff can review a
+(Draft) → Opted-in Members**, authorized staff can review a
 **private, read-only, paged** inspection of opted-in Member Setup reminder
 candidates.
 
@@ -211,11 +211,11 @@ existing verification reminders or an automatic notification system.
 - Open your own inbox inside a server.
 - Pending **verification** comes from the existing per-guild configuration and
   canonical `role_truth.member_is_pending_verification`, never role-name guessing
-  or a duplicated verifier. Choose **Find Verification** to get the actual,
+  or a duplicated verifier. Choose **Find Verify** to get the actual,
   permission-checked verification-channel link; no stale panel message ID.
 - Pending **Member Setup** uses the existing `public_member_setup._member_payload`
   checkpoint which already applies the canonical member setup revision, access
-  gate, grandfathering, and staff exemptions. Choose **Review Member Setup** to
+  gate, grandfathering, and staff exemptions. Choose **Review Setup** to
   open the native setup/confirm UI.
 - An unknown/offline backend source is clearly marked **Not checked**; the inbox
   must not claim "all done" on incomplete evidence.
@@ -225,7 +225,7 @@ existing verification reminders or an automatic notification system.
 ### Staff experience
 
 Authorized staff can open the existing **Verification Reminder Settings** and
-**Member Setup Manager** directly from the same panel. Permission checks occur
+**Setup Manager** directly from the same panel. Permission checks occur
 at click-time in both this view and the canonical owner. The existing verified
 reminder worker and its Discloud PostgreSQL claim ledger remain the sole owners
 of verification nudges. The new inbox never sends an unsolicited DM.
@@ -279,7 +279,7 @@ the condition. Preview/impact first, targeted audience, no unsolicited mass DMs.
 ## Slice 4B: Action Builder / conditions (draft-only)
 
 Staff access: `/dank home → Onboarding & Access → Action & Reminder Center
-→ Action Builder (Draft)`. Existing guild-specific staff authority is checked
+→ Action Builder`. Existing guild-specific staff authority is checked
 again on every interaction; ordinary members cannot see or edit the builder.
 
 - Staff can configure **pending verification** and **Member Setup revision**
@@ -289,7 +289,7 @@ again on every interaction; ordinary members cannot see or edit the builder.
   and an optional short note (160 characters max). Verification cannot be
   downgraded below Required. Member Setup access-gated actions are still
   Required even when the draft labels them Recommended.
-- Clicking **Preview Conditions** inspects only the requesting staff member's
+- Clicking **Conditions** inspects only the requesting staff member's
   live authoritative Action Inbox. No member list sweeps, DMs or channel posts.
   An inaccessible source displays **unavailable**, not completed.
 - Each guild draft is stored under its own `action_reminder_builder_v1`
@@ -314,7 +314,7 @@ Android staff/ordinary member UI, stale modal conflict, and Discloud SHA proof.
 ## Slice 4C: Scheduling limits and durable-claim readiness (draft only)
 
 Open `/dank home → Onboarding & Access → Action & Reminder Center
-→ Action Builder (Draft) → Safety Schedule (Draft)` as server staff.
+→ Action Builder → Safety Schedule (Draft)` as server staff.
 
 - Configure a validated **first wait** after server joining (12/24/48/72 hours),
   **repeat spacing** (48/72/168 hours), **maximum attempts** (1–3), local
@@ -363,11 +363,11 @@ panel canary; full bot regressions and Discloud deployed commit verification.
 This slice establishes the **member consent boundary** for any future Member
 Setup revision DM, but does not activate delivery. A member opens
 `/dank home → Onboarding & Access → Action & Reminder Center
-→ My Reminder Preferences` inside a guild.
+→ My Preferences` inside a guild.
 
 - **Off by default**, stored per **member + guild** under
   `action_member_reminders_v1` in the existing private
-  `profile_guild_settings` namespace. Explicit **Enable Future Setup DMs**
+  `profile_guild_settings` namespace. Explicit **Future Setup DMs**
   and **Stop Setup DMs** controls are both member-owned and user-ID/guild-ID
   checked on every interaction. This is not a server-wide consent setting.
 - Every choice is written and reread with the canonical profile namespace
@@ -405,8 +405,8 @@ delivery authority.
 
 ## Slice 4D.2: real private ledger readiness, NO sending
 
-Staff can open `Action Builder (Draft) → Safety Schedule (Draft) →
-Check Delivery Readiness`. This **only inspects the requesting staff
+Staff can open `Action Builder → Safety Schedule (Draft) →
+Readiness Check`. This **only inspects the requesting staff
 member** (never a guild-wide member scan) and cannot activate reminder DMs.
 
 - The 4C private PostgreSQL ledger is **still not migrated to production**
@@ -494,7 +494,7 @@ production environment variable, or send a DM.
 
 ## Slice 4D.4: application-owner manual canary console and durable audit
 
-The existing **Safety Schedule (Draft)** gains **Owner Canary Console**.
+The existing **Safety Schedule (Draft)** gains **Canary Console**.
 The console is deliberately visible inside staff controls but remains strictly
 restricted to the **Dank Shield application owner** (Discord bot-owner API)
 at open, confirmation and execution. Server ownership or Administrator
@@ -543,8 +543,8 @@ scheduling. The existing verification reminder worker remains untouched.
 
 A merged PR is not proof that the `stoneyverify` process is executing it.
 This slice creates an app-owner-only **Readiness Report** from
-`/dank home → Action & Reminder Center → Action Builder (Draft) →
-Safety Schedule (Draft) → Owner Canary Console → Readiness Report`.
+`/dank home → Action & Reminder Center → Action Builder →
+Safety Schedule (Draft) → Canary Console → Readiness Report`.
 
 This report is available **even when canary environment gates are disabled**.
 It can report, without showing credentials or target IDs:

@@ -81,7 +81,7 @@ def test_member_private_view_does_not_expose_another_members_settings():
     assert on.enable.disabled is True
     assert on.stop.disabled is False
     labels = {v.label for v in on.children if isinstance(v, discord.ui.Button)}
-    assert labels == {"Enable Future Setup DMs", "Stop Setup DMs", "Check Setup DM Status", "Back to Action Inbox"}
+    assert labels == {"Future Setup DMs", "Stop Setup DMs", "Setup DM Status", "Action Inbox"}
     assert "Your opt-in alone" in ui._embed(prefs.MemberReminderConsent()).description
     assert "automatically cover unverified members" in ui._embed(prefs.MemberReminderConsent()).description
 

@@ -389,11 +389,11 @@ def test_voice_safety_ui_is_accessible_from_existing_protection_and_persistent()
     assert "Voice Safety" in labels
     staff = VoiceSafetyStaffView(1)
     assert not any(isinstance(child, discord.ui.ChannelSelect) for child in staff.children)
-    assert {"Monitored Voice Channel", "Private Staff Alerts"} <= {
+    assert {"Monitored VC", "Staff Alerts"} <= {
         child.label for child in staff.children if getattr(child, "label", None)
     }
     assert all(int(getattr(child, "row", 0) or 0) <= 4 for child in staff.children)
-    assert {"Start / Stop Review", "Enable / Disable Setup", "Reaction: Alerts / Silent"}.issubset({
+    assert {"Start/Stop", "Enable/Disable", "Reaction Mode"}.issubset({
         child.label for child in staff.children if getattr(child, "label", None)
     })
     public = VoiceSafetyConsentView()
@@ -470,7 +470,7 @@ def test_voice_safety_reaction_toggle_cycles_alert_and_silent(monkeypatch) -> No
         view = VoiceSafetyStaffView(1)
         button = next(
             child for child in view.children
-            if getattr(child, "label", None) == "Reaction: Alerts / Silent"
+            if getattr(child, "label", None) == "Reaction Mode"
         )
         interaction = FakeInteraction()
         await button.callback(interaction)
@@ -1437,7 +1437,7 @@ def test_voice_safety_toggle_refreshes_public_verify_and_fails_safe(
         monkeypatch.setattr(guard, "refresh_basic_verify_panel", refresh)
 
         view = VoiceSafetyStaffView(1)
-        toggle = next(child for child in view.children if child.label == "Enable / Disable Setup")
+        toggle = next(child for child in view.children if child.label == "Enable/Disable")
         interaction = Interaction()
         await toggle.callback(interaction)
 

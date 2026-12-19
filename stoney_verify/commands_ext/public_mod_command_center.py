@@ -71,8 +71,8 @@ def _center_embed() -> discord.Embed:
         title="🛡️ Moderation",
         description=(
             "Choose a member: timeout, kick, ban, prison, message, verify or roles.\n\n"
-            "Picker misses someone? **Find Member by ID** checks Discord live. "
-            "Already left? **Ban / Unban by ID** or intelligence.\n\n"
+            "Picker misses someone? **Find by ID** checks Discord live. "
+            "Already left? **Ban/Unban ID** or intelligence.\n\n"
             "**Cleanup Tools** = channels/messages. Member cleanup: "
             "**Member Command Center**."
         ),
@@ -110,7 +110,7 @@ def _lookup_failure(status: str, user_id: int) -> str:
     if status == "absent":
         return (
             f"ℹ️ Discord confirms `{user_id}` is not currently in this server. "
-            "Use Ban / Unban by ID for ban history or Intelligence for stored history."
+            "Use Ban/Unban ID for ban history or Intelligence for stored history."
         )
     return (
         "⚠️ Discord could not verify that member's current server membership. "
@@ -218,7 +218,7 @@ class ModerationCenterView(_OwnedView):
     def render_embed(self) -> discord.Embed:
         return _center_embed()
 
-    @discord.ui.button(label="Member Command Center", emoji="👥", style=discord.ButtonStyle.secondary, row=1)
+    @discord.ui.button(label="Member Center", emoji="👥", style=discord.ButtonStyle.secondary, row=1)
     async def members(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         _ = button
         from .member_command_center import open_member_command_center
@@ -230,14 +230,14 @@ class ModerationCenterView(_OwnedView):
         from .public_cleanup_command_center import open_cleanup_command_center
         await open_cleanup_command_center(interaction)
 
-    @discord.ui.button(label="Find Member by ID", emoji="🔎", style=discord.ButtonStyle.primary, row=2)
+    @discord.ui.button(label="Find by ID", emoji="🔎", style=discord.ButtonStyle.primary, row=2)
     async def find_by_id(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         _ = button
         if not await _require_staff(interaction):
             return
         await interaction.response.send_modal(FindModMemberByIdModal(self.owner_id, browser=self))
 
-    @discord.ui.button(label="Ban / Unban by ID", emoji="🔨", style=discord.ButtonStyle.danger, row=1)
+    @discord.ui.button(label="Ban/Unban ID", emoji="🔨", style=discord.ButtonStyle.danger, row=1)
     async def ban_unban(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         _ = button
         await interaction.response.send_modal(BanUnbanByIdModal(self.owner_id))
@@ -258,7 +258,7 @@ class ModerationCenterView(_OwnedView):
         from .public_mod_group import mod_debug_intents_group_command
         await _invoke(mod_debug_intents_group_command, interaction)
 
-    @discord.ui.button(label="Unverified Enforcement", emoji="🛡️", style=discord.ButtonStyle.secondary, row=2)
+    @discord.ui.button(label="Enforcement", emoji="🛡️", style=discord.ButtonStyle.secondary, row=2)
     async def unverified_enforcement(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         _ = button
         if not await _require_staff(interaction):

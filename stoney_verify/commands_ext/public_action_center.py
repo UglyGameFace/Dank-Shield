@@ -21,9 +21,9 @@ async def _feedback(interaction: discord.Interaction, content: str) -> None:
 
 
 _ACTION_SECTIONS = {
-    "my": ("Find Verification", "Review Member Setup", "My Reminder Preferences"),
-    "staff": ("Verification Reminders", "Member Setup Manager",
-              "Action Builder (Draft)", "Notification Systems"),
+    "my": ("Find Verify", "Review Setup", "My Preferences"),
+    "staff": ("Verify Reminders", "Setup Manager",
+              "Action Builder", "Notifications"),
 }
 _ACTION_COMMON = ("Refresh", "Home", "Close")
 
@@ -178,7 +178,7 @@ class ActionCenterView(discord.ui.View):
             return False
         return True
 
-    @discord.ui.button(label="Find Verification", emoji="✅", style=discord.ButtonStyle.primary, row=0)
+    @discord.ui.button(label="Find Verify", emoji="✅", style=discord.ButtonStyle.primary, row=0)
     async def verify(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         guild = interaction.guild
         member = interaction.user if isinstance(interaction.user, discord.Member) else None
@@ -202,40 +202,40 @@ class ActionCenterView(discord.ui.View):
             f"https://discord.com/channels/{guild.id}/{channel.id}",
         )
 
-    @discord.ui.button(label="Review Member Setup", emoji="🧭", style=discord.ButtonStyle.primary, row=0)
+    @discord.ui.button(label="Review Setup", emoji="🧭", style=discord.ButtonStyle.primary, row=0)
     async def setup(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         from .public_member_setup import open_member_setup
         await open_member_setup(interaction, replace_message=True)
 
-    @discord.ui.button(label="Verification Reminders", emoji="📩", style=discord.ButtonStyle.secondary, row=1)
+    @discord.ui.button(label="Verify Reminders", emoji="📩", style=discord.ButtonStyle.secondary, row=1)
     async def staff_reminders(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         if not scoped_interaction_is_staff(interaction):
             return await _feedback(interaction, "Server staff only.")
         from .public_verify_reminder_ui import open_reminder_settings
         await open_reminder_settings(interaction, self.owner_id)
 
-    @discord.ui.button(label="Member Setup Manager", emoji="⚙️", style=discord.ButtonStyle.secondary, row=1)
+    @discord.ui.button(label="Setup Manager", emoji="⚙️", style=discord.ButtonStyle.secondary, row=1)
     async def staff_setup(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         if not scoped_interaction_is_staff(interaction):
             return await _feedback(interaction, "Server staff only.")
         from .public_member_setup import open_member_setup_admin
         await open_member_setup_admin(interaction)
 
-    @discord.ui.button(label="Action Builder (Draft)", emoji="🛠️", style=discord.ButtonStyle.secondary, row=1)
+    @discord.ui.button(label="Action Builder", emoji="🛠️", style=discord.ButtonStyle.secondary, row=1)
     async def staff_builder(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         if not scoped_interaction_is_staff(interaction):
             return await _feedback(interaction, "Server staff only.")
         from .public_action_builder import open_action_builder
         await open_action_builder(interaction)
 
-    @discord.ui.button(label="Notification Systems", emoji="🧭", style=discord.ButtonStyle.secondary, row=1)
+    @discord.ui.button(label="Notifications", emoji="🧭", style=discord.ButtonStyle.secondary, row=1)
     async def staff_notification_directory(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         if not scoped_interaction_is_staff(interaction):
             return await _feedback(interaction, "Server staff only.")
         from .public_action_notification_directory import open_notification_owner_directory
         await open_notification_owner_directory(interaction)
 
-    @discord.ui.button(label="My Reminder Preferences", emoji="🔔", style=discord.ButtonStyle.secondary, row=2)
+    @discord.ui.button(label="My Preferences", emoji="🔔", style=discord.ButtonStyle.secondary, row=2)
     async def my_preferences(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         from .public_action_preferences import open_member_action_preferences
         await open_member_action_preferences(interaction)

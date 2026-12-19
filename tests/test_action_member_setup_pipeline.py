@@ -178,7 +178,7 @@ def test_staff_only_schedule_entrypoint_and_safety_contract():
         __import__("stoney_verify.action_schedule_policy", fromlist=["ActionSchedule"]).ActionSchedule(),
     )
     buttons = {b.label for b in draft.children if isinstance(b, discord.ui.Button)}
-    assert "Preview Opted-in Members" in buttons
+    assert "Opted-in Members" in buttons
     assert len(draft.children) <= 25
     assert all((getattr(b, "row", 0) or 0) <= 4 for b in draft.children)
 

@@ -126,7 +126,7 @@ class MemberActionPreferencesView(discord.ui.View):
             view=MemberActionPreferencesView(self.owner_id, self.guild_id, confirmed),
         )
 
-    @discord.ui.button(label="Enable Future Setup DMs", emoji="🔔", style=discord.ButtonStyle.primary, row=0)
+    @discord.ui.button(label="Future Setup DMs", emoji="🔔", style=discord.ButtonStyle.primary, row=0)
     async def enable(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         await self._save(interaction, enabled=True)
 
@@ -134,7 +134,7 @@ class MemberActionPreferencesView(discord.ui.View):
     async def stop(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         await self._save(interaction, enabled=False)
 
-    @discord.ui.button(label="Check Setup DM Status", emoji="🛡️", style=discord.ButtonStyle.secondary, row=1)
+    @discord.ui.button(label="Setup DM Status", emoji="🛡️", style=discord.ButtonStyle.secondary, row=1)
     async def check_status(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         member = interaction.user if isinstance(interaction.user, discord.Member) else None
         if member is None or interaction.guild_id != member.guild.id:
@@ -151,7 +151,7 @@ class MemberActionPreferencesView(discord.ui.View):
             view=MemberActionPreferencesView(self.owner_id, self.guild_id, consent),
         )
 
-    @discord.ui.button(label="Back to Action Inbox", emoji="↩️", style=discord.ButtonStyle.secondary, row=1)
+    @discord.ui.button(label="Action Inbox", emoji="↩️", style=discord.ButtonStyle.secondary, row=1)
     async def back(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         from .public_action_center import open_action_center
         await open_action_center(interaction)

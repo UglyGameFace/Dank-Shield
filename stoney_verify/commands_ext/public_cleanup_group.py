@@ -383,7 +383,7 @@ class CleanupUserPurgeConfirmView(discord.ui.View):
         self.delete_matched.disabled = not bool(can_delete)
         self.delete_matched.label = "Delete Across Server" if self.scope == "server" else "Delete From Channel"
 
-    @discord.ui.button(label="Delete Matched Messages", emoji="🧹", style=discord.ButtonStyle.danger, custom_id="dank_cleanup:user_purge:delete", row=0)
+    @discord.ui.button(label="Delete Matched", emoji="🧹", style=discord.ButtonStyle.danger, custom_id="dank_cleanup:user_purge:delete", row=0)
     async def delete_matched(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         _ = button
         if not await _staff_only(interaction):
@@ -942,7 +942,7 @@ class DmRaiderReportActionView(discord.ui.View):
         except Exception as e:
             await interaction.response.send_message(f"❌ Ban failed: `{type(e).__name__}: {e}`", ephemeral=True)
 
-    @discord.ui.button(label="Purge User Messages", emoji="🧹", style=discord.ButtonStyle.secondary, custom_id="dank:dm_report:v1:purge_hint")
+    @discord.ui.button(label="Purge Messages", emoji="🧹", style=discord.ButtonStyle.secondary, custom_id="dank:dm_report:v1:purge_hint")
     async def purge_hint(self, interaction, button):
         _ = button
         await interaction.response.send_message(
