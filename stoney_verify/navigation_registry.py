@@ -494,6 +494,12 @@ RECENT_UPDATES: tuple[RecentFeatureUpdate, ...] = (
         "be brought back with one tap on Repost; Delete Post removes "
         "it for good, keeping your draft.", "2026-11-19",
     ),
+    # 2026-12-18: Share Router button labels shortened to the mobile-first
+    # standard (long labels truncated with "..." on phones): Share From a
+    # Channel, Create Private Channel, Delete Private Channel, Create /
+    # Repair Channels, Use Channel, Keep Paused, Save Requests + Results,
+    # Use My Destinations. Same buttons, same actions — display repair of
+    # already-advertised flows, so no new entry here.
     # 2026-11-23: the share_router entry was rewritten in place for
     # Single-Door Mode (one entry per destination, per the convention
     # above). The headline stays pinned by the What's New embed test.
