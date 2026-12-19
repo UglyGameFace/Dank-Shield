@@ -545,6 +545,18 @@ RECENT_UPDATES: tuple[RecentFeatureUpdate, ...] = (
     # moved to its own row instead of shortening. Same buttons, same
     # actions — display repair of already-advertised flows, so no new
     # entry here.
+    # 2026-12-18: Welcome, Verification Center, Community Tools, ticket
+    # and seasonal-name button labels shortened for the shared-row
+    # mobile band (19–28 visible chars sharing a row): Edit Text,
+    # Preview Message, Post Static, Preview Join, Enable Cards, Preview
+    # Exit, Announcements, Uploads/Advanced, Back to Features, Repair
+    # Roles, Refresh Panel, Verify Setup, Pending + Clear, Pending
+    # List, Member/Resident, Confirm Close, Quiet Notice, Fun & Links,
+    # Member Info, Clapbacks, Clear Prereq, Movie Night, Clear Toke,
+    # Community Tools, Remove Notice, Post Panel, Restore All, Update
+    # Panel, Old Topics, Clean Topics, Ghost Ticket, Ghost + Reason,
+    # Request Resubmit, Join Verify VC. Same buttons, same actions —
+    # display repair of already-advertised flows, so no new entry here.
     # 2026-11-23: the share_router entry was rewritten in place for
     # Single-Door Mode (one entry per destination, per the convention
     # above). The headline stays pinned by the What's New embed test.

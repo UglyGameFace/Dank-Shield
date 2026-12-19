@@ -85,8 +85,8 @@ def test_repair_requires_preview_confirmation_and_bounds():
     assert MAX_REPAIR == 10
     ui = (ROOT / "stoney_verify/commands_ext/public_ticket_command_center.py").read_text()
     svc = (ROOT / "stoney_verify/tickets_new/topic_repair.py").read_text()
-    assert 'label="Review Old Topics"' in ui
-    assert 'label="Clean Verified Topics"' in ui
+    assert 'label="Old Topics"' in ui
+    assert 'label="Clean Topics"' in ui
     assert "member.guild_permissions.manage_guild" in ui
     assert "self.used = True" in ui
     assert "evaluate_legacy_topic(" in svc

@@ -309,14 +309,14 @@ async def handle_possible_submission(message: discord.Message):
         )
         view.add_item(
             discord.ui.Button(
-                label="🔁 Request Resubmission",
+                label="🔁 Request Resubmit",
                 style=discord.ButtonStyle.secondary,
                 custom_id=make_custom_id("resubmit", token),
             )
         )
         view.add_item(
             discord.ui.Button(
-                label="🎙️ Switch to VC Verify",
+                label="🎙️ VC Verify",
                 style=discord.ButtonStyle.primary,
                 custom_id=make_custom_id("vc", token),
             )
