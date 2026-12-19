@@ -408,7 +408,7 @@ class StudioHomeView(_StudioView):
     async def advanced(self, interaction: discord.Interaction, _button: discord.ui.Button) -> None:
         await _advanced_tools(interaction, self.session)
 
-    @discord.ui.button(label="Edit Existing Post", emoji="🛠️", style=discord.ButtonStyle.secondary, row=2)
+    @discord.ui.button(label="Edit Post", emoji="🛠️", style=discord.ButtonStyle.secondary, row=2)
     async def edit_posted(self, interaction: discord.Interaction, _button: discord.ui.Button) -> None:
         await _published(interaction, self.session)
 
@@ -448,11 +448,11 @@ class StudioDesignTools(_StudioView):
     async def media(self, interaction: discord.Interaction, _button: discord.ui.Button) -> None:
         await _media_library(interaction, self.session)
 
-    @discord.ui.button(label="Reuse Server Style", emoji="✨", style=discord.ButtonStyle.secondary, row=1)
+    @discord.ui.button(label="Reuse Style", emoji="✨", style=discord.ButtonStyle.secondary, row=1)
     async def theme(self, interaction: discord.Interaction, _button: discord.ui.Button) -> None:
         await _themes(interaction, self.session)
 
-    @discord.ui.button(label="Game Server Details", emoji="🎮", style=discord.ButtonStyle.primary, row=1)
+    @discord.ui.button(label="Game Server", emoji="🎮", style=discord.ButtonStyle.primary, row=1)
     async def game_details(self, interaction: discord.Interaction, _button: discord.ui.Button) -> None:
         await interaction.response.send_modal(StudioGameServerModal(self.session))
 
@@ -471,8 +471,8 @@ async def _design_tools(interaction: discord.Interaction, session: StudioSession
         description=(
             "Choose **Colors & Style** to change how the post looks. "
             "**Add Pictures** for new image links, **Saved Pictures** to reuse images, "
-            "or **Reuse Server Style** for a look your staff already saved. "
-            "**Game Server Details** quickly edits address, editions, mods and join steps. "
+            "or **Reuse Style** for a look your staff already saved. "
+            "**Game Server** quickly edits address, editions, mods and join steps. "
             "**Event Details** updates time, location, program and RSVP/entry instructions. "
             "None of these options posts anything."
         ),
@@ -485,7 +485,7 @@ class StudioButtonTools(_StudioView):
     async def links(self, interaction: discord.Interaction, _button: discord.ui.Button) -> None:
         await _links(interaction, self.session)
 
-    @discord.ui.button(label="Let Members Pick Roles", emoji="🎭", style=discord.ButtonStyle.secondary, row=0)
+    @discord.ui.button(label="Pick Roles", emoji="🎭", style=discord.ButtonStyle.secondary, row=0)
     async def roles(self, interaction: discord.Interaction, _button: discord.ui.Button) -> None:
         await _role_controls(interaction, self.session)
 
@@ -503,7 +503,7 @@ async def _button_tools(interaction: discord.Interaction, session: StudioSession
         interaction, heading="🔗 What Should Members Be Able to Do?",
         description=(
             "**Website Buttons:** Open a safe web link.\n"
-            "**Let Members Pick Roles:** Add opt-in roles, like game or notification roles.\n"
+            "**Pick Roles:** Add opt-in roles, like game or notification roles.\n"
             "**Collect Answers:** Ask questions and receive private staff responses.\n\n"
             "These are optional. A simple announcement doesn't need any buttons."
         ),
@@ -512,7 +512,7 @@ async def _button_tools(interaction: discord.Interaction, session: StudioSession
 
 
 class StudioSavedTools(_StudioView):
-    @discord.ui.button(label="Saved Post Layouts", emoji="💾", style=discord.ButtonStyle.primary, row=0)
+    @discord.ui.button(label="Saved Layouts", emoji="💾", style=discord.ButtonStyle.primary, row=0)
     async def templates(self, interaction: discord.Interaction, _button: discord.ui.Button) -> None:
         await _templates(interaction, self.session)
 
@@ -537,7 +537,7 @@ async def _saved_tools(interaction: discord.Interaction, session: StudioSession)
     await _menu(
         interaction, heading="💾 Saved Designs & Staff Sharing",
         description=(
-            "**Saved Post Layouts** are designs your team can reuse. "
+            "**Saved Layouts** are designs your team can reuse. "
             "**Restore My Draft** reloads your last saved edit. "
             "**Share With Staff** sends a design for another moderator to review. "
             "**Import / Export** is for moving a design file between servers or backups. "
@@ -548,23 +548,23 @@ async def _saved_tools(interaction: discord.Interaction, session: StudioSession)
 
 
 class StudioAdvancedTools(_StudioView):
-    @discord.ui.button(label="Extra Text Sections", emoji="📋", style=discord.ButtonStyle.secondary, row=0)
+    @discord.ui.button(label="Text Sections", emoji="📋", style=discord.ButtonStyle.secondary, row=0)
     async def fields(self, interaction: discord.Interaction, _button: discord.ui.Button) -> None:
         await _fields(interaction, self.session)
 
-    @discord.ui.button(label="Multiple Post Cards", emoji="🧩", style=discord.ButtonStyle.secondary, row=0)
+    @discord.ui.button(label="More Post Cards", emoji="🧩", style=discord.ButtonStyle.secondary, row=0)
     async def embeds(self, interaction: discord.Interaction, _button: discord.ui.Button) -> None:
         await _embeds(interaction, self.session)
 
-    @discord.ui.button(label="Automatic Server Details", emoji="🔤", style=discord.ButtonStyle.secondary, row=1)
+    @discord.ui.button(label="Server Details", emoji="🔤", style=discord.ButtonStyle.secondary, row=1)
     async def smart_text(self, interaction: discord.Interaction, _button: discord.ui.Button) -> None:
         await _smart_text_help(interaction, self.session)
 
-    @discord.ui.button(label="Upcoming Scheduled Posts", emoji="📅", style=discord.ButtonStyle.secondary, row=1)
+    @discord.ui.button(label="Scheduled Posts", emoji="📅", style=discord.ButtonStyle.secondary, row=1)
     async def schedules(self, interaction: discord.Interaction, _button: discord.ui.Button) -> None:
         await _scheduled_posts(interaction, self.session)
 
-    @discord.ui.button(label="Recurring Campaigns", emoji="🔁", style=discord.ButtonStyle.secondary, row=1)
+    @discord.ui.button(label="Repeat Campaigns", emoji="🔁", style=discord.ButtonStyle.secondary, row=1)
     async def campaigns(self, interaction: discord.Interaction, _button: discord.ui.Button) -> None:
         from .embed_studio_campaign_ui import recurring_campaigns
         await recurring_campaigns(interaction, self.session)
@@ -578,11 +578,11 @@ async def _advanced_tools(interaction: discord.Interaction, session: StudioSessi
     await _menu(
         interaction, heading="🧰 More Options",
         description=(
-            "**Extra Text Sections:** Add labeled information inside your post. "
-            "**Multiple Post Cards:** Put several designs into one Discord message. "
-            "**Automatic Server Details:** Insert the server name, channel name, "
+            "**Text Sections:** Add labeled information inside your post. "
+            "**More Post Cards:** Put several designs into one Discord message. "
+            "**Server Details:** Insert the server name, channel name, "
             "member count, or date. "
-            "**Upcoming Scheduled Posts:** Review or cancel posts you've scheduled.\n\n"
+            "**Scheduled Posts:** Review or cancel posts you've scheduled.\n\n"
             "You can ignore all of this when making a normal announcement."
         ),
         view=StudioAdvancedTools(session),
@@ -1144,7 +1144,7 @@ def _form_question_picker_view(session: StudioSession) -> _StudioPickerView:
 
 
 class StudioFormDeleteConfirm(_StudioView):
-    @discord.ui.button(label="Remove Form From Draft",emoji="🗑️",style=discord.ButtonStyle.danger)
+    @discord.ui.button(label="Remove Form",emoji="🗑️",style=discord.ButtonStyle.danger)
     async def delete(self,interaction: discord.Interaction,_button: discord.ui.Button) -> None:
         self.session.apply(lambda project: project.update(form=None))
         await _home(interaction,self.session,notice="Form removed from this draft. Published posts stay unchanged.")
@@ -1452,7 +1452,7 @@ class ConfirmMediaRemoval(_StudioView):
         self.key = key
         self.used = False
 
-    @discord.ui.button(label="Confirm Delete Link", emoji="🗑️", style=discord.ButtonStyle.danger)
+    @discord.ui.button(label="Delete Link", emoji="🗑️", style=discord.ButtonStyle.danger)
     async def delete(self, interaction: discord.Interaction, _button: discord.ui.Button) -> None:
         if self.used:
             return await _say(interaction, "This deletion has already been submitted.")
@@ -1966,7 +1966,7 @@ class StudioRolesMenu(_StudioView):
             build=lambda interaction: _existing_role_picker_view(session),
         ))
 
-    @discord.ui.button(label="Buttons / Dropdown", emoji="🔁", style=discord.ButtonStyle.secondary, row=2)
+    @discord.ui.button(label="Buttons/Dropdown", emoji="🔁", style=discord.ButtonStyle.secondary, row=2)
     async def toggle_mode(self, interaction: discord.Interaction, _button: discord.ui.Button) -> None:
         target = "dropdown" if self.session.project["role_mode"] == "buttons" else "buttons"
         try:
@@ -2249,7 +2249,7 @@ class BrandThemeMenu(_StudioView):
             build=lambda interaction: _brand_theme_picker_view(session, lib),
         ))
 
-    @discord.ui.button(label="Save Current Style", emoji="💾", style=discord.ButtonStyle.primary, row=1)
+    @discord.ui.button(label="Save Style", emoji="💾", style=discord.ButtonStyle.primary, row=1)
     async def save(self, interaction: discord.Interaction, _button: discord.ui.Button) -> None:
         await interaction.response.send_modal(ThemeNameModal(self.session))
 
@@ -2259,7 +2259,7 @@ class BrandThemeMenu(_StudioView):
         self.session.apply(lambda project: project.update(apply_theme(project, style)))
         await _home(interaction, self.session, notice="All embeds now match the current embed's style.")
 
-    @discord.ui.button(label="Remove Saved Theme", emoji="🗑️", style=discord.ButtonStyle.danger, row=1)
+    @discord.ui.button(label="Delete Theme", emoji="🗑️", style=discord.ButtonStyle.danger, row=1)
     async def remove(self, interaction: discord.Interaction, _button: discord.ui.Button) -> None:
         await _remove_theme_menu(interaction, self.session)
 
@@ -2318,7 +2318,7 @@ class ConfirmThemeRemovalView(_StudioView):
         self.key = key
         self.used = False
 
-    @discord.ui.button(label="Remove This Theme", emoji="🗑️", style=discord.ButtonStyle.danger)
+    @discord.ui.button(label="Remove Theme", emoji="🗑️", style=discord.ButtonStyle.danger)
     async def remove(self, interaction: discord.Interaction, _button: discord.ui.Button) -> None:
         if self.used:
             return await _say(interaction, "This removal was already submitted.")
@@ -2433,11 +2433,11 @@ class TemplateMenu(_StudioView):
             build=lambda interaction: _template_picker_view(session, lib),
         ))
 
-    @discord.ui.button(label="Save Current Draft", emoji="💾", style=discord.ButtonStyle.success, row=1)
+    @discord.ui.button(label="Save Draft", emoji="💾", style=discord.ButtonStyle.success, row=1)
     async def save(self, interaction: discord.Interaction, _button: discord.ui.Button) -> None:
         await interaction.response.send_modal(TemplateNameModal(self.session))
 
-    @discord.ui.button(label="Manage Saved Templates", emoji="🗑️", style=discord.ButtonStyle.secondary, row=1)
+    @discord.ui.button(label="Saved Templates", emoji="🗑️", style=discord.ButtonStyle.secondary, row=1)
     async def manage(self, interaction: discord.Interaction, _button: discord.ui.Button) -> None:
         await _template_deletion(interaction, self.session)
 
@@ -2488,7 +2488,7 @@ class ConfirmDeleteTemplateView(_StudioView):
         self.key = key
         self.used = False
 
-    @discord.ui.button(label="Delete Saved Template", emoji="🗑️", style=discord.ButtonStyle.danger)
+    @discord.ui.button(label="Delete Template", emoji="🗑️", style=discord.ButtonStyle.danger)
     async def delete(self, interaction: discord.Interaction, _button: discord.ui.Button) -> None:
         if self.used:
             return await _say(interaction, "This request was already submitted.")
@@ -2682,7 +2682,7 @@ class StudioReviewDecisionView(_StudioView):
                 notice="Approved draft opened in your private editor. Review and preview before publishing.")
         await _say(interaction, "Request rejected. No public messages or private drafts changed.")
 
-    @discord.ui.button(label="Approve & Edit Copy", emoji="✅", style=discord.ButtonStyle.success)
+    @discord.ui.button(label="Approve & Edit", emoji="✅", style=discord.ButtonStyle.success)
     async def approve(self, interaction: discord.Interaction, _button: discord.ui.Button) -> None:
         await self._decide(interaction, action="approved")
 
@@ -2735,7 +2735,7 @@ async def _team_review_queue(interaction: discord.Interaction, session: StudioSe
 
 
 class StudioTeamReviewHomeView(_StudioView):
-    @discord.ui.button(label="Submit Current Draft", emoji="📤", style=discord.ButtonStyle.primary, row=0)
+    @discord.ui.button(label="Submit Draft", emoji="📤", style=discord.ButtonStyle.primary, row=0)
     async def submit(self, interaction: discord.Interaction, _button: discord.ui.Button) -> None:
         from .embed_studio_reviews import reviews_enabled
         if not reviews_enabled():
@@ -2867,7 +2867,7 @@ class CancelScheduleView(_StudioView):
         self.job_id = job_id
         self.used = False
 
-    @discord.ui.button(label="Cancel Pending Post", emoji="🗑️", style=discord.ButtonStyle.danger)
+    @discord.ui.button(label="Cancel Post", emoji="🗑️", style=discord.ButtonStyle.danger)
     async def cancel_post(self, interaction: discord.Interaction, _button: discord.ui.Button) -> None:
         if self.used:
             return await _say(interaction, "This action has already been submitted.")
@@ -2948,7 +2948,7 @@ class StudioReviewView(_StudioView):
             for item in role_items:
                 self.add_item(discord.ui.Button(label=item["label"], disabled=True, style=discord.ButtonStyle.secondary, row=1))
 
-    @discord.ui.button(label="Schedule for Later", emoji="📅", style=discord.ButtonStyle.primary, row=0)
+    @discord.ui.button(label="Schedule Later", emoji="📅", style=discord.ButtonStyle.primary, row=0)
     async def schedule_later(self, interaction: discord.Interaction, _button: discord.ui.Button) -> None:
         from . import embed_studio_availability as availability
         denial = await availability.feature_denial(
@@ -2973,7 +2973,7 @@ class StudioReviewView(_StudioView):
             review=self,
         ))
 
-    @discord.ui.button(label="Repeat Daily/Weekly", emoji="🔁", style=discord.ButtonStyle.secondary, row=0)
+    @discord.ui.button(label="Repeat Post", emoji="🔁", style=discord.ButtonStyle.secondary, row=0)
     async def repeat_post(self, interaction: discord.Interaction, _button: discord.ui.Button) -> None:
         from . import embed_studio_availability as availability
         denial = await availability.feature_denial(
@@ -3366,7 +3366,7 @@ class PublishedMenu(_StudioView):
                 session, lib, channel_names=channel_names, fetched=fetched),
         ))
 
-    @discord.ui.button(label="Live Text Updates", emoji="🔄", style=discord.ButtonStyle.secondary, row=1)
+    @discord.ui.button(label="Live Text", emoji="🔄", style=discord.ButtonStyle.secondary, row=1)
     async def live_text(self, interaction: discord.Interaction, _button: discord.ui.Button) -> None:
         from .embed_studio_live_ui import open_live_text_menu
         await open_live_text_menu(interaction, self.session)

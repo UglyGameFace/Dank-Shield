@@ -494,6 +494,16 @@ RECENT_UPDATES: tuple[RecentFeatureUpdate, ...] = (
         "be brought back with one tap on Repost; Delete Post removes "
         "it for good, keeping your draft.", "2026-11-19",
     ),
+    # 2026-12-18: Post Builder (Embed Studio) button labels shortened to
+    # the mobile-first standard (long labels truncated with "..." on
+    # phones when they share a row): Edit Post, Reuse Style, Game Server,
+    # Pick Roles, Saved Layouts, Text Sections, More Post Cards, Server
+    # Details, Scheduled Posts, Repeat Campaigns, Remove Form, Delete
+    # Link, Buttons/Dropdown, Save Style, Delete Theme, Remove Theme,
+    # Save Draft, Saved Templates, Delete Template, Approve & Edit,
+    # Submit Draft, Cancel Post, Schedule Later, Repeat Post, Live Text.
+    # Same buttons, same actions — display repair of already-advertised
+    # flows, so no new entry here.
     # 2026-12-18: Share Router button labels shortened to the mobile-first
     # standard (long labels truncated with "..." on phones): Share From a
     # Channel, Create Private Channel, Delete Private Channel, Create /

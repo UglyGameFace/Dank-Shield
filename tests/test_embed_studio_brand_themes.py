@@ -116,7 +116,7 @@ def test_mobile_controls_reuse_editor_and_stay_within_discord_limits():
     home = StudioHomeView(session)
     assert "Look & Images" in {getattr(item, "label", "") for item in home.children}
     from stoney_verify.embed_studio_ui import StudioDesignTools
-    assert "Reuse Server Style" in {getattr(item, "label", "") for item in StudioDesignTools(session).children}
+    assert "Reuse Style" in {getattr(item, "label", "") for item in StudioDesignTools(session).children}
     counts = {}
     for item in home.children:
         counts[item.row] = counts.get(item.row, 0) + 1

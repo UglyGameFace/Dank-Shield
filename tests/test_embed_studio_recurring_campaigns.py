@@ -65,7 +65,7 @@ def test_campaign_ui_is_opt_in_and_reuses_preview_guard(monkeypatch):
     assert StudioReviewView(session).repeat_post.disabled
     monkeypatch.setattr(campaigns, "campaigns_enabled", lambda: True)
     assert not StudioReviewView(session).repeat_post.disabled
-    assert "Recurring Campaigns" in {
+    assert "Repeat Campaigns" in {
         item.label for item in StudioAdvancedTools(session).children
         if hasattr(item, "label")
     }

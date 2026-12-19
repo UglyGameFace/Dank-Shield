@@ -76,7 +76,7 @@ def test_private_editor_buttons_only_allow_schedule_on_new_roleless_preview(monk
     home=StudioHomeView(session)
     assert "More Tools" in {getattr(i,"label","") for i in home.children}
     from stoney_verify.embed_studio_ui import StudioAdvancedTools
-    assert "Upcoming Scheduled Posts" in {
+    assert "Scheduled Posts" in {
         getattr(i, "label", "") for i in StudioAdvancedTools(session).children
     }
     preview=StudioReviewView(session)

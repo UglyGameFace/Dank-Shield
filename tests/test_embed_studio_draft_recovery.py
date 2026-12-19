@@ -110,7 +110,7 @@ def test_mobile_editor_exposes_explicit_safe_reload():
     labels = {getattr(item, "label", "") for item in view.children}
     assert {"Saved Designs", "Preview & Post"} <= labels
     from stoney_verify.embed_studio_ui import StudioSavedTools
-    assert {"Restore My Draft", "Saved Post Layouts"} <= {
+    assert {"Restore My Draft", "Saved Layouts"} <= {
         item.label for item in StudioSavedTools(StudioSession(guild_id=5, owner_id=10)).children
     }
 

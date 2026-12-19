@@ -57,7 +57,7 @@ def test_event_details_form_is_visible_in_look_and_images():
     session = ui.StudioSession(guild_id=111, owner_id=222)
     controls = ui.StudioDesignTools(session).children
     labels = {item.label for item in controls if isinstance(item, discord.ui.Button)}
-    assert {"Event Details", "Game Server Details", "Colors & Style", "Add Pictures"} <= labels
+    assert {"Event Details", "Game Server", "Colors & Style", "Add Pictures"} <= labels
     assert all(item.row in range(5) for item in controls)
     assert max(sum(1 for item in controls if item.row == row) for row in range(5)) <= 5
 

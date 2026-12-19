@@ -85,7 +85,7 @@ def test_discord_mobile_controls_private_and_bounded():
     }
     assert max(sum(1 for item in home.children if item.row==row) for row in range(5))<=5
     team=StudioTeamReviewHomeView(session)
-    assert {"Submit Current Draft","Pending Reviews","Approved Designs"} <= {
+    assert {"Submit Draft","Pending Reviews","Approved Designs"} <= {
         getattr(x,"label","") for x in team.children
     }
     assert len(StudioReviewSubmissionModal(session).children)==1
@@ -95,7 +95,7 @@ def test_discord_mobile_controls_private_and_bounded():
     assert selector.custom_id=="dank:embed_studio:review_queue:pending:v1"
     assert selector.options[0].label=="Post"
     decision=StudioReviewDecisionView(session,str(item["id"]))
-    assert {"Approve & Edit Copy","Reject Request","Keep Pending"} <= {
+    assert {"Approve & Edit","Reject Request","Keep Pending"} <= {
         getattr(x,"label","") for x in decision.children
     }
 
