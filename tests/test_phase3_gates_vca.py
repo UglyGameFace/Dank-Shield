@@ -558,7 +558,7 @@ def _vs_interaction() -> SimpleNamespace:
 def _run_vs_toggle(interaction) -> None:
     view = voice_safety_panel.VoiceSafetyStaffView(USER_ID)
     button = next(
-        item for item in view.children if getattr(item, "label", None) == "Enable / Disable Setup"
+        item for item in view.children if getattr(item, "label", None) == "Enable/Disable"
     )
     asyncio.run(button.callback(interaction))
 
@@ -617,7 +617,7 @@ def test_voice_safety_ack_confirm_writes_acknowledgment_and_enables(monkeypatch)
     interaction = _vs_interaction()
     view = voice_safety_panel.VoiceSafetyPaidAckView(USER_ID)
     button = next(
-        item for item in view.children if "I Understand — Enable" in str(getattr(item, "label", ""))
+        item for item in view.children if "I Understand" in str(getattr(item, "label", ""))
     )
     asyncio.run(button.callback(interaction))
     assert len(saves) == 1

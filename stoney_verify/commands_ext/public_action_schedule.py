@@ -141,15 +141,15 @@ class ScheduleView(_OwnedStaffView):
         self.schedule = schedule
         self.automation_enabled = automation_enabled
         self.automation_toggle.label = (
-            "Disable Automatic Setup DMs" if automation_enabled
-            else "Enable Automatic Setup DMs"
+            "Disable Auto DMs" if automation_enabled
+            else "Enable Auto DMs"
         )
         self.automation_toggle.style = (
             discord.ButtonStyle.danger if automation_enabled
             else discord.ButtonStyle.success
         )
 
-    @discord.ui.button(label="Enable Automatic Setup DMs", emoji="🔔", style=discord.ButtonStyle.success)
+    @discord.ui.button(label="Auto Setup DMs", emoji="🔔", style=discord.ButtonStyle.success)
     async def automation_toggle(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         if (
             interaction.guild_id != self.guild_id
@@ -179,7 +179,7 @@ class ScheduleView(_OwnedStaffView):
             return await _msg(interaction, "Could not confirm the automation setting. No change was assumed.")
         await open_schedule_panel(interaction)
 
-    @discord.ui.button(label="Edit Timing & Limits", emoji="⚙️", style=discord.ButtonStyle.primary)
+    @discord.ui.button(label="Timing & Limits", emoji="⚙️", style=discord.ButtonStyle.primary)
     async def edit(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         await interaction.response.send_modal(ScheduleModal(self.user_id, self.guild_id, self.schedule))
 
@@ -242,7 +242,7 @@ class ScheduleView(_OwnedStaffView):
         embed.set_footer(text="Read only • No automatic reminders enabled")
         await _replace(interaction, embed=embed, view=SchedulePreviewView(self.user_id, self.guild_id))
 
-    @discord.ui.button(label="Check Delivery Readiness", emoji="🛡️", style=discord.ButtonStyle.secondary)
+    @discord.ui.button(label="Readiness Check", emoji="🛡️", style=discord.ButtonStyle.secondary)
     async def inspect_readiness(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         """Inspect only the staff member's own status and real claim history."""
         if not isinstance(interaction.user, discord.Member):
@@ -289,7 +289,7 @@ class ScheduleView(_OwnedStaffView):
             view=SchedulePreviewView(self.user_id, self.guild_id),
         )
 
-    @discord.ui.button(label="Preview Opted-in Members", emoji="👥", style=discord.ButtonStyle.secondary)
+    @discord.ui.button(label="Opted-in Members", emoji="👥", style=discord.ButtonStyle.secondary)
     async def opted_in_preview(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         """Bounded five-profile dry run using existing action readiness checks."""
         if (
@@ -300,14 +300,14 @@ class ScheduleView(_OwnedStaffView):
         from .public_action_member_setup_preview import open_member_setup_candidate_preview
         await open_member_setup_candidate_preview(interaction)
 
-    @discord.ui.button(label="Owner Canary Console", emoji="🔐", style=discord.ButtonStyle.secondary)
+    @discord.ui.button(label="Canary Console", emoji="🔐", style=discord.ButtonStyle.secondary)
     async def canary_console(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         # Not normal staff/administrator authority: actual application owner
         # is independently verified by the destination console at click-time.
         from .public_action_canary import open_app_owner_canary_console
         await open_app_owner_canary_console(interaction)
 
-    @discord.ui.button(label="Back to Action Builder", emoji="↩️", style=discord.ButtonStyle.secondary)
+    @discord.ui.button(label="Action Builder", emoji="↩️", style=discord.ButtonStyle.secondary)
     async def back(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         from .public_action_builder import open_action_builder
         await open_action_builder(interaction)

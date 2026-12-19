@@ -195,7 +195,7 @@ async def dispatch_single_member_setup_canary(
         await member.send(
             "📋 A server's Member Setup was updated and still needs your review. "
             "Open /dank in that server and choose My Member Setup. "
-            "You can turn off future Action Center reminder DMs in My Reminder Preferences.",
+            "You can turn off future Action Center reminder DMs in My Preferences.",
             allowed_mentions=discord.AllowedMentions.none(),
         )
         return CanaryDeliveryResult("sent", "One approved canary DM delivered", claimed=True, sent=True)

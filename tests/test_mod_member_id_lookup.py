@@ -79,7 +79,7 @@ def test_live_discord_lookup_distinguishes_absent_from_api_failures():
 def test_mod_has_picker_fallback_and_routes_not_cache():
     view = mod.ModerationCenterView(123)
     labels = {item.label for item in view.children if isinstance(item, discord.ui.Button)}
-    assert {"Find Member by ID", "Ban / Unban by ID", "Unverified Enforcement"} <= labels
+    assert {"Find by ID", "Ban/Unban ID", "Enforcement"} <= labels
     assert "picker" in mod._center_embed().description.lower()
     assert len(mod._center_embed().description) <= 280
 

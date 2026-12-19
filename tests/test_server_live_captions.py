@@ -70,20 +70,20 @@ def test_general_live_captions_are_first_class_in_voice_navigation() -> None:
 def test_general_live_caption_setup_is_reachable_and_supports_existing_server_vcs() -> None:
     setup_labels = _labels(ServerLiveCaptionsSetupView(1))
     assert {
-        "Select Output Channel",
-        "Create #live-captions",
-        "Toggle All / Selected",
+        "Output Channel",
+        "#live-captions",
+        "Toggle All",
         "Add Allowed VC",
-        "Add Voice Category",
+        "Add Category",
         "Exclude VC",
-        "Language & Translation",
+        "Language",
     }.issubset(setup_labels)
     assert "Live Captions" in _labels(DankSetupView(has_missing=True))
 
 
 def test_member_live_caption_panel_exposes_dropdown_language_accuracy_control() -> None:
     labels = _labels(ServerLiveCaptionsView(7))
-    assert "Auto-Caption My Voice" in labels
+    assert "Auto-Caption" in labels
     assert "My Language" in labels
     assert "Refresh" in labels
 
@@ -645,7 +645,7 @@ def test_general_live_captions_require_staff_to_start_but_member_auto_consent_is
     assert "interaction_has_manage_guild_authority" in ui
     assert "Only the server owner, an administrator, or someone with Manage Server" in ui
 
-    assert 'label="Auto-Caption My Voice"' in ui
+    assert 'label="Auto-Caption"' in ui
     assert "set_auto_caption_preference" in ui
     assert "remembered for this server" in ui
     assert "restored automatically" in ui

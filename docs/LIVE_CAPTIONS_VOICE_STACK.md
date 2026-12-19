@@ -126,11 +126,11 @@ Unknown or mismatched identity is dropped. Dank Shield does not guess a speaker 
 
 ## Consent, remembered preference, and audio lifetime
 
-Live Captions requires explicit per-member consent. A member may enable **Auto-Caption My Voice** once for a Discord server. That boolean preference and the member's optional language hint are persisted in the existing per-guild member settings record so they survive caption restarts and bot redeploys.
+Live Captions requires explicit per-member consent. A member may enable **Auto-Caption** once for a Discord server. That boolean preference and the member's optional language hint are persisted in the existing per-guild member settings record so they survive caption restarts and bot redeploys.
 
 Remembered consent is not active audio capture by itself. Dank Shield only admits that member's voice when a caption session is running and the member is in that session's target voice channel. On join/start, the remembered preference is restored automatically. Leaving the target VC or stopping the caption session immediately ends runtime audio admission.
 
-Turning **Auto-Caption My Voice** off:
+Turning **Auto-Caption** off:
 - persists the revocation for that server;
 - blocks future frames immediately;
 - advances the user's consent generation so callbacks scheduled under older consent are invalid;

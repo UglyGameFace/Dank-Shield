@@ -146,7 +146,7 @@ class CleanupCenterView(_OwnedView):
         from .public_cleanup_group import cleanup_status
         await _invoke(cleanup_status, interaction)
 
-    @discord.ui.button(label="Run Configured Cleanup", emoji="▶️", style=discord.ButtonStyle.primary, row=0)
+    @discord.ui.button(label="Run Cleanup", emoji="▶️", style=discord.ButtonStyle.primary, row=0)
     async def run(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         _ = button
         await interaction.response.send_modal(CleanupRunModal(self.owner_id))
@@ -157,13 +157,13 @@ class CleanupCenterView(_OwnedView):
         view = ChannelPurgeView(self.owner_id)
         await _replace(interaction, embed=view.embed(interaction), view=view)
 
-    @discord.ui.button(label="User Message Purge", emoji="👤", style=discord.ButtonStyle.secondary, row=0)
+    @discord.ui.button(label="Purge by User", emoji="👤", style=discord.ButtonStyle.secondary, row=0)
     async def user_purge(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         _ = button
         view = UserPurgeView(self.owner_id)
         await _replace(interaction, embed=view.embed(interaction), view=view)
 
-    @discord.ui.button(label="Blocked Invite Cleanup", emoji="🔗", style=discord.ButtonStyle.secondary, row=0)
+    @discord.ui.button(label="Blocked Invites", emoji="🔗", style=discord.ButtonStyle.secondary, row=0)
     async def invites(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         _ = button
         view = InviteCleanupView(self.owner_id)
@@ -174,7 +174,7 @@ class CleanupCenterView(_OwnedView):
         _ = button
         await interaction.response.send_modal(DmSpamReportModal(self.owner_id))
 
-    @discord.ui.button(label="Moderation Center", emoji="◀️", style=discord.ButtonStyle.secondary, row=1)
+    @discord.ui.button(label="Mod Center", emoji="◀️", style=discord.ButtonStyle.secondary, row=1)
     async def back(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         _ = button
         from .public_mod_command_center import open_mod_command_center
@@ -531,7 +531,7 @@ class InviteCleanupView(_ChannelStateView):
             color=discord.Color.blurple(),
         )
 
-    @discord.ui.button(label="Invite Cleanup Options", emoji="⚙️", style=discord.ButtonStyle.primary, row=1)
+    @discord.ui.button(label="Invite Options", emoji="⚙️", style=discord.ButtonStyle.primary, row=1)
     async def options(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         _ = button
         await interaction.response.send_modal(InviteCleanupOptionsModal(self.owner_id, self.channel_id))
@@ -636,7 +636,7 @@ class CompactDmReportActionView(discord.ui.View):
             delete_message_days=0,
         )
 
-    @discord.ui.button(label="Purge User Messages", emoji="🧹", style=discord.ButtonStyle.secondary, row=0)
+    @discord.ui.button(label="Purge Messages", emoji="🧹", style=discord.ButtonStyle.secondary, row=0)
     async def purge(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         _ = button
         await interaction.response.send_modal(

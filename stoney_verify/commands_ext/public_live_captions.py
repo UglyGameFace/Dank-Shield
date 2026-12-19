@@ -708,7 +708,7 @@ async def build_server_live_captions_embed(
             "🟡 **Installed, validation locked.** The live DAVE receive path is deployed, "
             "but normal transcription remains disabled until the real Discord soak test is completed. "
             + (
-                "As the Dank Shield bot owner, you can press **Start / Stop Captions** to run the controlled soak test in this server."
+                "As the Dank Shield bot owner, you can press **Captions On/Off** to run the controlled soak test in this server."
                 if bot_owner
                 else "No voice audio is captured while this lock is active."
             )
@@ -867,7 +867,7 @@ async def build_server_live_captions_embed(
             value=(
                 f"You are currently in <#{int(current_voice.id)}>."
                 if current_voice is not None
-                else "Join the voice channel you want captioned before pressing **Start / Stop Captions**."
+                else "Join the voice channel you want captioned before pressing **Captions On/Off**."
             ),
             inline=False,
         )
@@ -912,7 +912,7 @@ async def build_server_live_captions_embed(
         name="How it works",
         value=(
             "1. Staff starts Live Captions in a voice channel.\n"
-            "2. Each participant explicitly enables **Auto-Caption My Voice** once for that server.\n"
+            "2. Each participant explicitly enables **Auto-Caption** once for that server.\n"
             "3. Dank Shield remembers that choice and automatically activates that member whenever they join the active captioned VC.\n"
             "4. Leaving the VC or stopping captions immediately clears active audio; the remembered preference stays until the member turns it off."
         ),
@@ -1224,7 +1224,7 @@ class CaptionLanguageChoiceView(_OwnedView):
 
 class ServerLiveCaptionsView(_OwnedView):
     @discord.ui.button(
-        label="Start / Stop Captions",
+        label="Captions On/Off",
         emoji="🎙️",
         style=discord.ButtonStyle.primary,
         custom_id="dank:captions:server:control:v1",
@@ -1282,7 +1282,7 @@ class ServerLiveCaptionsView(_OwnedView):
         if voice is None:
             return await _followup(
                 interaction,
-                "Join the ordinary voice channel you want captioned, then press **Start / Stop Captions** again.",
+                "Join the ordinary voice channel you want captioned, then press **Captions On/Off** again.",
             )
 
         cfg = await get_guild_config(int(guild.id), refresh=True)
@@ -1356,16 +1356,16 @@ class ServerLiveCaptionsView(_OwnedView):
         if soak_test:
             await _followup(
                 interaction,
-                "🧪 DAVE soak test started for this server only. The global feature is still locked. Remembered auto-caption members already in this VC are restored automatically. If yours is off, enable **Auto-Caption My Voice** once, speak normally, then use **Refresh**.",
+                "🧪 DAVE soak test started for this server only. The global feature is still locked. Remembered auto-caption members already in this VC are restored automatically. If yours is off, enable **Auto-Caption** once, speak normally, then use **Refresh**.",
             )
         else:
             await _followup(
                 interaction,
-                "✅ General Live Captions started. Members who previously enabled **Auto-Caption My Voice** for this server are restored automatically when they are in the captioned VC. Everyone else remains excluded until they explicitly enable it.",
+                "✅ General Live Captions started. Members who previously enabled **Auto-Caption** for this server are restored automatically when they are in the captioned VC. Everyone else remains excluded until they explicitly enable it.",
             )
 
     @discord.ui.button(
-        label="Auto-Caption My Voice",
+        label="Auto-Caption",
         emoji="📝",
         style=discord.ButtonStyle.secondary,
         custom_id="dank:captions:server:consent:v1",
@@ -1411,11 +1411,11 @@ class ServerLiveCaptionsView(_OwnedView):
         if enabled:
             return await _followup(
                 interaction,
-                "✅ **Auto-Caption My Voice is ON for this server and remembered.** When Live Captions is running, Dank Shield automatically activates your voice after you join the captioned VC. Your speaker stream stays isolated and your saved **My Language** hint is reused. Opted-in audio is sent to Google Gemini's Free Tier transcription service; Dank Shield does not save the audio. Press **Auto-Caption My Voice** again at any time to revoke this remembered consent.",
+                "✅ **Auto-Caption is ON for this server and remembered.** When Live Captions is running, Dank Shield automatically activates your voice after you join the captioned VC. Your speaker stream stays isolated and your saved **My Language** hint is reused. Opted-in audio is sent to Google Gemini's Free Tier transcription service; Dank Shield does not save the audio. Press **Auto-Caption** again at any time to revoke this remembered consent.",
             )
         await _followup(
             interaction,
-            "✅ **Auto-Caption My Voice is OFF for this server.** Your remembered consent was revoked. Any active, buffered, queued, or in-flight caption audio for your voice was cleared.",
+            "✅ **Auto-Caption is OFF for this server.** Your remembered consent was revoked. Any active, buffered, queued, or in-flight caption audio for your voice was cleared.",
         )
 
     @discord.ui.button(
@@ -1908,7 +1908,7 @@ class CaptionLanguageOutputView(_OwnedView):
 
 class ServerLiveCaptionsSetupView(_OwnedView):
     @discord.ui.button(
-        label="Select Output Channel",
+        label="Output Channel",
         emoji="📍",
         style=discord.ButtonStyle.primary,
         custom_id="dank:captions:setup:output:v1",
@@ -1932,7 +1932,7 @@ class ServerLiveCaptionsSetupView(_OwnedView):
         )
 
     @discord.ui.button(
-        label="Create #live-captions",
+        label="#live-captions",
         emoji="➕",
         style=discord.ButtonStyle.success,
         custom_id="dank:captions:setup:create_output:v1",
@@ -1958,7 +1958,7 @@ class ServerLiveCaptionsSetupView(_OwnedView):
             if bot_member is None or not bot_member.guild_permissions.manage_channels:
                 return await _followup(
                     interaction,
-                    "❌ Dank Shield needs **Manage Channels** to create #live-captions. You can still use **Select Output Channel** with an existing channel.",
+                    "❌ Dank Shield needs **Manage Channels** to create #live-captions. You can still use **Output Channel** with an existing channel.",
                 )
             overwrites = {
                 guild.default_role: discord.PermissionOverwrite(
@@ -2008,7 +2008,7 @@ class ServerLiveCaptionsSetupView(_OwnedView):
         await _followup(interaction, f"✅ {verb} {channel.mention}.")
 
     @discord.ui.button(
-        label="Toggle All / Selected",
+        label="Toggle All",
         emoji="🎚️",
         style=discord.ButtonStyle.secondary,
         custom_id="dank:captions:setup:scope:v1",
@@ -2064,7 +2064,7 @@ class ServerLiveCaptionsSetupView(_OwnedView):
         )
 
     @discord.ui.button(
-        label="Add Voice Category",
+        label="Add Category",
         emoji="🗂️",
         style=discord.ButtonStyle.secondary,
         custom_id="dank:captions:setup:add_category:v1",
@@ -2112,7 +2112,7 @@ class ServerLiveCaptionsSetupView(_OwnedView):
         )
 
     @discord.ui.button(
-        label="Language & Translation",
+        label="Language",
         emoji="🌐",
         style=discord.ButtonStyle.primary,
         custom_id="dank:captions:setup:language:v1",
@@ -2153,7 +2153,7 @@ class ServerLiveCaptionsSetupView(_OwnedView):
         )
 
     @discord.ui.button(
-        label="Clear Voice Rules",
+        label="Clear Rules",
         emoji="🧹",
         style=discord.ButtonStyle.danger,
         custom_id="dank:captions:setup:clear_rules:v1",

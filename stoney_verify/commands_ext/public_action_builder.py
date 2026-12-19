@@ -185,19 +185,19 @@ class ActionBuilderView(_OwnedStaffView):
         super().__init__(owner_id, guild_id)
         self.draft = draft
 
-    @discord.ui.button(label="Verification Rule", emoji="✅", style=discord.ButtonStyle.primary, row=0)
+    @discord.ui.button(label="Verify Rule", emoji="✅", style=discord.ButtonStyle.primary, row=0)
     async def verification(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         await interaction.response.send_modal(EditDraftRuleModal(
             self.user_id, self.guild_id, "pending_verification", self.draft,
         ))
 
-    @discord.ui.button(label="Member Setup Rule", emoji="🧭", style=discord.ButtonStyle.primary, row=0)
+    @discord.ui.button(label="Setup Rule", emoji="🧭", style=discord.ButtonStyle.primary, row=0)
     async def setup(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         await interaction.response.send_modal(EditDraftRuleModal(
             self.user_id, self.guild_id, "member_setup_revision", self.draft,
         ))
 
-    @discord.ui.button(label="Preview Conditions", emoji="🔎", style=discord.ButtonStyle.secondary, row=1)
+    @discord.ui.button(label="Conditions", emoji="🔎", style=discord.ButtonStyle.secondary, row=1)
     async def preview(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         if not isinstance(interaction.user, discord.Member):
             return await _msg(interaction, "Preview is only available in your server.")

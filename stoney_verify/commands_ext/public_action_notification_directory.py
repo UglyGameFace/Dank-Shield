@@ -143,7 +143,7 @@ class NotificationOwnerDirectoryView(discord.ui.View):
             return False
         return True
 
-    @discord.ui.button(label="Check Saved Status", emoji="🔎", style=discord.ButtonStyle.secondary, row=1)
+    @discord.ui.button(label="Saved Status", emoji="🔎", style=discord.ButtonStyle.secondary, row=1)
     async def check_saved_status(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         if interaction.guild_id != self.guild_id or not scoped_interaction_is_staff(interaction):
             return await _msg(interaction, "Open your own staff notification directory in this server.")
@@ -157,7 +157,7 @@ class NotificationOwnerDirectoryView(discord.ui.View):
             view=NotificationOwnerDirectoryView(self.user_id, self.guild_id),
         )
 
-    @discord.ui.button(label="Back to Action Center", emoji="↩️", style=discord.ButtonStyle.secondary, row=1)
+    @discord.ui.button(label="Action Center", emoji="↩️", style=discord.ButtonStyle.secondary, row=1)
     async def back(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         from .public_action_center import open_action_center
         await open_action_center(interaction)

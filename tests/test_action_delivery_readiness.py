@@ -162,7 +162,7 @@ def test_raw_claim_snapshot_never_treats_invalid_counters_as_safe():
 def test_staff_readiness_ui_has_no_unrequested_send_or_claim():
     view = ui.ScheduleView(42, 501, ActionSchedule())
     labels = {c.label for c in view.children if isinstance(c, discord.ui.Button)}
-    assert "Check Delivery Readiness" in labels
+    assert "Readiness Check" in labels
     source = Path(readiness.__file__).read_text()
     ui_code = Path(ui.__file__).read_text()
     for forbidden in (

@@ -102,9 +102,9 @@ def test_no_ledger_or_missing_builder_prevents_enabling(monkeypatch):
 def test_owner_toggle_visible_without_discloud_variables_or_new_root_commands():
     view = ui.ScheduleView(42, 123, ActionSchedule())
     labels = [x.label for x in view.children if isinstance(x, discord.ui.Button)]
-    assert "Enable Automatic Setup DMs" in labels
+    assert "Enable Auto DMs" in labels
     enabled = ui.ScheduleView(42, 123, ActionSchedule(), automation_enabled=True)
-    assert "Disable Automatic Setup DMs" in [
+    assert "Disable Auto DMs" in [
         x.label for x in enabled.children if isinstance(x, discord.ui.Button)
     ]
     embed = ui._embed(ActionSchedule(), automation_enabled=True)

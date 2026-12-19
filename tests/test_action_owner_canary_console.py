@@ -193,7 +193,7 @@ def test_invalid_audit_write_args_fail_closed():
 def test_schedule_navigation_has_owner_canary_without_root_command():
     view = public_action_schedule.ScheduleView(42, 501, public_action_schedule.ActionSchedule())
     labels = {v.label for v in view.children if isinstance(v, discord.ui.Button)}
-    assert "Owner Canary Console" in labels
+    assert "Canary Console" in labels
     source = Path(ui.__file__).read_text()
     assert "app_commands" not in source
     assert "create_task(" not in source

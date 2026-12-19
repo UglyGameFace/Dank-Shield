@@ -127,13 +127,13 @@ def test_owner_buttons_show_only_relevant_actions_and_require_staff() -> None:
     )
     member = ui.ActionCenterView(11, snap, is_staff=False)
     labels = {c.label for c in member.children if isinstance(c, discord.ui.Button)}
-    assert labels == {"Find Verification", "My Reminder Preferences", "Refresh", "Home", "Close"}
+    assert labels == {"Find Verify", "My Preferences", "Refresh", "Home", "Close"}
     staff = ui.ActionCenterView(11, snap, is_staff=True, section="staff")
     staff_labels = {c.label for c in staff.children if isinstance(c, discord.ui.Button)}
-    assert "Verification Reminders" in staff_labels
-    assert "Member Setup Manager" in staff_labels
-    assert "Notification Systems" in staff_labels
-    assert "Review Member Setup" not in staff_labels
+    assert "Verify Reminders" in staff_labels
+    assert "Setup Manager" in staff_labels
+    assert "Notifications" in staff_labels
+    assert "Review Setup" not in staff_labels
     assert len(staff.children) <= 25
     assert all(int(getattr(c, "row", 0) or 0) <= 4 for c in staff.children)
 

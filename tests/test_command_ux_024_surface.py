@@ -193,21 +193,21 @@ def test_verification_center_preserves_member_server_and_role_mapping_paths() ->
 
 def test_moderation_center_preserves_cleanup_and_recovery_paths() -> None:
     assert {
-        "Member Command Center",
+        "Member Center",
         "Cleanup Tools",
-        "Ban / Unban by ID",
+        "Ban/Unban ID",
         "Gateway Intents",
         "Dank Shield Home",
     } <= _labels(ModerationCenterView(1))
 
     assert {
         "Cleanup Status",
-        "Run Configured Cleanup",
+        "Run Cleanup",
         "Channel Purge",
-        "User Message Purge",
-        "Blocked Invite Cleanup",
+        "Purge by User",
+        "Blocked Invites",
         "Report DM Spam",
-        "Moderation Center",
+        "Mod Center",
     } <= _labels(CleanupCenterView(1))
 
 

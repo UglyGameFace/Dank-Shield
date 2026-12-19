@@ -153,7 +153,7 @@ class DmRaiderReportActionView(discord.ui.View):
         except Exception as e:
             await interaction.response.send_message(f"❌ Ban failed: `{type(e).__name__}: {e}`", ephemeral=True)
 
-    @discord.ui.button(label="Purge User Messages", emoji="🧹", style=discord.ButtonStyle.secondary, custom_id="dank:dm_report:v1:purge_hint")
+    @discord.ui.button(label="Purge Messages", emoji="🧹", style=discord.ButtonStyle.secondary, custom_id="dank:dm_report:v1:purge_hint")
     async def purge_hint(self, interaction, button):
         _ = button
         await interaction.response.send_message(
@@ -250,7 +250,7 @@ def patch_cleanup() -> None:
         "DM Raider Report",
         "Dank Shield cannot read private DMs",
         "Ban by ID",
-        "Purge User Messages",
+        "Purge Messages",
     )
     missing = [token for token in required if token not in text]
     if missing:
@@ -289,7 +289,7 @@ def test_dm_report_command_exists_under_cleanup() -> None:
 def test_dm_report_has_staff_actions_without_auto_purge() -> None:
     assert "class DmRaiderReportActionView" in CLEANUP
     assert "Ban by ID" in CLEANUP
-    assert "Purge User Messages" in CLEANUP
+    assert "Purge Messages" in CLEANUP
     assert "guild.ban(" in CLEANUP
     assert "Run a fresh purge preview" in CLEANUP
 
