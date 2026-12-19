@@ -1114,8 +1114,8 @@ async def guild_download_expiry_seconds(guild_id: int) -> int:
     async with _DATA_LOCK:
         data = _load_all_unlocked()
         bucket = data.get(str(int(guild_id))) or {}
-        stored = _safe_int(bucket.get("download_expiry_seconds"), 7 * 86400) if isinstance(bucket, dict) else 7 * 86400
-    return stored if stored in {3600, 86400, 7 * 86400, 30 * 86400} else 7 * 86400
+        stored = _safe_int(bucket.get("download_expiry_seconds"), 86400) if isinstance(bucket, dict) else 86400
+    return stored if stored in {3600, 86400, 7 * 86400, 30 * 86400} else 86400
 
 
 async def save_guild_download_expiry_seconds(guild_id: int, expiry_seconds: int) -> None:

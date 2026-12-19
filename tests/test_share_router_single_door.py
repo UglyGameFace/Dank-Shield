@@ -891,3 +891,184 @@ def test_registered_panel_view_actually_dispatches() -> None:
             pass
 
     run(main())
+
+
+# ---------------------------------------------------------------------------
+# DM to a Friend
+# ---------------------------------------------------------------------------
+
+
+def test_panel_view_has_friend_button() -> None:
+    view = door.SingleDoorPanelView()
+    buttons = {child.custom_id: child for child in view.children}
+    assert door.PANEL_FRIEND_CUSTOM_ID == "dank:share:door:friend:v1"
+    assert door.PANEL_FRIEND_CUSTOM_ID in buttons
+    assert buttons[door.PANEL_FRIEND_CUSTOM_ID].label == "DM to a Friend"
+
+
+def test_panel_embed_mentions_dm_to_a_friend() -> None:
+    embed = door.single_door_panel_embed({"destinations": _destinations()})
+    assert "DM to a Friend" in (embed.description or "")
+
+
+def test_picker_offers_friend_choice() -> None:
+    ctx = {"message": SimpleNamespace(id=7), "url": "https://youtu.be/x",
+           "cleanup_source": False, "prompt_message": None}
+    view = door.build_picker_view(
+        author_id=444, destinations=_picker_destinations(),
+        default_target_id=22, ctx=ctx,
+    )
+    values = [c.value for c in view.choices]
+    assert door.DM_VALUE in values
+    assert door.FRIEND_VALUE in values
+
+
+def _friend_guild(sender, friend=None):
+    members = {int(sender.id): sender}
+    if friend is not None:
+        members[int(friend.id)] = friend
+    return SimpleNamespace(
+        id=101, me=sender, get_channel=lambda cid: None,
+        get_member=lambda mid: members.get(int(mid)),
+    )
+
+
+def _friend_view(guild, url="https://youtu.be/x", ctx=None):
+    return door.FriendPickerView(
+        author_id=444, guild=guild, url=url,
+        ctx=ctx or {"cleanup_source": False, "prompt_message": None},
+    )
+
+
+def test_friend_pick_self_is_rejected_and_nothing_sent(monkeypatch) -> None:
+    monkeypatch.setattr(door.discord, "Member", FakeMember)
+    sender = FakeMember(444)
+    guild = _friend_guild(sender)
+    calls = _patch_download_core(monkeypatch)
+    view = _friend_view(guild)
+    interaction = FakeInteraction(guild, sender)
+    run(view._picked(interaction, sender))
+    assert calls == []
+    assert sender.sent == []
+    assert any("That's you" in text for text in interaction.followups)
+
+
+def test_friend_pick_bot_is_rejected_and_nothing_sent(monkeypatch) -> None:
+    monkeypatch.setattr(door.discord, "Member", FakeMember)
+    sender = FakeMember(444)
+    bot_friend = FakeMember(777)
+    bot_friend.bot = True
+    guild = _friend_guild(sender, bot_friend)
+    calls = _patch_download_core(monkeypatch)
+    view = _friend_view(guild)
+    interaction = FakeInteraction(guild, sender)
+    run(view._picked(interaction, bot_friend))
+    assert calls == []
+    assert bot_friend.sent == []
+    assert any("Bots can't" in text for text in interaction.followups)
+
+
+def test_friend_pick_non_member_is_rejected_and_nothing_sent(monkeypatch) -> None:
+    monkeypatch.setattr(door.discord, "Member", FakeMember)
+    sender = FakeMember(444)
+    guild = _friend_guild(sender)
+    calls = _patch_download_core(monkeypatch)
+    view = _friend_view(guild)
+    interaction = FakeInteraction(guild, sender)
+    outsider = SimpleNamespace(id=999, bot=False)
+    run(view._picked(interaction, outsider))
+    assert calls == []
+    assert any("isn't a member" in text for text in interaction.followups)
+
+
+def test_friend_pick_valid_delivers_to_friend_not_sender(monkeypatch) -> None:
+    monkeypatch.setattr(door.discord, "Member", FakeMember)
+    sender = FakeMember(444)
+    friend = FakeMember(777)
+    guild = _friend_guild(sender, friend)
+    calls = _patch_download_core(monkeypatch)
+    view = _friend_view(guild)
+    interaction = FakeInteraction(guild, sender)
+    run(view._picked(interaction, friend))
+    assert len(calls) == 1
+    assert calls[0]["member"] is sender
+    assert calls[0]["recipient"] is friend
+    assert calls[0]["url"] == "https://youtu.be/x"
+
+
+def test_picker_friend_choice_opens_friend_picker(monkeypatch) -> None:
+    monkeypatch.setattr(door.discord, "Member", FakeMember)
+    sender = FakeMember(444)
+    guild = _friend_guild(sender)
+    interaction = FakeInteraction(guild, sender)
+    captured: list[dict] = []
+
+    async def followup_send(content="", **kwargs):
+        captured.append({"content": content, **kwargs})
+        return SimpleNamespace(id=1)
+
+    interaction.followup = SimpleNamespace(send=followup_send)
+    ctx = {"message": SimpleNamespace(id=7), "url": "https://youtu.be/x",
+           "cleanup_source": False, "prompt_message": None}
+    run(door._picker_pick(interaction, door.FRIEND_VALUE, ctx=ctx))
+    assert len(captured) == 1
+    assert isinstance(captured[0]["view"], door.FriendPickerView)
+
+
+def test_friend_download_core_delivers_to_recipient_with_attribution(monkeypatch) -> None:
+    sender = FakeMember(444)
+    friend = FakeMember(777)
+    guild = SimpleNamespace(id=101)
+    problems: list[str] = []
+
+    async def problem(text: str) -> None:
+        problems.append(text)
+
+    async def fake_run_download(**kwargs):
+        await kwargs["send_delivery"]("🎬 Video shared with Dank Shield:", file=None)
+        return True
+
+    monkeypatch.setattr(downloads, "_run_download", fake_run_download)
+
+    async def main() -> None:
+        downloads.reset_download_state_for_tests()
+        result = await downloads.handle_download_dm_request(
+            guild=guild, member=sender, recipient=friend,
+            url="https://www.youtube.com/watch?v=abc", problem=problem,
+        )
+        assert result is True
+        # Cooldown/busy state is keyed on the sender, never the recipient.
+        assert (101, 444) in downloads._LAST_REQUEST
+        assert (101, 777) not in downloads._LAST_REQUEST
+
+    run(main())
+    assert sender.sent == []
+    assert len(friend.sent) == 1
+    assert "sent you this video via Share Hub" in friend.sent[0]
+    assert "<@444>" in friend.sent[0]
+    downloads.reset_download_state_for_tests()
+
+
+def test_friend_download_cooldown_is_keyed_on_sender(monkeypatch) -> None:
+    sender = FakeMember(444)
+    friend = FakeMember(777)
+    guild = SimpleNamespace(id=101)
+    problems: list[str] = []
+
+    async def problem(text: str) -> None:
+        problems.append(text)
+
+    async def main() -> None:
+        downloads.reset_download_state_for_tests()
+        downloads._gate()  # Bind the state to this event loop before presetting.
+        downloads._LAST_REQUEST[(101, 444)] = __import__("time").monotonic()
+        result = await downloads.handle_download_dm_request(
+            guild=guild, member=sender, recipient=friend,
+            url="https://www.youtube.com/watch?v=abc", problem=problem,
+        )
+        assert result is True
+
+    run(main())
+    assert any("cooldown" in text for text in problems)
+    assert friend.sent == []
+    downloads.reset_download_state_for_tests()

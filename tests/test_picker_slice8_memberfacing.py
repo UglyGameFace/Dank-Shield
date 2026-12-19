@@ -437,8 +437,8 @@ def test_target_landing_view_uses_an_opener_not_a_select() -> None:
 def test_download_expiry_choices_and_defaults_match_the_old_select() -> None:
     picker = share.DownloadExpirySelect(86400, owner_id=OWNER_ID)
     assert [(choice.label, choice.value) for choice in picker.choices] == [
-        ("1 hour", "3600"), ("24 hours", "86400"),
-        ("7 days (recommended)", "604800"), ("30 days (maximum)", "2592000"),
+        ("1 hour", "3600"), ("24 hours (recommended)", "86400"),
+        ("7 days", "604800"), ("30 days (maximum)", "2592000"),
     ]
     assert [choice.value for choice in picker.choices if choice.default] == ["86400"]
 

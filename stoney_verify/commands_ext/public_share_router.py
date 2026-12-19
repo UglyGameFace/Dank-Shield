@@ -1088,8 +1088,8 @@ class DownloadExpirySelect(DankPickerView):
 
     _EXPIRY_CHOICES = (
         ("1 hour", "3600", "Temporary private delivery"),
-        ("24 hours", "86400", "Short-term download"),
-        ("7 days (recommended)", "604800", "Default expiration"),
+        ("24 hours (recommended)", "86400", "Default expiration"),
+        ("7 days", "604800", "Longer-term download"),
         ("30 days (maximum)", "2592000", "Maximum configurable access"),
     )
 
@@ -1164,9 +1164,9 @@ async def _download_settings_embed(guild: discord.Guild) -> discord.Embed:
         inline=False,
     )
     embed.add_field(name="Link expiration", value={
-        3600: "1 hour", 86400: "24 hours", 604800: "7 days (recommended)",
+        3600: "1 hour", 86400: "24 hours (recommended)", 604800: "7 days",
         2592000: "30 days (maximum)",
-    }.get(expire, "7 days"), inline=True)
+    }.get(expire, "24 hours"), inline=True)
     embed.add_field(
         name="External link hosting",
         value=("✅ Storage/public URL configured. Press Test HTTPS to confirm reachability."
