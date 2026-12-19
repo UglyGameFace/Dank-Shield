@@ -260,8 +260,8 @@ def test_discord_ui_has_selectable_25_member_groups_and_two_delivery_modes():
         )
         menu = ui.ReminderSettingsView(7, policy)
         labels = {child.label for child in menu.children}
-        assert "Send Reminder Now" in labels
-        assert "Check Scheduled Due" in labels
+        assert "Send Reminder" in labels
+        assert "Check Due" in labels
         assert len(menu.children) <= 25
     preview = manual.ManualPreview(
         after=0, next_after=25, scanned=60, pending=60,
@@ -274,7 +274,7 @@ def test_discord_ui_has_selectable_25_member_groups_and_two_delivery_modes():
     )
     view = ui.ManualPreviewView(7, preview)
     assert {item.label for item in view.children if isinstance(item, discord.ui.Button)} == {
-        "Confirm Manual Send", "Next Eligible Group", "Cancel", "Choose Recipients",
+        "Confirm Send", "Next Group", "Cancel", "Choose Recipients",
     }
     # Slice 9: the recipient multi-select is a house-framework
     # DankMultiPickerView behind the "Choose Recipients" opener; the
