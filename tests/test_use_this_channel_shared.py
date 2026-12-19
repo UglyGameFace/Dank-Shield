@@ -166,7 +166,7 @@ def test_reminders_choose_invoking_channel_and_delivery_atomically(monkeypatch):
     monkeypatch.setattr(reminder_ui,"_embed",lambda *args: discord.Embed(title="Reminders"))
     view=reminder_ui.ReminderSettingsView(456,ReminderPolicy(delivery="dm"))
     assert "Use This Channel" in [getattr(x,"label",None) for x in view.children]
-    assert "Choose Other Channel" in [getattr(x,"label",None) for x in view.children]
+    assert "Other Channel" in [getattr(x,"label",None) for x in view.children]
     assert not any(isinstance(x,discord.ui.ChannelSelect) for x in view.children)
     button=next(x for x in view.children if getattr(x,"label",None)=="Use This Channel")
     asyncio.run(button.callback(interaction))

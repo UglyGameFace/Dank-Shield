@@ -188,7 +188,7 @@ def test_runtime_fails_closed_at_boot() -> None:
 
 def test_member_setup_is_visible_from_role_center_and_persistent_panel() -> None:
     assert 'label="Member Setup"' in ROLE_CENTER
-    assert 'label="Member Setup Manager"' in ROLE_CENTER
+    assert 'label="Setup Manager"' in ROLE_CENTER
     assert 'label="Setup / Review"' in PROFILE
     assert 'builder:member_setup' in PROFILE
     assert 'suffix == "member_setup"' in PROFILE
