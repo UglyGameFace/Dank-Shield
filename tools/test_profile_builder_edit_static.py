@@ -17,7 +17,7 @@ def test_profile_edit_hub_exists() -> None:
     assert "Edit Pronouns" in TEXT
     assert "Edit Identity" in TEXT
     assert "Edit Interests" in TEXT
-    assert "Signature Settings" in TEXT
+    assert "Signature Setup" in TEXT
 
 
 def test_view_profile_uses_the_privacy_aware_composer_and_keeps_actions() -> None:
