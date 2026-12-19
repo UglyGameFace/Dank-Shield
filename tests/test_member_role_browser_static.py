@@ -73,9 +73,9 @@ def test_member_center_has_button_driven_categories() -> None:
     source = _source(CENTER_UI)
     assert "class MemberCommandCenterView(OwnedView)" in source
     assert 'label="Live Members"' in source
-    assert 'label="Activity & Cleanup"' in source
+    assert 'label="Activity/Cleanup"' in source
     assert 'label="Intelligence"' in source
-    assert 'label="Operations & Safety"' in source
+    assert 'label="Ops & Safety"' in source
     assert "class LiveMembersMenuView" in source
     assert "class ActivityCleanupMenuView" in source
     assert "class IntelligenceMenuView" in source

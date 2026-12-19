@@ -536,6 +536,15 @@ RECENT_UPDATES: tuple[RecentFeatureUpdate, ...] = (
     # Schedule/Region, Remove Tag, Remove Creation, Create / Repair.
     # Same buttons, same actions — display repair of already-advertised
     # flows, so no new entry here.
+    # 2026-12-18: Member Command Center button labels shortened again
+    # for the shared-row mobile band (19–28 visible chars sharing a
+    # row): Activity/Cleanup, Ops & Safety, Find by ID, Kick Eligible,
+    # History by ID, Recent Bans, Connect by ID, Link Controls, Intel
+    # Review, Back to Intel, Intel Menu, Check Domain, Evidence Stats,
+    # View Settings, Edit Settings, Full Panel. Back to Relationship
+    # moved to its own row instead of shortening. Same buttons, same
+    # actions — display repair of already-advertised flows, so no new
+    # entry here.
     # 2026-12-18: Welcome, Verification Center, Community Tools, ticket
     # and seasonal-name button labels shortened for the shared-row
     # mobile band (19–28 visible chars sharing a row): Edit Text,

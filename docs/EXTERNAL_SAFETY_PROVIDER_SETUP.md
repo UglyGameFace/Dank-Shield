@@ -9,7 +9,7 @@ Member Command Center → Intelligence**.
 
 The old `/dank members` alias is a *hidden legacy command* and may not appear
 in Discord slash-command suggestions. It is not the advertised entry point.
-For departed or banned accounts, use **Stored History by ID** from the
+For departed or banned accounts, use **History by ID** from the
 Intelligence menu to reach a review with the same Safety Reports and
 External Sources buttons. **Connections → External Sources** also works.
 The account ID and external review status are shown privately to the owner.
@@ -77,7 +77,7 @@ pretend that an API query occurred, auto-submit accounts, or scrape their HTML.
 The result of a human lookup is **not** automatically added to Dank Shield's
 ledger, enforcement, or member-relationship graph.
 
-**Discord AntiScam** requires **no key**: tap **Check Scam Domain**, paste an
+**Discord AntiScam** requires **no key**: tap **Check Domain**, paste an
 http(s) link or hostname. Dank Shield checks the host against a cached copy
 of https://github.com/Discord-AntiScam/scam-links 's published list.txt.
 The source was archived on October 15, 2026, so a miss is never proof a

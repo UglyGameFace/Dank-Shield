@@ -214,7 +214,7 @@ def _live_members_embed(quick_roles: list[discord.Role]) -> discord.Embed:
         title="👤 Live Members",
         description=(
             "Browse members by role or select one member directly. The picker is "
-            "not a complete server roster: use Find Member by ID to resolve anyone "
+            "not a complete server roster: use Find by ID to resolve anyone "
             "missing from it through live Discord membership. Role rosters include "
             "search, sorting, pagination, and guarded member actions."
         ),
@@ -345,7 +345,7 @@ class MemberCommandCenterView(OwnedView):
         )
 
     @discord.ui.button(
-        label="Activity & Cleanup",
+        label="Activity/Cleanup",
         emoji="📊",
         style=discord.ButtonStyle.secondary,
         row=0,
@@ -375,7 +375,7 @@ class MemberCommandCenterView(OwnedView):
         await _replace_panel(interaction, embed=_intelligence_embed(), view=view)
 
     @discord.ui.button(
-        label="Operations & Safety",
+        label="Ops & Safety",
         emoji="🔒",
         style=discord.ButtonStyle.secondary,
         row=1,
@@ -514,7 +514,7 @@ class DirectMemberSelect(DankUserSelect):
     async def _open_member(self, interaction: discord.Interaction, selected: object) -> None:
         member_id = int(getattr(selected, "id", 0) or 0)
         if member_id <= 0:
-            return await reply_ephemeral(interaction, "❌ Select a member or use Find Member by ID.")
+            return await reply_ephemeral(interaction, "❌ Select a member or use Find by ID.")
         await interaction.response.defer(ephemeral=True)
         if not await require_review(interaction):
             return
@@ -557,7 +557,7 @@ class LiveMembersMenuView(OwnedView):
         return _live_members_embed(self.quick_roles)
 
     @discord.ui.button(
-        label="Find Member by ID",
+        label="Find by ID",
         emoji="🔎",
         style=discord.ButtonStyle.primary,
         row=2,
@@ -712,7 +712,7 @@ class ActivityLookupResultView(OwnedView):
             live_member=member, force_refresh=True,
         )
 
-    @discord.ui.button(label="Activity & Cleanup", emoji="📊", style=discord.ButtonStyle.secondary, row=0)
+    @discord.ui.button(label="Activity/Cleanup", emoji="📊", style=discord.ButtonStyle.secondary, row=0)
     async def back(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         _ = button
         view = ActivityCleanupMenuView(self.owner_id)
@@ -786,7 +786,7 @@ class ActivityCleanupMenuView(OwnedView):
 
         await _invoke_command(members_cleanup_queue, interaction)
 
-    @discord.ui.button(label="Kick Everyone Eligible", emoji="⚠️", style=discord.ButtonStyle.danger, row=1)
+    @discord.ui.button(label="Kick Eligible", emoji="⚠️", style=discord.ButtonStyle.danger, row=1)
     async def purge_eligible(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         _ = button
         from .public_members_cleanup_group import members_purge_all
@@ -924,12 +924,12 @@ class IntelligenceMenuView(OwnedView):
         super().__init__(owner_id)
         self.add_item(IntelligenceMemberSelect(self))
 
-    @discord.ui.button(label="Stored History by ID", emoji="🧾", style=discord.ButtonStyle.secondary, row=1)
+    @discord.ui.button(label="History by ID", emoji="🧾", style=discord.ButtonStyle.secondary, row=1)
     async def history_by_id(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         _ = button
         await interaction.response.send_modal(MemberHistoryByIdModal())
 
-    @discord.ui.button(label="Recent Ban Connections", emoji="🔗", style=discord.ButtonStyle.primary, row=1)
+    @discord.ui.button(label="Recent Bans", emoji="🔗", style=discord.ButtonStyle.primary, row=1)
     async def recent_bans(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         _ = button
         if not await require_review(interaction):
@@ -952,12 +952,12 @@ class IntelligenceMenuView(OwnedView):
         )
         await _replace_panel(interaction, embed=embed, view=view)
 
-    @discord.ui.button(label="Connections by ID", emoji="🔍", style=discord.ButtonStyle.secondary, row=1)
+    @discord.ui.button(label="Connect by ID", emoji="🔍", style=discord.ButtonStyle.secondary, row=1)
     async def connections_by_id(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         _ = button
         await interaction.response.send_modal(ConnectionByIdModal())
 
-    @discord.ui.button(label="Connection Controls", emoji="⚙️", style=discord.ButtonStyle.secondary, row=2)
+    @discord.ui.button(label="Link Controls", emoji="⚙️", style=discord.ButtonStyle.secondary, row=2)
     async def connection_controls(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         _ = button
         from .member_connection_controls_ui import open_connection_controls
@@ -982,7 +982,7 @@ class IntelligenceTargetView(OwnedView):
             return None
         return member
 
-    @discord.ui.button(label="Intelligence Review", emoji="🧠", style=discord.ButtonStyle.primary, row=0)
+    @discord.ui.button(label="Intel Review", emoji="🧠", style=discord.ButtonStyle.primary, row=0)
     async def review(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         _ = button
         await interaction.response.defer(ephemeral=True)
@@ -1043,7 +1043,7 @@ class IntelligenceTargetView(OwnedView):
         _ = button
         await _show_external_sources(interaction, self.member_id)
 
-    @discord.ui.button(label="Back to Intelligence", emoji="◀️", style=discord.ButtonStyle.secondary, row=1)
+    @discord.ui.button(label="Back to Intel", emoji="◀️", style=discord.ButtonStyle.secondary, row=1)
     async def back(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         _ = button
         view = IntelligenceMenuView(self.owner_id)
@@ -1621,7 +1621,7 @@ class ConnectionReportView(OwnedView):
         _ = button
         await _show_external_sources(interaction, self.target_id)
 
-    @discord.ui.button(label="Intelligence Menu", emoji="↩️", style=discord.ButtonStyle.secondary, row=2)
+    @discord.ui.button(label="Intel Menu", emoji="↩️", style=discord.ButtonStyle.secondary, row=2)
     async def back(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         _ = button
         if not await require_review(interaction):
@@ -1708,14 +1708,14 @@ class ExternalSourcesView(OwnedView):
             url="https://project-redacted.org/", row=1,
         ))
 
-    @discord.ui.button(label="Check Scam Domain", emoji="🔗", style=discord.ButtonStyle.secondary)
+    @discord.ui.button(label="Check Domain", emoji="🔗", style=discord.ButtonStyle.secondary)
     async def check_link(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         _ = button
         if not _is_guild_owner_for_affiliations(interaction):
             return await reply_ephemeral(interaction, "Only the server owner can use external safety checks.")
         await interaction.response.send_modal(ExternalLinkCheckModal())
 
-    @discord.ui.button(label="Back to Intelligence", emoji="↩️", style=discord.ButtonStyle.secondary)
+    @discord.ui.button(label="Back to Intel", emoji="↩️", style=discord.ButtonStyle.secondary)
     async def back(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         _ = button
         if not await require_review(interaction):
@@ -1901,7 +1901,7 @@ class OwnerAffiliationTargetView(OwnedView):
         )
 
     @discord.ui.button(label="Back to Relationship", emoji="\u21a9\ufe0f",
-                       style=discord.ButtonStyle.secondary, row=1)
+                       style=discord.ButtonStyle.secondary, row=2)
     async def back(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         _ = button
         if not _is_guild_owner_for_affiliations(interaction):
@@ -2094,21 +2094,21 @@ class OperationsSafetyMenuView(OwnedView):
 
         await _invoke_command(members_notices, interaction)
 
-    @discord.ui.button(label="Evidence Coverage", emoji="📡", style=discord.ButtonStyle.secondary, row=0)
+    @discord.ui.button(label="Evidence Stats", emoji="📡", style=discord.ButtonStyle.secondary, row=0)
     async def coverage(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         _ = button
         from .public_members_group import members_coverage
 
         await _invoke_command(members_coverage, interaction)
 
-    @discord.ui.button(label="View Cleanup Settings", emoji="⚙️", style=discord.ButtonStyle.secondary, row=1)
+    @discord.ui.button(label="View Settings", emoji="⚙️", style=discord.ButtonStyle.secondary, row=1)
     async def view_settings(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         _ = button
         from .public_members_cleanup_group import members_cleanup_settings
 
         await _invoke_command(members_cleanup_settings, interaction)
 
-    @discord.ui.button(label="Change Cleanup Settings", emoji="🛠️", style=discord.ButtonStyle.secondary, row=1)
+    @discord.ui.button(label="Edit Settings", emoji="🛠️", style=discord.ButtonStyle.secondary, row=1)
     async def change_settings(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         _ = button
         await interaction.response.send_modal(CleanupSettingsModal())
@@ -2318,7 +2318,7 @@ class DirectMemberRoleView(OwnedView):
         from .public_profile_cards import send_privacy_aware_profile
         await send_privacy_aware_profile(interaction, target)
 
-    @discord.ui.button(label="Full Member Panel", emoji="🛡️", style=discord.ButtonStyle.secondary, row=1)
+    @discord.ui.button(label="Full Panel", emoji="🛡️", style=discord.ButtonStyle.secondary, row=1)
     async def full_panel(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         _ = button
         target = await self._fresh_target(interaction)

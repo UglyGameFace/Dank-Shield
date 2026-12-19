@@ -1866,7 +1866,7 @@ async def on_member_ban(guild: discord.Guild, user: discord.User):
                         f"Banned account: `{user.id}`\n"
                         + "\n".join(lines)
                         + "\nThese records identify possible relationships, **not** leaks or guilt. "
-                        "Use /dank members → Intelligence → Recent Ban Connections to review evidence."
+                        "Use /dank members → Intelligence → Recent Bans to review evidence."
                     )[:4000],
                     color=discord.Color.orange(),
                 )
