@@ -59,8 +59,8 @@ def test_public_surface_intentionally_exposes_toke() -> None:
 
 
 def test_profile_surfaces_expose_community_and_pings() -> None:
-    assert "Community & Pings" in _labels(ProfilePanelView())
-    assert "Community & Pings" in _labels(
+    assert "Community Pings" in _labels(ProfilePanelView())
+    assert "Community Pings" in _labels(
         ProfileBuilderView(author_id=1, ready=True, fixable=False, title="Profile Panel")
     )
     assert "My Community" in _labels(
