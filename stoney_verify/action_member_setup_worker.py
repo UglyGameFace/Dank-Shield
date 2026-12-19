@@ -39,7 +39,7 @@ CLAIM_TIMEOUT_SECONDS = 8
 DM_TEXT = (
     "📋 Your server's Member Setup was updated and still needs your review. "
     "Open /dank in that server and choose My Member Setup. "
-    "You can stop future reminders in My Reminder Preferences."
+    "You can stop future reminders in My Preferences."
 )
 
 

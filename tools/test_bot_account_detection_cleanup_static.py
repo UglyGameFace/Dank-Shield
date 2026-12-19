@@ -36,7 +36,7 @@ def test_dm_report_command_exists_under_cleanup() -> None:
 def test_dm_report_has_staff_actions_without_auto_purge() -> None:
     assert "class DmRaiderReportActionView" in CLEANUP
     assert "Ban by ID" in CLEANUP
-    assert "Purge User Messages" in CLEANUP
+    assert "Purge Messages" in CLEANUP
     assert "guild.ban(" in CLEANUP
     assert "Run a fresh purge preview" in CLEANUP
 

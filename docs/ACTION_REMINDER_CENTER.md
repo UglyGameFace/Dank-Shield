@@ -6,7 +6,7 @@
 - Owner separately approved both manual migrations; `202610230001` claim/budget and `202610230002` canary audit were applied and checked in the live database. Read-only verification: DB identity `('dankshield', 'dankshield')`; row counts `(delivery,budget,audit,verify)=(0,0,0,3)`; `ready_sync`, `ledger_ready_sync`, `audit_ready_sync` all True.
 - Application-owner Discord Readiness Report now confirms configured PostgreSQL, claim schema and audit schema. GitHub CI and live runtime source fingerprints match `549534fd81e572cf`. Declared deployment SHA is unavailable; the report deliberately cannot independently attest it.
 - **Owner deferred the live one-member DM canary until later.** All canary target/approved-source environment gates remain disabled, no Action Center claims or DMs have occurred, and the future automatic scheduler is not activated. Opt-in by itself does not bypass existing owner/Administrator exemption or authorize a DM.
-- Next reviewed 4E slice adds a **self-service read-only reminder eligibility explanation** to My Reminder Preferences, using the canonical source+ledger inspection. This is not canary approval, a new worker, or scheduler activation.
+- Next reviewed 4E slice adds a **self-service read-only reminder eligibility explanation** to My Preferences, using the canonical source+ledger inspection. This is not canary approval, a new worker, or scheduler activation.
 
 ## Slice 4F: existing notification owner directory (read-only integration)
 
@@ -54,7 +54,7 @@ Five entrypoints are registered under this category:
 - **Action Builder:** staff-only rule editing, no active delivery.
 - **Schedule & Readiness (Draft):** staff-only timing/limits, private
   read-only readiness checks and the already locked app-owner canary console.
-- **My Reminder Preferences:** per-member, per-guild consent and read-only
+- **My Preferences:** per-member, per-guild consent and read-only
   reminder eligibility status.
 
 Verification, Member Setup and Verification Reminders remain in
@@ -161,8 +161,8 @@ Dank Shield uses **two different existing notification owners**, intentionally:
   Completion/role truth stops reminders. Its own verified-scope settings,
   PostgreSQL ledger, rate limits and history are unchanged. Action Center
   does **not** create another verification sender.
-- **Member Setup revisions:** optional per-member **My Reminder Preferences**
-  opt-in is separate. Guild staff control **Enable/Disable Automatic Setup DMs**
+- **Member Setup revisions:** optional per-member **My Preferences**
+  opt-in is separate. Guild staff control **Enable/Disable Auto DMs**
   in **/dank → 📋 Actions & Notifications → Schedule & Readiness**. Each guild
   defaults **OFF**, cannot enable without an active published Member Setup
   revision, included Builder rule and working private PostgreSQL delivery
