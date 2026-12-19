@@ -1260,13 +1260,13 @@ class ShareRouterControlsView(_OwnedView):
         super().__init__(owner_id)
         sections = {
             "setup": {
-                "Share From Existing Channel", "Create Private Share Channel",
-                "Create / Repair Share Channels", "Single-Door Mode",
+                "Share From a Channel", "Create Private Channel",
+                "Create / Repair Channels", "Single-Door Mode",
                 "Share Router Home",
             },
             "routes": {
                 "Add / Change Forwarding", "Remove Forwarding",
-                "Delete Private Share Channel", "Clean Up Missing Channels",
+                "Delete Private Channel", "Clean Up Missing Channels",
                 "Share Router Home",
             },
             "advanced": {
@@ -1299,13 +1299,13 @@ class ShareRouterControlsView(_OwnedView):
         await open_share_router(interaction, replace_message=True)
 
 
-    @discord.ui.button(label="Share From Existing Channel", emoji="📁", style=discord.ButtonStyle.primary, row=2)
+    @discord.ui.button(label="Share From a Channel", emoji="📁", style=discord.ButtonStyle.primary, row=2)
     async def use_existing_channel(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         if not await _require_manage(interaction):
             return
         await _open_existing_source_picker(interaction)
 
-    @discord.ui.button(label="Create Private Share Channel", emoji="➕", style=discord.ButtonStyle.primary, row=2)
+    @discord.ui.button(label="Create Private Channel", emoji="➕", style=discord.ButtonStyle.primary, row=2)
     async def create_proxy(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         _ = button
         if not await _require_manage(interaction):
@@ -1334,7 +1334,7 @@ class ShareRouterControlsView(_OwnedView):
             view=ShareRouterPruneConfirmView(int(interaction.user.id)),
         )
 
-    @discord.ui.button(label="Delete Private Share Channel", emoji="🗑️", style=discord.ButtonStyle.secondary, row=2)
+    @discord.ui.button(label="Delete Private Channel", emoji="🗑️", style=discord.ButtonStyle.secondary, row=2)
     async def delete_proxy(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         _ = button
         if not await _require_manage(interaction):
@@ -1358,7 +1358,7 @@ class ShareRouterControlsView(_OwnedView):
             return
         await _open_download_delivery_confirmation(interaction, "off")
 
-    @discord.ui.button(label="Create / Repair Share Channels", emoji="🛠️", style=discord.ButtonStyle.primary, row=0)
+    @discord.ui.button(label="Create / Repair Channels", emoji="🛠️", style=discord.ButtonStyle.primary, row=0)
     async def repair(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         _ = button
         if not await _require_manage(interaction):
@@ -1776,7 +1776,7 @@ class ShareRouterRequestConfirmView(_OwnedView):
         super().__init__(owner_id)
         self.request_id = request_id
 
-    @discord.ui.button(label="Use Channel, Keep Downloads Paused", emoji="✅", style=discord.ButtonStyle.success)
+    @discord.ui.button(label="Use Channel, Keep Paused", emoji="✅", style=discord.ButtonStyle.success)
     async def confirm(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         _ = button
         if not await _require_manage(interaction):
@@ -1911,7 +1911,7 @@ class ShareRouterSameChannelConfirmView(_OwnedView):
         super().__init__(owner_id)
         self.channel_id = int(channel_id)
 
-    @discord.ui.button(label="Save Requests + Results Here", emoji="✅", style=discord.ButtonStyle.success)
+    @discord.ui.button(label="Save Requests + Results", emoji="✅", style=discord.ButtonStyle.success)
     async def save(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         _ = button
         if not await _require_manage(interaction):
@@ -2044,10 +2044,10 @@ class ShareRouterView(_OwnedView):
             embed=discord.Embed(
                 title="Set Up Sharing",
                 description=(
-                    "**Share From Existing Channel:** forward matching posts without deleting originals.\n"
-                    "**Create Private Share Channel:** make a new mobile share-sheet channel; "
+                    "**Share From a Channel:** forward matching posts without deleting originals.\n"
+                    "**Create Private Channel:** make a new mobile share-sheet channel; "
                     "successfully forwarded posts are cleaned.\n"
-                    "**Create / Repair Share Channels:** set up the default four private share channels.\n"
+                    "**Create / Repair Channels:** set up the default four private share channels.\n"
                     "**Single-Door Mode:** one share channel with a panel — members pick a destination, or Download to DM, per post."
                 ),
                 color=discord.Color.blurple(),
@@ -2252,7 +2252,7 @@ class ShareRouterSingleDoorView(_OwnedView):
             view=ShareRouterSingleDoorView(self.owner_id),
         )
 
-    @discord.ui.button(label="Use My Forwarding Destinations", emoji="📥", style=discord.ButtonStyle.secondary, row=1)
+    @discord.ui.button(label="Use My Destinations", emoji="📥", style=discord.ButtonStyle.secondary, row=1)
     async def seed(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         _ = button
         if not await _require_manage(interaction):

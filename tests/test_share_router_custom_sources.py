@@ -285,8 +285,8 @@ def test_new_ui_pages_sources_and_routes_and_preserves_old_routing_behavior():
     root = Path(__file__).resolve().parents[1]
     ui = (root / "stoney_verify/commands_ext/public_share_router.py").read_text(encoding="utf-8")
     runtime = (root / "stoney_verify/share_router_runtime.py").read_text(encoding="utf-8")
-    assert 'label="Create Private Share Channel"' in ui
-    assert 'label="Delete Private Share Channel"' in ui
+    assert 'label="Create Private Channel"' in ui
+    assert 'label="Delete Private Channel"' in ui
     assert 'label="Clean Up Missing Channels"' in ui
     assert "ShareRouterDeleteSourceConfirmView" in ui
     assert 'custom_id="dank:share_router:source"' in ui
@@ -740,10 +740,10 @@ def test_existing_source_uses_shared_search_safe_browser_and_real_ui_controls():
     assert len(view.children) <= 7
     setup = ui.ShareRouterControlsView(42, section="setup")
     routes = ui.ShareRouterControlsView(42, section="routes")
-    assert "Share From Existing Channel" in {part.label for part in setup.children}
-    assert "Create Private Share Channel" in {part.label for part in setup.children}
+    assert "Share From a Channel" in {part.label for part in setup.children}
+    assert "Create Private Channel" in {part.label for part in setup.children}
     assert "Add / Change Forwarding" in {part.label for part in routes.children}
-    assert "Delete Private Share Channel" in {part.label for part in routes.children}
+    assert "Delete Private Channel" in {part.label for part in routes.children}
     assert len(setup.children) <= 5 and len(routes.children) <= 5
     text = Path(ui.__file__).read_text(encoding="utf-8")
     assert 'custom_id="dank:share_router:existing_source"' in text

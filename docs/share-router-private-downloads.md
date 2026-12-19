@@ -12,7 +12,7 @@ not mandatory.
    channel but no delivery setting keep their original **Private DM** behavior.
    **Fast option:** If you want the channel you're currently using to handle
    both incoming video links and finished videos, choose **Requests + Results
-   Here**. Review the confirmation, then choose **Save Requests + Results Here**.
+   Here**. Review the confirmation, then choose **Save Requests + Results**.
    It saves one channel as both request and result, disables DMs, and does
    not touch forwarding rules. It refuses an active forwarding source rather
    than silently replacing that rule. No changes occur before confirmation.
