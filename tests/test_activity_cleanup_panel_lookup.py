@@ -89,7 +89,7 @@ def test_activity_view_buttons_and_pickers() -> None:
         "Custom Days",
         "Last Review",
         "Cleanup Queue",
-        "Kick Everyone Eligible",
+        "Kick Eligible",
         "Tracking Check",
         "Command Center",
     }
@@ -209,7 +209,7 @@ def test_lookup_result_view_refresh_forces_a_fresh_read(monkeypatch) -> None:
     labels = {
         item.label for item in view.children if isinstance(item, discord.ui.Button)
     }
-    assert labels == {"Refresh Activity", "Activity & Cleanup", "Command Center"}
+    assert labels == {"Refresh Activity", "Activity/Cleanup", "Command Center"}
     interaction = _fake_interaction()
     interaction.response.done = True  # refresh must not defer a second time
     asyncio.run(view.refresh.callback(interaction))

@@ -87,7 +87,7 @@ def test_mod_has_picker_fallback_and_routes_not_cache():
 def test_member_center_id_fallback_is_exposed():
     view = members.LiveMembersMenuView(123)
     labels = {item.label for item in view.children if isinstance(item, discord.ui.Button)}
-    assert "Find Member by ID" in labels
+    assert "Find by ID" in labels
     assert "not a complete server roster" in members._live_members_embed([]).description
 
 
