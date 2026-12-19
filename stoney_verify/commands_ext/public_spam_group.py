@@ -78,7 +78,7 @@ async def _send_stale_advanced_notice(interaction: discord.Interaction) -> None:
     content = (
         "🛡️ **Advanced Standalone Panel was removed from setup.**\n"
         "Use the buttons already on this SpamGuard Setup page. They are the production-safe controls.\n\n"
-        "For now: **Enable Actual Guard**, **Use Timeout Mode**, **External Only**, **Allow Own Invites**, and **Watch Verified** are the recommended setup."
+        "For now: **Enable Guard**, **Use Timeout Mode**, **External Only**, **Own Invites**, and **Watch Verified** are the recommended setup."
     )
     try:
         if interaction.response.is_done():

@@ -175,7 +175,7 @@ def test_owner_panel_has_single_reused_collapse_control():
         5, SimpleNamespace(), CHANNEL,
         rules=trust.clean_rules(_config(collapse=True)), section="retention",
     ).children if hasattr(item, "label")]
-    assert "Collapse Previews" in actions
+    assert "Collapse" in actions
     assert "Enable Cleanup" in actions
     assert "Use This Channel" in {
         item.label for item in ui.TrustedAdsView(

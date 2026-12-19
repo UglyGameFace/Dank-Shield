@@ -7,7 +7,7 @@ when server information changes. It never sends a new message or pings roles.
 1. Publish an ordinary Embed Studio post with supported Smart Text, such as
    `{server.member_count}`, `{server.name}` or `{today.utc}`.
 2. Open **/dank → Design & Branding → Embed Studio → Edit Posted → Live Text Updates**.
-3. Choose the exact tracked bot-owned post and select **Enable Hourly Updates**.
+3. Choose the exact tracked bot-owned post and select **Hourly Updates**.
 4. Turn updates off from that menu at any time. The already published message
    remains unchanged after disabling updates.
 

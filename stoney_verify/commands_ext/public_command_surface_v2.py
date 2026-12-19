@@ -332,7 +332,7 @@ def _asset_embed() -> discord.Embed:
     )
     embed.add_field(
         name="Remove uploaded font",
-        value="Use **Clear Uploaded Font** below. No extra slash command is needed.",
+        value="Use **Clear Font** below. No extra slash command is needed.",
         inline=False,
     )
     return embed
@@ -1609,13 +1609,13 @@ async def _show_help_guide(
 
 
 class CardAssetView(_OwnedView):
-    @discord.ui.button(label="Welcome / Exit Studio", emoji="👋", style=discord.ButtonStyle.primary, custom_id="dank:assets:studio:v1", row=0)
+    @discord.ui.button(label="Welcome Studio", emoji="👋", style=discord.ButtonStyle.primary, custom_id="dank:assets:studio:v1", row=0)
     async def studio(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         _ = button
         from stoney_verify.welcome_setup_ui import open_welcome_setup
         await open_welcome_setup(interaction)
 
-    @discord.ui.button(label="Clear Uploaded Font", emoji="🧹", style=discord.ButtonStyle.danger, custom_id="dank:assets:clear_font:v1", row=0)
+    @discord.ui.button(label="Clear Font", emoji="🧹", style=discord.ButtonStyle.danger, custom_id="dank:assets:clear_font:v1", row=0)
     async def clear_font(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         _ = button
         from .public_welcome_card_studio import welcome_card_font_clear

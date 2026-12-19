@@ -6,8 +6,8 @@ A voluntary, mobile-friendly world clock and community activity in **/toke → W
 
 - Shows where it is currently **4:20 PM** in 27 cities (with accurate IANA time zone and daylight saving rules).
 - If none of the representative cities is at 4:20 now, shows the next worldwide waves as Discord-relative timestamps in **each viewer's local time**.
-- Bare **/toke** opens Start Sesh, My 4:20 Reminders, and World 4:20 Clock. Server managers also see Server 4:20 Setup. Opening this menu never pings a role; member reminders don't require the Toke starter role. Optional slash arguments **message**, **upload**, and **voice** still directly launch the canonical sesh flow. Paste a GIF or media URL into the existing normal-message composer; the duplicate `media` slash argument was removed.
-- **Refresh World Clock** recalculates against the current UTC instant. **Switch AM / PM** shows 04:20 instead of 16:20.
+- Bare **/toke** opens Start Sesh, My Reminders, and World 4:20 Clock. Server managers also see 4:20 Setup. Opening this menu never pings a role; member reminders don't require the Toke starter role. Optional slash arguments **message**, **upload**, and **voice** still directly launch the canonical sesh flow. Paste a GIF or media URL into the existing normal-message composer; the duplicate `media` slash argument was removed.
+- **Refresh Clock** recalculates against the current UTC instant. **Switch AM / PM** shows 04:20 instead of 16:20.
 - **Start /toke** calls the already authoritative `open_toke_command` handler with a 4:20-themed message. It still checks starter and notification roles, destination and permissions, media-composer requirements, cool-downs and live session lifecycle; it **does not silently create a session or ping a role**. If no media is attached, the existing 90-second GIF composer and **Post Without Media** button remain the normal experience.
 - Buttons operate only in the originating member's private view and expire in 10 minutes. Reload through navigation to open a fresh clock.
 
@@ -40,7 +40,7 @@ Feature expansion after merged PR #688; see the separate follow-up PR. The origi
 ### Richer world board
 - **Next destination** hero and accurate viewer-local relative countdown, with a highlighted 4:20 minute.
 - Favorite city appears on your private world board with its actual local clock.
-- **Start /toke** keeps the original GIF/photo composer. Use **Post Without Media** to publish a text-only sesh rather than a redundant second launch button. **Join Active Sesh** finds the latest visible, live session in that guild without bypassing channel permissions.
+- **Start /toke** keeps the original GIF/photo composer. Use **Post No Media** to publish a text-only sesh rather than a redundant second launch button. **Join Active Sesh** finds the latest visible, live session in that guild without bypassing channel permissions.
 - **My 4:20 Preferences** allows individual timezone/favorite-city setup and an explicit, private daily DM opt-in. Defaults OFF.
 - **Daily Server Settings** is manager-only. Role selection is NOT a new separate picker: it uses the existing /toke notify capability in Community & Pings. A Search-Safe server text-channel browser selects the delivery channel.
 

@@ -1174,7 +1174,7 @@ class TokeSettingsView(discord.ui.View):
         _ = button
         await interaction.response.send_modal(TokeIdlePolicyModal(self.owner_id, self.settings))
 
-    @discord.ui.button(label="Choose Default VC", emoji="🔊", style=discord.ButtonStyle.secondary)
+    @discord.ui.button(label="Default VC", emoji="🔊", style=discord.ButtonStyle.secondary)
     async def voice(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         _ = button
         from stoney_verify.ui.resource_browser import DankGuildResourceBrowserView
@@ -1218,7 +1218,7 @@ class TokeSettingsView(discord.ui.View):
             return await interaction.edit_original_response(content=f"❌ Could not clear VC: {exc}")
         await interaction.edit_original_response(content="✅ Cleared default VC.", embed=_setting_embed(actual), view=TokeSettingsView(self.owner_id, actual))
 
-    @discord.ui.button(label="Back to Community & Pings", style=discord.ButtonStyle.secondary)
+    @discord.ui.button(label="Community & Pings", style=discord.ButtonStyle.secondary)
     async def back(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         _ = button
         from stoney_verify.commands_ext.public_community_pings import _open_manager_message
@@ -1271,7 +1271,7 @@ class TokeComposeView(discord.ui.View):
             return False
         return True
 
-    @discord.ui.button(label="Post Without Media", emoji="💨", style=discord.ButtonStyle.success)
+    @discord.ui.button(label="Post No Media", emoji="💨", style=discord.ButtonStyle.success)
     async def post_plain(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         _ = button
         pending = pending_for(self.guild_id, self.user_id)

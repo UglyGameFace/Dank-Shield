@@ -207,8 +207,8 @@ def test_server_design_exposes_reviewed_search_safe_workflow() -> None:
     assert 'label="Searchable Names"' in design_v2
     assert 'custom_id="dank_design_v2:advanced_search"' in design_v2
     assert 'from .public_search_safe_naming import open_search_safe_naming' in design_v2
-    assert "Preview Search-Safe Repair" in ui
-    assert "Enable + Repair Next 25" in ui
+    assert "Preview Repair" in ui
+    assert "Repair Next 25" in ui
     assert "Preview Next 25" in ui
     assert "reviewed_rows=self.reviewed_rows" in ui
     assert "Manage Roles" in ui

@@ -692,10 +692,10 @@ def panel_embed() -> discord.Embed:
             "version of their server name. The style changes a few times "
             "through December, and on January 2 every name goes back to "
             "exactly what it was before.\n\n"
-            "**Do not love it?** Tap **Take my seasonal name off** and your "
+            "**Do not love it?** Tap **Remove Name** and your "
             "original name comes right back — and it stays off for the rest "
             "of the season.\n\n"
-            "**Changed your mind?** Tap **Put my seasonal name back** any "
+            "**Changed your mind?** Tap **Restore Name** any "
             "time and the current festive style goes right back on.\n\n"
             "**Want it your way?** Tap **Make my own** to arrange this "
             "week's style yourself — choose whether the decorations go in "
@@ -717,7 +717,7 @@ class SeasonalNamesPanelView(discord.ui.View):
         super().__init__(timeout=None)
 
     @discord.ui.button(
-        label="Take my seasonal name off",
+        label="Remove Name",
         style=discord.ButtonStyle.secondary,
         custom_id=REMOVE_CUSTOM_ID,
         emoji="↩️",
@@ -726,7 +726,7 @@ class SeasonalNamesPanelView(discord.ui.View):
         await _panel_dispatch(interaction, action="remove")
 
     @discord.ui.button(
-        label="Put my seasonal name back",
+        label="Restore Name",
         style=discord.ButtonStyle.success,
         custom_id=BACK_CUSTOM_ID,
         emoji="🎄",

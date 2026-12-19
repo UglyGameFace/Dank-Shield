@@ -347,7 +347,7 @@ async def _preview_embed(guild: discord.Guild, user_id: int, options: dict[str, 
             name="Auto-fix available",
             value=(
                 "The selected font cannot transform some letters. "
-                "Use **Auto-Fix Unsupported Font** to switch this preview to a safer supported font."
+                "Use **Auto-Fix Font** to switch this preview to a safer supported font."
             ),
             inline=False,
         )
@@ -498,7 +498,7 @@ async def _targeted_preview_embed(
 ) -> tuple[discord.Embed, list[dict[str, Any]]]:
     """Build a preview/apply plan limited to specific channel ids.
 
-    Used by Auto-Fix Unsupported Font so it repairs only the channels that were
+    Used by Auto-Fix Font so it repairs only the channels that were
     blocked by the selected font, instead of rebuilding the whole server plan.
     """
     plan, blocked, policy_skipped = await _build_plan_parts(guild, options)
@@ -687,7 +687,7 @@ async def _plain_fallback_preview_embed(
 class AutoFixUnsupportedFontButton(discord.ui.Button):
     def __init__(self) -> None:
         super().__init__(
-            label="Auto-Fix Unsupported Font",
+            label="Auto-Fix Font",
             emoji="🧩",
             style=discord.ButtonStyle.primary,
             custom_id="dank_setup_font:auto_fix_unsupported_font",
@@ -781,7 +781,7 @@ class AutoFixUnsupportedFontButton(discord.ui.Button):
                 name="No compatible live font found",
                 value=(
                     "The selected style and compatible live-font alternatives still could not create a safe rename plan. "
-                    "Use **Back to Font Settings** and choose **Normal** or a clearly complete style like **Bold Sans**."
+                    "Use **Font Settings** and choose **Normal** or a clearly complete style like **Bold Sans**."
                 ),
                 inline=False,
             )
@@ -809,7 +809,7 @@ class QueuedFontRenameConfirmView(discord.ui.View):
         if can_fix_font:
             self.add_item(AutoFixUnsupportedFontButton())
 
-    @discord.ui.button(label="Apply Next Safe Batch", emoji="✅", style=discord.ButtonStyle.danger, custom_id="dank_setup_font:apply_preview", row=0)
+    @discord.ui.button(label="Apply Next Batch", emoji="✅", style=discord.ButtonStyle.danger, custom_id="dank_setup_font:apply_preview", row=0)
     async def apply_preview(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         if not await _require_setup(interaction):
             return
@@ -865,12 +865,12 @@ class QueuedFontRenameConfirmView(discord.ui.View):
             )
 
         if remaining:
-            embed.add_field(name="Continue", value="Press **Apply Next Safe Batch** to continue without bursting Discord's channel edit route.", inline=False)
+            embed.add_field(name="Continue", value="Press **Apply Next Batch** to continue without bursting Discord's channel edit route.", inline=False)
         if result.get("changes"):
-            embed.add_field(name="Undo available", value="Use **Undo Last Font Rename** to roll back changed batches.", inline=False)
+            embed.add_field(name="Undo available", value="Use **Undo Rename** to roll back changed batches.", inline=False)
         await interaction.edit_original_response(embed=embed, view=QueuedFontRenameDoneView(can_undo=bool(result.get("changes")), can_continue=bool(remaining)))
 
-    @discord.ui.button(label="Back to Font Settings", emoji="⬅️", style=discord.ButtonStyle.secondary, custom_id="dank_setup_font:back_to_fonts", row=0)
+    @discord.ui.button(label="Font Settings", emoji="⬅️", style=discord.ButtonStyle.secondary, custom_id="dank_setup_font:back_to_fonts", row=0)
     async def back_to_fonts(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         if not await _require_setup(interaction):
             return
@@ -887,12 +887,12 @@ class QueuedFontRenameDoneView(discord.ui.View):
         self.undo_last.disabled = not can_undo
         self.continue_apply.disabled = not can_continue
 
-    @discord.ui.button(label="Apply Next Safe Batch", emoji="✅", style=discord.ButtonStyle.danger, custom_id="dank_setup_font:continue_apply", row=0)
+    @discord.ui.button(label="Apply Next Batch", emoji="✅", style=discord.ButtonStyle.danger, custom_id="dank_setup_font:continue_apply", row=0)
     async def continue_apply(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         view = QueuedFontRenameConfirmView(enabled=True, can_fix_access=False, can_fix_font=False)
         await view.apply_preview.callback(interaction)  # type: ignore[attr-defined]
 
-    @discord.ui.button(label="Undo Last Font Rename", emoji="↩️", style=discord.ButtonStyle.danger, custom_id="dank_setup_font:undo_last", row=0)
+    @discord.ui.button(label="Undo Rename", emoji="↩️", style=discord.ButtonStyle.danger, custom_id="dank_setup_font:undo_last", row=0)
     async def undo_last(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         if not await _require_setup(interaction):
             return

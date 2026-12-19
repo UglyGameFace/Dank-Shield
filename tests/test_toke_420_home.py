@@ -18,8 +18,8 @@ def test_member_toke_home_is_compact_and_staff_controls_are_scoped() -> None:
     member = public_toke.TokeHomeView(123, can_manage=False)
     staff = public_toke.TokeHomeView(123, can_manage=True)
     assert member.timeout == 600
-    assert labels(member) == {"Start Sesh", "My 4:20 Reminders", "World 4:20 Clock", "Join Active Sesh"}
-    assert labels(staff) == labels(member) | {"Server 4:20 Setup"}
+    assert labels(member) == {"Start Sesh", "My Reminders", "World 4:20 Clock", "Join Active Sesh"}
+    assert labels(staff) == labels(member) | {"4:20 Setup"}
     assert all(button.style is not discord.ButtonStyle.link for button in member.children)
 
 
@@ -77,7 +77,7 @@ def test_toke_home_open_is_private_and_does_not_require_starter_role(monkeypatch
     asyncio.run(public_toke.open_toke_home(interaction))
     assert len(calls) == 1
     assert calls[0]["ephemeral"] is True
-    assert labels(calls[0]["view"]) == {"Start Sesh", "My 4:20 Reminders", "World 4:20 Clock", "Join Active Sesh"}
+    assert labels(calls[0]["view"]) == {"Start Sesh", "My Reminders", "World 4:20 Clock", "Join Active Sesh"}
     assert calls[0]["allowed_mentions"].everyone is False
     assert calls[0]["embed"].title == "💨 Toke & 4:20"
 
@@ -109,7 +109,7 @@ def test_toke_buttons_handoff_to_existing_owners(monkeypatch) -> None:
     monkeypatch.setattr(public_somewhere_420, "join_active_sesh", join)
     view = public_toke.TokeHomeView(123, can_manage=True)
     async def check():
-        for label in ("Start Sesh", "My 4:20 Reminders", "World 4:20 Clock", "Server 4:20 Setup", "Join Active Sesh"):
+        for label in ("Start Sesh", "My Reminders", "World 4:20 Clock", "4:20 Setup", "Join Active Sesh"):
             item = next(button for button in view.children if button.label == label)
             await item.callback(SimpleNamespace(user=SimpleNamespace(id=123)))
     asyncio.run(check())

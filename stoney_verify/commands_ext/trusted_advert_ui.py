@@ -51,7 +51,7 @@ async def _resolve_bot(guild: discord.Guild, raw: str) -> discord.Member | None:
 
 _TRUSTED_ADS_SECTIONS = {
     "approval": ("Use This Channel", "Choose Channel", "Find Bot", "Approve Bot", "Manage / Remove"),
-    "retention": ("Enable Cleanup", "Collapse Previews", "Bulk Progress", "Cancel Bulk", "Cleanup Status"),
+    "retention": ("Enable Cleanup", "Collapse", "Bulk Progress", "Cancel Bulk", "Cleanup Status"),
 }
 
 
@@ -473,7 +473,7 @@ class TrustedAdsView(discord.ui.View):
         self.add_item(_TrustedAdsSectionOpenButton(
             owner_id=self.owner_id, channel_id=self.channel_id, section=self.section,
         ))
-        names = (*_TRUSTED_ADS_SECTIONS[self.section], "Refresh", "Back to Invite Shield")
+        names = (*_TRUSTED_ADS_SECTIONS[self.section], "Refresh", "Invite Shield")
         for index, name in enumerate(names):
             item = original[name]
             item.row = 1 + index // 4
@@ -541,7 +541,7 @@ class TrustedAdsView(discord.ui.View):
         _ = button
         await interaction.response.send_modal(ConfirmAdvertCleanupModal(self.owner_id, channel_id=self.channel_id))
 
-    @discord.ui.button(label="Collapse Previews", emoji="🫥", style=discord.ButtonStyle.secondary, row=1)
+    @discord.ui.button(label="Collapse", emoji="🫥", style=discord.ButtonStyle.secondary, row=1)
     async def collapse_previews(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         _ = button
         if not isinstance(self.guild.get_channel(self.channel_id), discord.TextChannel):
@@ -571,7 +571,7 @@ class TrustedAdsView(discord.ui.View):
         selected = [x for x in self.rule_options if x["channel_id"] == self.channel_id]
         if len(selected) != 1:
             return await _notice(interaction,
-                "Choose Collapse Previews → STATUS and enter the exact approved bot ID.")
+                "Choose Collapse → STATUS and enter the exact approved bot ID.")
         await interaction.response.defer(ephemeral=True)
         from ..trusted_advert_bulk import get_bulk_status
         try:
@@ -588,7 +588,7 @@ class TrustedAdsView(discord.ui.View):
         selected = [x for x in self.rule_options if x["channel_id"] == self.channel_id]
         if len(selected) != 1:
             return await _notice(interaction,
-                "Choose Collapse Previews → CANCEL and enter the exact approved bot ID.")
+                "Choose Collapse → CANCEL and enter the exact approved bot ID.")
         await interaction.response.defer(ephemeral=True)
         from ..trusted_advert_bulk import cancel_bulk_collapse
         try:
@@ -622,7 +622,7 @@ class TrustedAdsView(discord.ui.View):
             "Only approved bot adverts are eligible, and every delete is rechecked.",
         )
 
-    @discord.ui.button(label="Back to Invite Shield", emoji="↩️", style=discord.ButtonStyle.secondary, row=2)
+    @discord.ui.button(label="Invite Shield", emoji="↩️", style=discord.ButtonStyle.secondary, row=2)
     async def back(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         _ = button
         from .public_protection_invite_ui import _redraw

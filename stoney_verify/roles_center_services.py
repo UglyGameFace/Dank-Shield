@@ -118,7 +118,7 @@ class RolesCenterView(discord.ui.View):
         self.add_item(RolePanelChannelSelect(kind="identity"))
 
     @discord.ui.button(
-        label="Use This Channel: Pronouns", emoji="📍",
+        label="Use This Channel", emoji="📍",
         style=discord.ButtonStyle.secondary, row=2,
     )
     async def current_pronouns(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
@@ -130,7 +130,7 @@ class RolesCenterView(discord.ui.View):
         await _post_default_panel(interaction, channel, kind="pronouns")
 
     @discord.ui.button(
-        label="Use This Channel: Identity", emoji="📍",
+        label="Use This Channel", emoji="📍",
         style=discord.ButtonStyle.secondary, row=2,
     )
     async def current_identity(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:

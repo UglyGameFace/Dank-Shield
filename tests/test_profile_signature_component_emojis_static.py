@@ -19,4 +19,4 @@ def test_reset_buttons_use_a_discord_valid_unicode_emoji() -> None:
     # rejects the entire interaction response when it is serialized as one.
     assert 'emoji="↺"' not in source
     assert '@discord.ui.button(label="Reset My Look", emoji="🔄"' in source
-    assert 'label="Reset Server Defaults", emoji="🔄"' in source
+    assert 'label="Reset Defaults", emoji="🔄"' in source

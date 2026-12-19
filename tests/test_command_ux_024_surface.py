@@ -224,7 +224,7 @@ def test_user_purge_remains_picker_plus_preview_first_flow() -> None:
 
 
 def test_asset_center_routes_three_upload_types_and_keeps_clear_font_action() -> None:
-    assert {"Welcome / Exit Studio", "Clear Uploaded Font", "Control Center"} <= _labels(CardAssetView(1))
+    assert {"Welcome Studio", "Clear Font", "Control Center"} <= _labels(CardAssetView(1))
     source = (ROOT / "stoney_verify/commands_ext/public_command_surface_v2.py").read_text(encoding="utf-8")
     for value in ("join_background", "exit_background", "custom_font"):
         assert value in source

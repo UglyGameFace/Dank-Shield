@@ -760,7 +760,7 @@ class StudioStickyChoiceView(_StudioView):
         await open_delete_post_confirm(interaction, self.session, self.key)
 
     @discord.ui.button(
-        label="Back to Sticky Posts", emoji="◀️", style=discord.ButtonStyle.secondary,
+        label="Sticky Posts", emoji="◀️", style=discord.ButtonStyle.secondary,
         custom_id="dank:embed_studio:sticky_choice_back:v1", row=0,
     )
     async def back(self, interaction: discord.Interaction, _button: discord.ui.Button) -> None:

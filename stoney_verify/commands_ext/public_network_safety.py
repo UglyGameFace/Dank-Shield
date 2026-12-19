@@ -559,7 +559,7 @@ class SubjectActionsView(discord.ui.View):
                 content="Network reports unavailable; no negative finding is implied."
             )
 
-    @discord.ui.button(label="Correct or withdraw", style=discord.ButtonStyle.secondary)
+    @discord.ui.button(label="Correct/Withdraw", style=discord.ButtonStyle.secondary)
     async def amend(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         if await _deny(interaction):
             return

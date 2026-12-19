@@ -388,17 +388,17 @@ class ChannelFontModeView(discord.ui.View):
         for child in self.children:
             cid = str(getattr(child, "custom_id", "") or "")
             if cid.endswith(":whole"):
-                child.label = ("✅ Style generated name" if current == "whole_name" else "Style generated name")
+                child.label = ("✅ Style Name" if current == "whole_name" else "Style Name")
                 child.style = discord.ButtonStyle.primary if current == "whole_name" else discord.ButtonStyle.secondary
             if cid.endswith(":text_only"):
-                child.label = ("✅ Text only — keep emoji" if current == "text_only" else "Text only — keep emoji")
+                child.label = ("✅ Text Only" if current == "text_only" else "Text Only")
                 child.style = discord.ButtonStyle.primary if current == "text_only" else discord.ButtonStyle.secondary
 
-    @discord.ui.button(label="Style generated name", emoji="🏷️", style=discord.ButtonStyle.secondary, custom_id="dank_setup_font:whole", row=1)
+    @discord.ui.button(label="Style Name", emoji="🏷️", style=discord.ButtonStyle.secondary, custom_id="dank_setup_font:whole", row=1)
     async def whole_name(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         await self._set_scope(interaction, "whole_name")
 
-    @discord.ui.button(label="Text only — keep emoji", emoji="🔤", style=discord.ButtonStyle.secondary, custom_id="dank_setup_font:text_only", row=1)
+    @discord.ui.button(label="Text Only", emoji="🔤", style=discord.ButtonStyle.secondary, custom_id="dank_setup_font:text_only", row=1)
     async def text_only(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         await self._set_scope(interaction, "text_only")
 

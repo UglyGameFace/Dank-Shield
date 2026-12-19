@@ -1677,7 +1677,7 @@ class ServerSignatureDefaultsView(ProfileAppearanceView):
 class _ImportWelcomeLookButton(discord.ui.Button):
     def __init__(self) -> None:
         super().__init__(
-            label="Import Join Card Look Once",
+            label="Import Join Look",
             emoji="📥",
             style=discord.ButtonStyle.secondary,
             row=3,
@@ -1689,7 +1689,7 @@ class _ImportWelcomeLookButton(discord.ui.Button):
 
 class _ResetServerLookButton(discord.ui.Button):
     def __init__(self) -> None:
-        super().__init__(label="Reset Server Defaults", emoji="🔄", style=discord.ButtonStyle.danger, row=3)
+        super().__init__(label="Reset Defaults", emoji="🔄", style=discord.ButtonStyle.danger, row=3)
 
     async def callback(self, interaction: discord.Interaction) -> None:
         updates = {
@@ -1736,7 +1736,7 @@ async def open_server_signature_defaults(interaction: discord.Interaction) -> No
     embed.add_field(
         name="Optional import",
         value=(
-            "**Import Join Card Look Once** copies the current join-card artwork/font/colors into profile defaults. "
+            "**Import Join Look** copies the current join-card artwork/font/colors into profile defaults. "
             "After the copy, both systems stay separate."
         ),
         inline=False,

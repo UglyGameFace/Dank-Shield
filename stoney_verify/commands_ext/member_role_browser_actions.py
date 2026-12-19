@@ -1203,7 +1203,7 @@ class MemberMessagePreviewView(OwnedView):
         await interaction.response.defer(ephemeral=True, thinking=True)
         await deliver_staff_message(self.parent, interaction, self.text, preset_key=self.preset_key)
 
-    @discord.ui.button(label="Edit before sending", emoji="✏️", style=discord.ButtonStyle.secondary, row=0)
+    @discord.ui.button(label="Edit First", emoji="✏️", style=discord.ButtonStyle.secondary, row=0)
     async def edit(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         _ = button
         await interaction.response.send_modal(MemberMessageModal(self.parent, default_text=self.text, preset_key=self.preset_key))

@@ -571,7 +571,7 @@ class WelcomeSetupView(discord.ui.View):
             name="Shared custom font",
             value=(
                 "Use `/dank upload` and choose **Custom Card Font**, then choose **Uploaded Font** "
-                "inside either Studio. Use the upload center's **Clear Uploaded Font** control to remove it."
+                "inside either Studio. Use the upload center's **Clear Font** control to remove it."
             ),
             inline=False,
         )
