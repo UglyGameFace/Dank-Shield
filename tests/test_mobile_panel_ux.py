@@ -446,7 +446,7 @@ def test_action_center_member_and_staff_actions_have_distinct_pages():
     )
     regular = actions.ActionCenterView(7, snap, is_staff=False, section="staff")
     assert regular.section == "my"
-    assert _buttons(regular) == {"My Reminder Preferences", "Refresh", "Home", "Close"}
+    assert _buttons(regular) == {"My Preferences", "Refresh", "Home", "Close"}
     assert not any(isinstance(item, actions._ActionSectionOpenButton) for item in regular.children)
     _assert_compact(regular)
 
