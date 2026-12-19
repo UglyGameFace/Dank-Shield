@@ -191,16 +191,16 @@ def test_appeal_buttons_use_member_facing_label() -> None:
     # The appeal is the member's own option, so both appeal buttons must
     # say what the member is asking for — not read as staff-only actions.
     transcripts_src = (ROOT / "stoney_verify" / "transcripts.py").read_text()
-    assert 'label="Ask Staff to Verify Me Instead"' in transcripts_src
+    assert 'label="Ask Staff Instead"' in transcripts_src
     assert 'label="Appeal to staff"' not in transcripts_src
     view = transcripts.ProviderVerificationResultView()
     labels = {child.label for child in view.children}
-    assert "Ask Staff to Verify Me Instead" in labels
+    assert "Ask Staff Instead" in labels
     custom_ids = {child.custom_id for child in view.children}
     assert "sv:verify:provider:appeal" in custom_ids
 
     verify_ui_src = (ROOT / "stoney_verify" / "verify_ui.py").read_text()
-    assert 'label="Ask Staff to Verify Me Instead"' in verify_ui_src
+    assert 'label="Ask Staff Instead"' in verify_ui_src
     assert 'label="Staff Appeal"' not in verify_ui_src
     assert 'custom_id="sv:verify:appeal"' in verify_ui_src
 

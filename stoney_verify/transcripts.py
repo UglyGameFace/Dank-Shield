@@ -1669,7 +1669,7 @@ class VerificationStaffReviewView(discord.ui.View):
 
 
     @discord.ui.button(
-        label="Remove Unverified",
+        label="Clear Unverified",
         style=discord.ButtonStyle.secondary,
         emoji="🧹",
         custom_id="sv:verify:staff:remove_unverified",
@@ -1717,7 +1717,7 @@ class VerificationStaffReviewView(discord.ui.View):
         await _reply_ephemeral(interaction, "🧹 Unverified role removed.")
 
     @discord.ui.button(
-        label="Repost Member Verify UI",
+        label="Repost Verify UI",
         style=discord.ButtonStyle.secondary,
         emoji="🔁",
         custom_id="sv:verify:staff:repost_user_ui",
@@ -1958,7 +1958,7 @@ class ProviderVerificationResultView(discord.ui.View):
         return False
 
     @discord.ui.button(
-        label="Retry verification",
+        label="Retry Check",
         style=discord.ButtonStyle.primary,
         emoji="🔁",
         custom_id="sv:verify:provider:retry",
@@ -1997,11 +1997,11 @@ class ProviderVerificationResultView(discord.ui.View):
         )
 
     @discord.ui.button(
-        label="Ask Staff to Verify Me Instead",
+        label="Ask Staff Instead",
         style=discord.ButtonStyle.secondary,
         emoji="🙋",
         custom_id="sv:verify:provider:appeal",
-        row=0,
+        row=1,
     )
     async def appeal(
         self,
@@ -2765,7 +2765,7 @@ def build_verify_ui_view(*, token: str | None = None) -> discord.ui.View:
 
     view.add_item(
         discord.ui.Button(
-            label="Get Verification Link",
+            label="Verify with ID",
             style=discord.ButtonStyle.primary,
             custom_id="sv:verify:get",
             emoji="🔐",
@@ -2794,7 +2794,7 @@ def build_verify_ui_view(*, token: str | None = None) -> discord.ui.View:
                     style=discord.ButtonStyle.link,
                     url=site_url,
                     emoji="🌐",
-                    row=1,
+                    row=2,
                 )
             )
     except Exception:
@@ -2814,7 +2814,7 @@ def build_verify_ui_view(*, token: str | None = None) -> discord.ui.View:
         if bool(ALLOW_USER_VERIFYLINK):
             view.add_item(
                 discord.ui.Button(
-                    label="Generate New Link",
+                    label="Generate Link",
                     style=discord.ButtonStyle.secondary,
                     custom_id="sv:verify:regen",
                     emoji="🔁",

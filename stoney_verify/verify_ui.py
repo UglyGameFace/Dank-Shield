@@ -378,11 +378,11 @@ class VerifyView(discord.ui.View):
 
         self.add_item(
             discord.ui.Button(
-                label="Ask Staff to Verify Me Instead",
+                label="Ask Staff Instead",
                 style=discord.ButtonStyle.secondary,
                 emoji="🙋",
                 custom_id="sv:verify:appeal",
-                row=0,
+                row=1,
             )
         )
 
@@ -403,18 +403,18 @@ class VerifyView(discord.ui.View):
                 style=discord.ButtonStyle.secondary,
                 emoji="🔎",
                 custom_id="sv:verify:raw",
-                row=1,
+                row=2,
             )
         )
 
         if self.allow_regen:
             self.add_item(
                 discord.ui.Button(
-                    label="Generate New Link",
+                    label="Generate Link",
                     style=discord.ButtonStyle.secondary,
                     emoji="🔁",
                     custom_id="sv:verify:regen",
-                    row=1,
+                    row=2,
                 )
             )
 
@@ -425,7 +425,7 @@ class VerifyView(discord.ui.View):
                     style=discord.ButtonStyle.link,
                     url=self.site_url,
                     emoji="🌐",
-                    row=2,
+                    row=3,
                 )
             )
 
