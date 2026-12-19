@@ -326,7 +326,7 @@ def test_toke_setup_uses_only_shared_resource_browser_for_channel_discovery() ->
         '@discord.ui.button(label="Toke Channel"'
     )
     end = manager_source.index(
-        '@discord.ui.button(label="Clear Toke Channel"',
+        '@discord.ui.button(label="Clear Toke"',
         start,
     )
     block = manager_source[start:end]
@@ -347,8 +347,8 @@ def test_generic_manager_exposes_add_edit_and_safe_remove_controls() -> None:
         all_labels.update(labels)
     assert {
         "Add Option", "Edit Option", "Add Group", "Edit Group", "Delete Group",
-        "Member Preview", "Toke Starter", "Toke Notify", "Movie Night Notify",
-        "Toke Channel", "Toke Settings", "Clear Toke Channel",
+        "Member Preview", "Toke Starter", "Toke Notify", "Movie Night",
+        "Toke Channel", "Toke Settings", "Clear Toke",
         "Refresh", "Home", "Close",
     } <= all_labels
 
@@ -478,7 +478,7 @@ def test_movie_night_manager_mapping_is_notification_only_and_capability_driven(
         ROOT / "stoney_verify/commands_ext/public_community_pings.py"
     ).read_text(encoding="utf-8")
 
-    assert 'label="Movie Night Notify"' in source
+    assert 'label="Movie Night"' in source
     assert "CAP_MOVIE_NIGHT_NOTIFY" in source
     assert 'required_kind="notification"' in source
     assert "movie_night_role_id(model)" in source

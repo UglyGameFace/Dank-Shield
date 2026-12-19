@@ -36,7 +36,7 @@ def test_community_tools_clapbacks_button_opens_clapbacks() -> None:
         view = CommunityToolsMoreView(1)
         button = next(
             item for item in view.children
-            if str(getattr(item, "label", "") or "") == "Dead Server Clapbacks"
+            if str(getattr(item, "label", "") or "") == "Clapbacks"
         )
         interaction = SimpleNamespace()
         with patch(
@@ -63,25 +63,25 @@ def test_community_center_keeps_core_tools_without_command_sprawl() -> None:
     # every other tool lives in exactly one focused section.
     labels = _labels(CommunityToolsView(1))
     assert {
-        "Quiet Server Notice",
+        "Quiet Notice",
         "Create Poll",
         "Info & Checks",
-        "Fun, Links & More",
+        "Fun & Links",
         "Dank Shield Home",
         "Close",
     } <= labels
     assert {
         "Embed Studio",
-        "Member / Server Info",
+        "Member Info",
         "Permission Check",
         "Share Router",
         "Fun & Lookup",
-        "Dead Server Clapbacks",
+        "Clapbacks",
     }.isdisjoint(labels)
 
     info_labels = _labels(CommunityToolsInfoView(1))
     assert {
-        "Member / Server Info",
+        "Member Info",
         "Permission Check",
         "Community Tools",
     } <= info_labels
@@ -89,7 +89,7 @@ def test_community_center_keeps_core_tools_without_command_sprawl() -> None:
     more_labels = _labels(CommunityToolsMoreView(1))
     assert {
         "Fun & Lookup",
-        "Dead Server Clapbacks",
+        "Clapbacks",
         "Embed Studio",
         "Share Router",
         "Community Tools",

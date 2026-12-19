@@ -88,10 +88,10 @@ async def _send_private(
 
 
 _WELCOME_SECTIONS = {
-    "static": ("Use This Channel", "Edit Welcome Text", "Preview Static Message", "Post / Update Static"),
-    "join": ("Join Card Studio", "Preview Join Card"),
-    "exit": ("Exit Card Studio", "Preview Exit Card"),
-    "tools": ("Text Announcements", "Uploads & Advanced", "Lifecycle Health"),
+    "static": ("Use This Channel", "Edit Text", "Preview Message", "Post Static"),
+    "join": ("Join Card Studio", "Preview Join"),
+    "exit": ("Exit Card Studio", "Preview Exit"),
+    "tools": ("Announcements", "Uploads/Advanced", "Lifecycle Health"),
 }
 _WELCOME_SECTION_LABELS = {
     "static": "Static Welcome",
@@ -342,7 +342,7 @@ class WelcomeSetupView(discord.ui.View):
             picker = WelcomeChannelSelect()
             picker.row = 1
             self.add_item(picker)
-        actions = (*_WELCOME_SECTIONS[self.section], "Refresh", "Back to All Features", "Close")
+        actions = (*_WELCOME_SECTIONS[self.section], "Refresh", "Back to Features", "Close")
         if self.section == "tools":
             actions += ("Setup Home",)
         if self.section != "static" and not welcome_cards_enabled(config):
@@ -350,7 +350,7 @@ class WelcomeSetupView(discord.ui.View):
             # static section is already at the compact-panel capacity, so
             # it carries the embed notice instead of the button.
             head = len(_WELCOME_SECTIONS[self.section])
-            actions = actions[:head] + ("Enable Welcome Cards",) + actions[head:]
+            actions = actions[:head] + ("Enable Cards",) + actions[head:]
         for index, name in enumerate(actions):
             item = original[name]
             item.row = (2 if self.section == "static" else 1) + index // 4
@@ -387,7 +387,7 @@ class WelcomeSetupView(discord.ui.View):
         await save_welcome_channel(interaction, channel)
 
     @discord.ui.button(
-        label="Edit Welcome Text",
+        label="Edit Text",
         emoji="✏️",
         style=discord.ButtonStyle.primary,
         row=1,
@@ -403,7 +403,7 @@ class WelcomeSetupView(discord.ui.View):
         )
 
     @discord.ui.button(
-        label="Preview Static Message",
+        label="Preview Message",
         emoji="👀",
         style=discord.ButtonStyle.secondary,
         row=1,
@@ -417,7 +417,7 @@ class WelcomeSetupView(discord.ui.View):
         await open_welcome_preview(interaction)
 
     @discord.ui.button(
-        label="Post / Update Static",
+        label="Post Static",
         emoji="📌",
         style=discord.ButtonStyle.success,
         row=1,
@@ -445,7 +445,7 @@ class WelcomeSetupView(discord.ui.View):
         await open_welcome_card_studio(interaction)
 
     @discord.ui.button(
-        label="Preview Join Card",
+        label="Preview Join",
         emoji="🖼️",
         style=discord.ButtonStyle.secondary,
         row=2,
@@ -459,7 +459,7 @@ class WelcomeSetupView(discord.ui.View):
         await welcome_card_preview(interaction)
 
     @discord.ui.button(
-        label="Enable Welcome Cards", emoji="🪄",
+        label="Enable Cards", emoji="🪄",
         style=discord.ButtonStyle.success, row=1,
     )
     async def enable_cards(
@@ -510,7 +510,7 @@ class WelcomeSetupView(discord.ui.View):
         await open_exit_card_studio(interaction)
 
     @discord.ui.button(
-        label="Preview Exit Card",
+        label="Preview Exit",
         emoji="👋",
         style=discord.ButtonStyle.secondary,
         row=2,
@@ -524,7 +524,7 @@ class WelcomeSetupView(discord.ui.View):
         await send_exit_studio_preview(interaction)
 
     @discord.ui.button(
-        label="Text Announcements",
+        label="Announcements",
         emoji="📣",
         style=discord.ButtonStyle.secondary,
         row=2,
@@ -538,7 +538,7 @@ class WelcomeSetupView(discord.ui.View):
         await open_join_leave_announcements(interaction)
 
     @discord.ui.button(
-        label="Uploads & Advanced",
+        label="Uploads/Advanced",
         emoji="📎",
         style=discord.ButtonStyle.secondary,
         row=3,
@@ -621,7 +621,7 @@ class WelcomeSetupView(discord.ui.View):
         )
 
     @discord.ui.button(
-        label="Back to All Features",
+        label="Back to Features",
         emoji="↩️",
         style=discord.ButtonStyle.secondary,
         row=4,

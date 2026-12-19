@@ -2975,7 +2975,7 @@ class StaffGhostTicketView(discord.ui.View):
         super().__init__(timeout=None)
 
     @discord.ui.button(
-        label="Quick Ghost Ticket",
+        label="Ghost Ticket",
         style=discord.ButtonStyle.secondary,
         custom_id="ghost_ticket_create_staff_only",
         emoji="👻",
@@ -3034,7 +3034,7 @@ class StaffGhostTicketView(discord.ui.View):
             raise
 
     @discord.ui.button(
-        label="Ghost Ticket With Reason",
+        label="Ghost + Reason",
         style=discord.ButtonStyle.blurple,
         custom_id="ghost_ticket_reason_staff_only",
         emoji="🧪",
@@ -3106,8 +3106,8 @@ async def send_staff_ghost_ticket_panel(channel: discord.TextChannel):
         title="Ghost Ticket Test Panel",
         description=(
             "This panel is for staff/testing only.\n\n"
-            "**Quick Ghost Ticket** makes a fast internal test ticket.\n"
-            "**Ghost Ticket With Reason** opens a form, runs category inference, "
+            "**Ghost Ticket** makes a fast internal test ticket.\n"
+            "**Ghost + Reason** opens a form, runs category inference, "
             "and still creates the ticket as ghost mode."
         ),
         color=discord.Color.dark_grey(),

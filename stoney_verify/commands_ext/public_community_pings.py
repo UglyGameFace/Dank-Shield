@@ -259,7 +259,7 @@ def _manager_embed(
         embed.add_field(
             name="Movie Night mapping",
             value="Movie Night uses the capability mapping, not the role name. "
-                  "Choose an enabled notification option with Movie Night Notify.",
+                  "Choose an enabled notification option with Movie Night.",
             inline=False,
         )
     embed.set_footer(text="Exact option settings stay in the editor • Protected/staff roles are blocked")
@@ -637,8 +637,8 @@ class DeleteOptionConfirmView(_OwnedView):
 
 _OPTION_EDITOR_SECTIONS = {
     "details": ("Edit Details", "Enable / Disable", "Toggle Removable", "Delete"),
-    "rules": ("Prerequisite", "Clear Prerequisite", "Mutual Exclusion"),
-    "notifications": ("Toke Starter", "Toke Notify", "Movie Night Notify"),
+    "rules": ("Prerequisite", "Clear Prereq", "Mutual Exclusion"),
+    "notifications": ("Toke Starter", "Toke Notify", "Movie Night"),
     "order": ("Move Up", "Move Down"),
 }
 
@@ -808,7 +808,7 @@ class CommunityOptionEditorView(_OwnedView):
         )
         await _replace(interaction, embed=browser.embed(), view=browser)
 
-    @discord.ui.button(label="Clear Prerequisite", emoji="🧹", style=discord.ButtonStyle.secondary, row=0)
+    @discord.ui.button(label="Clear Prereq", emoji="🧹", style=discord.ButtonStyle.secondary, row=0)
     async def clear_prereq(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         _ = button
         if not await _staff_authorized(interaction):
@@ -872,7 +872,7 @@ class CommunityOptionEditorView(_OwnedView):
         _ = button
         await self._toggle_capability(interaction, CAP_TOKE_NOTIFY)
 
-    @discord.ui.button(label="Movie Night Notify", emoji="🎬", style=discord.ButtonStyle.secondary, row=2)
+    @discord.ui.button(label="Movie Night", emoji="🎬", style=discord.ButtonStyle.secondary, row=2)
     async def movie_night_notify(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         _ = button
         await self._toggle_capability(interaction, CAP_MOVIE_NIGHT_NOTIFY)
@@ -1020,9 +1020,9 @@ _PINGS_MANAGER_SECTIONS = {
     "groups": ("Add Group", "Edit Group", "Delete Group"),
     "toke": (
         "Toke Channel", "Toke Starter", "Toke Notify",
-        "Toke Settings", "Clear Toke Channel",
+        "Toke Settings", "Clear Toke",
     ),
-    "movie": ("Movie Night Notify",),
+    "movie": ("Movie Night",),
 }
 
 
@@ -1541,7 +1541,7 @@ class CommunityPingsManagerView(_OwnedView):
         from stoney_verify.toke_live_ui import open_toke_settings
         await open_toke_settings(interaction)
 
-    @discord.ui.button(label="Movie Night Notify", emoji="🎬", style=discord.ButtonStyle.primary, row=2)
+    @discord.ui.button(label="Movie Night", emoji="🎬", style=discord.ButtonStyle.primary, row=2)
     async def movie_night_notify(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         _ = button
         await self._open_toke_capability_picker(
@@ -1553,7 +1553,7 @@ class CommunityPingsManagerView(_OwnedView):
             integration_name="Movie Night",
         )
 
-    @discord.ui.button(label="Clear Toke Channel", emoji="🧹", style=discord.ButtonStyle.secondary, row=2)
+    @discord.ui.button(label="Clear Toke", emoji="🧹", style=discord.ButtonStyle.secondary, row=2)
     async def clear_toke_channel(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         _ = button
         if not await _staff_authorized(interaction):
