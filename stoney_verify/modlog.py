@@ -2101,6 +2101,47 @@ def _join_source_is_uncertain(
     )
 
 
+# Known listing / bump bots that create their own server invites. An invite
+# created by one of these is a listing join: the bot is the invite's creator,
+# and the invite's channel is only its Discord anchor channel, never the
+# member's origin.
+_LISTING_BOT_INVITER_IDS = {
+    "302050872383242240": "DISBOARD",
+}
+_LISTING_BOT_INVITER_NAMES = {
+    "disboard": "DISBOARD",
+    "onebump": "OneBump",
+    "discadia": "Discadia",
+    "discodus": "Discodus",
+}
+
+
+def _listing_bot_label(invited_by: str, invited_by_name: str) -> str:
+    """Return the listing-bot display name for an inviter, or "" if not one."""
+    by_id = _LISTING_BOT_INVITER_IDS.get(str(invited_by or "").strip())
+    if by_id:
+        return by_id
+    name = str(invited_by_name or "").strip()
+    base = name.split("#", 1)[0].strip().lower()
+    return _LISTING_BOT_INVITER_NAMES.get(base, "")
+
+
+def _human_join_source_label(
+    join_source: str,
+    entry_method: str,
+    listing_bot_label: str,
+) -> str:
+    """Plain staff wording for a join source; never the raw stored enum."""
+    if listing_bot_label:
+        return f"{listing_bot_label} listing invite"
+    raw = str(join_source or "").strip().lower()
+    if raw == "discord_invite":
+        return "Server invite"
+    if raw == "vanity_invite" or str(entry_method or "").strip().lower() == "vanity_invite":
+        return "Vanity invite"
+    return raw.replace("_", " ")
+
+
 async def _build_member_context_fields(
     guild: discord.Guild,
     member_or_user: discord.abc.User,
@@ -2210,10 +2251,36 @@ async def _build_member_context_fields(
         or guild_member.get("entry_confidence"),
         0,
     )
+    # The real entry reason (e.g. "Joined using invite X created by Y in
+    # #channel.") is the source note; the generic entry_quality_reason
+    # sentence is only a fallback when no real reason was recorded.
     entry_reason = _safe_str(
-        merged_risk.get("entry_quality_reason")
+        merged_risk.get("entry_reason")
+        or latest_join.get("entry_reason")
+        or guild_member.get("entry_reason")
+        or merged_risk.get("entry_quality_reason")
         or latest_join.get("entry_quality_reason")
         or guild_member.get("entry_quality_reason")
+    )
+    invited_by = _safe_str(
+        merged_risk.get("invited_by")
+        or latest_join.get("invited_by")
+        or guild_member.get("invited_by")
+    )
+    invited_by_name = _safe_str(
+        merged_risk.get("invited_by_name")
+        or latest_join.get("invited_by_name")
+        or guild_member.get("invited_by_name")
+    )
+    invite_channel_id = _safe_str(
+        merged_risk.get("channel_id")
+        or latest_join.get("channel_id")
+        or guild_member.get("channel_id")
+    )
+    invite_channel_name = _safe_str(
+        merged_risk.get("channel_name")
+        or latest_join.get("channel_name")
+        or guild_member.get("channel_name")
     )
 
     source_uncertain = _join_source_is_uncertain(
@@ -2366,12 +2433,31 @@ async def _build_member_context_fields(
     invite_known = invite_code.strip().lower() not in unknown_values
     quality_known = entry_quality.strip().lower() not in unknown_values
 
+    listing_bot_label = _listing_bot_label(invited_by, invited_by_name)
+
     if method_known:
         evidence_lines.append(f"Entry method: **{entry_method.replace('_', ' ')}**")
     if source_known:
-        evidence_lines.append(f"Source: **{join_source}**")
+        source_label = _human_join_source_label(
+            join_source, entry_method, listing_bot_label
+        )
+        evidence_lines.append(f"Source: **{source_label}**")
     if invite_known:
-        evidence_lines.append(f"Invite: `discord.gg/{invite_code}`")
+        invite_line = f"Invite: `discord.gg/{invite_code}`"
+        if invited_by_name and invited_by_name.strip().lower() != "vanity url":
+            invite_line += f" — created by {invited_by_name}"
+            if listing_bot_label:
+                invite_line += " (bot)"
+        evidence_lines.append(invite_line)
+        if invite_channel_name or invite_channel_id:
+            # The channel is only the invite's Discord anchor channel; it is
+            # not where the member came from, so it is labelled exactly that.
+            anchor = (
+                f"#{invite_channel_name}"
+                if invite_channel_name
+                else f"<#{invite_channel_id}>"
+            )
+            evidence_lines.append(f"invite anchor channel: **{anchor}**")
     if quality_known and entry_confidence > 0:
         evidence_lines.append(
             f"Source confidence: **{entry_quality} / {entry_confidence}/100**"
