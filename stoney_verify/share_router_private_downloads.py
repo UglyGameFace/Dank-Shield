@@ -287,6 +287,7 @@ async def _run_download(
     problem: Any,
     delete_source: bool,
     dm_problem_text: str | None = None,
+    result_out: dict[str, Any] | None = None,
 ) -> bool:
     """Canonical download processing core (channel, panel and context flows).
 
@@ -294,7 +295,19 @@ async def _run_download(
     member-initiated panel/context requests; ``problem`` reports a failure
     to the requester wherever they are. Caps, cooldown and concurrency are
     enforced by the callers through the shared _BUSY/_LAST_REQUEST state.
+
+    ``result_out``, when given, is filled with the terminal outcome
+    (``delivered`` bool, ``failure_reason`` stable code) WITHOUT changing
+    this function's return contract: preparation failures are reported
+    through ``send_delivery`` (to the recipient), so a caller whose
+    requester is not the recipient (DM to a Friend) needs this record to
+    tell the requester what actually happened.
     """
+
+    def _record_outcome(*, delivered: bool, failure_reason: str = "") -> None:
+        if result_out is not None:
+            result_out["delivered"] = bool(delivered)
+            result_out["failure_reason"] = str(failure_reason or "")
 
     async def _reply_problem(_msg: Any, text: str) -> None:
         await problem(text)
@@ -334,6 +347,7 @@ async def _run_download(
     if resolution is None:
         resolution = await resolve_first_media(url, max_bytes=download_cap)
         if resolution is None:
+            _record_outcome(delivered=False, failure_reason="unsupported_source")
             await _reply_problem(message, "This video source is not currently supported.")
             return True
 
@@ -395,6 +409,7 @@ async def _run_download(
                             raise
                         use_host = hosting_ready
                         if not use_host:
+                            _record_outcome(delivered=False, failure_reason="attachment_too_large")
                             await send_delivery(
                                 "🔗 Discord rejected this video attachment as too large. "
                                 "The original public source is here instead:\n"
@@ -412,6 +427,7 @@ async def _run_download(
                     )
                     staged_link = await stage_video(video.file.fp, ttl_seconds=ttl, ext=ext)
                     if staged_link is None:
+                        _record_outcome(delivered=False, failure_reason="hosting_unavailable")
                         await send_delivery(
                             "🔗 This video could not be hosted within the storage/size limit. "
                             "The original public source is available here:\n"
@@ -445,6 +461,10 @@ async def _run_download(
         else:
             # Nothing was downloaded or staged. Name the actual failure
             # stage, not Discord's DM upload limit or hypothetical config.
+            # NOTE: this message goes to the RECIPIENT via send_delivery;
+            # when the requester is someone else (DM to a Friend) the
+            # caller is told through result_out and reports to the sender.
+            _record_outcome(delivered=False, failure_reason=failure_reason)
             await send_delivery(
                 download_failure_message(
                     resolution,
@@ -454,6 +474,7 @@ async def _run_download(
                 ),
             )
     except discord.Forbidden:
+        _record_outcome(delivered=False, failure_reason="dm_forbidden")
         await _reply_problem(
             message,
             (dm_problem_text
@@ -466,6 +487,7 @@ async def _run_download(
         )
         return True
     except discord.HTTPException:
+        _record_outcome(delivered=False, failure_reason="discord_http_error")
         await _reply_problem(
             message,
             "Discord couldn't deliver this download. The source message "
@@ -477,7 +499,10 @@ async def _run_download(
     # was delivered, or either selected destination failed.
     # Only actual attachments or staged hosted links count as delivery.
     if not delivered_file_or_hosted_link:
+        if result_out is not None and "delivered" not in result_out:
+            _record_outcome(delivered=False, failure_reason="not_delivered")
         return True
+    _record_outcome(delivered=True)
     if delete_source and message is not None:
         try:
             me = message.guild.me
@@ -543,7 +568,8 @@ async def handle_download_dm_request(
     _BUSY.add(key)
     try:
         async with _gate():
-            return await _run_download(
+            result_out: dict[str, Any] = {}
+            handled = await _run_download(
                 guild_id=int(guild.id),
                 url=clean_url,
                 message=None,
@@ -557,7 +583,44 @@ async def handle_download_dm_request(
                     "your original link has been kept."
                     if is_friend else None
                 ),
+                result_out=result_out,
             )
+            # Every terminal outcome leaves a log line: before this, a
+            # completed attempt produced no log at all, so a silent
+            # failure was indistinguishable from a lost one.
+            print(
+                "🔗 share_router dm download "
+                f"guild={guild.id} sender={member.id} recipient={target.id} "
+                f"friend={is_friend} delivered={result_out.get('delivered')} "
+                f"reason={result_out.get('failure_reason') or 'none'}"
+            )
+            if is_friend:
+                # The requester is not the recipient: without an explicit
+                # report they only ever see "Download started", even when
+                # preparation failed (that failure text is delivered to
+                # the friend by the core) or delivery succeeded.
+                delivered = result_out.get("delivered")
+                reason = str(result_out.get("failure_reason") or "")
+                if delivered is True:
+                    await problem(
+                        "✅ Delivered — the video was sent to your "
+                        "friend's DMs."
+                    )
+                elif delivered is False and reason not in {
+                    "dm_forbidden", "discord_http_error",
+                }:
+                    # Forbidden/HTTP delivery failures already reported
+                    # themselves to the sender inside the core.
+                    detail = _PUBLIC_FAILURE_TEXT.get(
+                        reason, "The video could not be prepared.",
+                    )
+                    await problem(
+                        "⚠️ Your friend did not get the video. "
+                        f"Reason: {detail} (`{reason or 'not_delivered'}`) "
+                        "Retry after the cooldown — your original link "
+                        "has been kept."
+                    )
+            return handled
     except asyncio.CancelledError:
         raise
     except Exception as exc:
