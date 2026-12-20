@@ -912,3 +912,115 @@ def test_pause_during_inflight_download_prevents_old_destination_delivery(monkey
     assert not message.deleted
     assert file.closed
     assert any("settings changed" in note[0] for note in message.channel.problems)
+
+
+def _friend_dm_failure_setup(monkeypatch):
+    """Resolve always fails preparation (provider bot verification)."""
+    from stoney_verify.share_router_media_resolver import MediaResolution
+
+    async def resolve(text, *, max_bytes):
+        return MediaResolution(
+            source_url=text, canonical_url=text, identity="youtube:demo",
+            provider="youtube", delivery="link",
+            reason="provider_bot_verification",
+        )
+
+    monkeypatch.setattr(
+        downloads, "delivery_status",
+        lambda: (False, "Public HTTPS media address is not configured"),
+    )
+    monkeypatch.setattr(downloads, "resolve_first_media", resolve)
+
+
+def test_friend_dm_preparation_failure_reports_to_sender(monkeypatch):
+    # Regression (2026-12-20 incident): the preparation-failure text was
+    # delivered to the FRIEND via send_delivery and the sender was never
+    # told anything after "Download started".
+    _friend_dm_failure_setup(monkeypatch)
+    sender = FakeMember(444)
+    friend = FakeMember(777)
+    guild = SimpleNamespace(id=101)
+    problems: list[str] = []
+
+    async def problem(text: str) -> None:
+        problems.append(text)
+
+    async def main() -> None:
+        downloads.reset_download_state_for_tests()
+        result = await downloads.handle_download_dm_request(
+            guild=guild, member=sender, recipient=friend,
+            url="https://www.youtube.com/watch?v=demo", problem=problem,
+        )
+        assert result is True
+
+    run(main())
+    assert any("did not get the video" in text for text in problems)
+    assert any("provider_bot_verification" in text for text in problems)
+    downloads.reset_download_state_for_tests()
+
+
+def test_friend_dm_success_reports_delivered_to_sender(monkeypatch):
+    sender = FakeMember(444)
+    friend = FakeMember(777)
+    guild = SimpleNamespace(id=101)
+    problems: list[str] = []
+
+    class File:
+        filename = "video.mp4"
+        closed = False
+
+        def close(self):
+            self.closed = True
+
+    async def resolve(text, *, max_bytes):
+        return _resolution(text)
+
+    async def download(url, *, max_bytes, request_headers):
+        return SimpleNamespace(
+            file=File(), source_url=url, size_bytes=100, cleanup_path=None,
+        )
+
+    async def problem(text: str) -> None:
+        problems.append(text)
+
+    monkeypatch.setattr(downloads, "resolve_first_media", resolve)
+    monkeypatch.setattr(router, "_download_trusted_video", download)
+
+    async def main() -> None:
+        downloads.reset_download_state_for_tests()
+        result = await downloads.handle_download_dm_request(
+            guild=guild, member=sender, recipient=friend,
+            url="https://cdn.example.com/movie.mp4", problem=problem,
+        )
+        assert result is True
+
+    run(main())
+    assert len(friend.sent) == 1
+    assert any("Delivered" in text for text in problems)
+    downloads.reset_download_state_for_tests()
+
+
+def test_self_dm_preparation_failure_is_not_double_reported(monkeypatch):
+    # Download to DM (self): the failure text already lands in the
+    # requester's own DM, so no extra sender report may be produced.
+    _friend_dm_failure_setup(monkeypatch)
+    sender = FakeMember(444)
+    guild = SimpleNamespace(id=101)
+    problems: list[str] = []
+
+    async def problem(text: str) -> None:
+        problems.append(text)
+
+    async def main() -> None:
+        downloads.reset_download_state_for_tests()
+        result = await downloads.handle_download_dm_request(
+            guild=guild, member=sender,
+            url="https://www.youtube.com/watch?v=demo", problem=problem,
+        )
+        assert result is True
+
+    run(main())
+    assert len(sender.sent) == 1
+    assert "could not prepare a video file" in sender.sent[0][0]
+    assert problems == []
+    downloads.reset_download_state_for_tests()
