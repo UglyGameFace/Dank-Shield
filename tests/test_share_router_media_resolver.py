@@ -1514,3 +1514,129 @@ def test_cookiejar_snapshot_and_extract_contract_preserved(monkeypatch) -> None:
     assert isinstance(media._extract_info_sync("https://youtu.be/Test"), dict)
     assert isinstance(info, dict)
     assert cookies == ((".tiktok.com", "ttwid", "TTWID-SECRET"),)
+
+
+def _install_fake_ytdlp(monkeypatch, behavior):
+    """Install a fake yt_dlp module. behavior(calls, options) -> info or raise."""
+    from types import SimpleNamespace
+    import sys
+
+    calls = []
+
+    class YoutubeDL:
+        def __init__(self, options):
+            self.options = dict(options)
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return None
+
+        def extract_info(self, url, *, download):
+            assert download is False
+            calls.append(dict(self.options))
+            return behavior(calls, self.options)
+
+    monkeypatch.setitem(sys.modules, "yt_dlp", SimpleNamespace(YoutubeDL=YoutubeDL))
+    return calls
+
+
+def test_youtube_proxy_url_validation(monkeypatch) -> None:
+    monkeypatch.delenv("DANK_SHARE_ROUTER_YOUTUBE_PROXY", raising=False)
+    assert media._youtube_proxy_url() == ""
+    monkeypatch.setenv("DANK_SHARE_ROUTER_YOUTUBE_PROXY", "http://100.64.0.5:8888")
+    assert media._youtube_proxy_url() == "http://100.64.0.5:8888"
+    monkeypatch.setenv(
+        "DANK_SHARE_ROUTER_YOUTUBE_PROXY", "http://user:s3cret@100.64.0.5:8888"
+    )
+    assert media._youtube_proxy_url() == "http://user:s3cret@100.64.0.5:8888"
+    monkeypatch.setenv("DANK_SHARE_ROUTER_YOUTUBE_PROXY", "socks5://100.64.0.5:1080")
+    assert media._youtube_proxy_url() == ""
+    monkeypatch.setenv("DANK_SHARE_ROUTER_YOUTUBE_PROXY", "http://:8888")
+    assert media._youtube_proxy_url() == ""
+    monkeypatch.setenv("DANK_SHARE_ROUTER_YOUTUBE_PROXY", "not a url at all")
+    assert media._youtube_proxy_url() == ""
+
+
+def test_youtube_extraction_uses_proxy_when_configured(monkeypatch) -> None:
+    monkeypatch.setenv(
+        "DANK_SHARE_ROUTER_YOUTUBE_PROXY", "http://user:pass@100.64.0.5:8888"
+    )
+    calls = _install_fake_ytdlp(monkeypatch, lambda calls, options: {"id": "abc"})
+    outcome = media._extract_info_sync(
+        "https://www.youtube.com/watch?v=abc", provider="youtube"
+    )
+    assert outcome == {"id": "abc"}
+    assert len(calls) == 1
+    assert calls[0].get("proxy") == "http://user:pass@100.64.0.5:8888"
+
+
+def test_proxy_not_applied_to_other_providers(monkeypatch) -> None:
+    monkeypatch.setenv(
+        "DANK_SHARE_ROUTER_YOUTUBE_PROXY", "http://user:pass@100.64.0.5:8888"
+    )
+    calls = _install_fake_ytdlp(monkeypatch, lambda calls, options: {"id": "xyz"})
+    outcome = media._extract_info_sync(
+        "https://www.tiktok.com/@u/video/123", provider="tiktok"
+    )
+    assert outcome == {"id": "xyz"}
+    assert len(calls) == 1
+    assert "proxy" not in calls[0]
+
+
+def test_proxy_transport_failure_fails_open_to_direct(monkeypatch) -> None:
+    monkeypatch.setenv(
+        "DANK_SHARE_ROUTER_YOUTUBE_PROXY", "http://user:pass@100.64.0.5:8888"
+    )
+
+    def behavior(calls, options):
+        if options.get("proxy"):
+            raise RuntimeError("Failed to connect to proxy. Connection refused")
+        return {"id": "abc"}
+
+    calls = _install_fake_ytdlp(monkeypatch, behavior)
+    outcome = media._extract_info_sync(
+        "https://www.youtube.com/watch?v=abc", provider="youtube"
+    )
+    assert outcome == {"id": "abc"}
+    assert len(calls) == 2
+    assert calls[0].get("proxy") == "http://user:pass@100.64.0.5:8888"
+    assert "proxy" not in calls[1]
+
+
+def test_proxy_provider_verdict_does_not_retry_direct(monkeypatch) -> None:
+    monkeypatch.setenv(
+        "DANK_SHARE_ROUTER_YOUTUBE_PROXY", "http://user:pass@100.64.0.5:8888"
+    )
+
+    def behavior(calls, options):
+        raise RuntimeError("Sign in to confirm you're not a bot.")
+
+    calls = _install_fake_ytdlp(monkeypatch, behavior)
+    outcome = media._extract_info_sync(
+        "https://www.youtube.com/watch?v=abc", provider="youtube"
+    )
+    assert isinstance(outcome, media.ExtractionFailure)
+    assert outcome.reason == "provider_bot_verification"
+    assert len(calls) == 1  # no pointless direct retry
+
+
+def test_proxy_credentials_never_leak_into_failure_reason(monkeypatch) -> None:
+    monkeypatch.setenv(
+        "DANK_SHARE_ROUTER_YOUTUBE_PROXY", "http://user:s3cret@100.64.0.5:8888"
+    )
+
+    def behavior(calls, options):
+        raise RuntimeError(
+            "proxy error: http://user:s3cret@100.64.0.5:8888 refused tunnel"
+        )
+
+    _install_fake_ytdlp(monkeypatch, behavior)
+    outcome = media._extract_info_sync(
+        "https://www.youtube.com/watch?v=abc", provider="youtube"
+    )
+    assert isinstance(outcome, media.ExtractionFailure)
+    assert "s3cret" not in outcome.reason
+    assert "100.64.0.5" not in outcome.reason
+    assert "https://" not in outcome.reason
