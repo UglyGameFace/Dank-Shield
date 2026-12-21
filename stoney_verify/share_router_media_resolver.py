@@ -8,6 +8,12 @@ provider policy, cache/coalescing, and lightweight health diagnostics.
 
 It deliberately does not send Discord messages or download media bytes. The
 existing Share Router runtime remains the single route/upload owner.
+
+YouTube extraction can optionally egress through a residential proxy via
+DANK_SHARE_ROUTER_YOUTUBE_PROXY (see _youtube_proxy_url). The proxy applies
+to YouTube only, fails open to a direct attempt on transport errors, and its
+value (which may embed credentials) is never logged or surfaced in failure
+categories.
 """
 
 import asyncio
@@ -254,6 +260,44 @@ def _host_matches(host: str, root: str) -> bool:
     host = str(host or "").lower().strip(".")
     root = str(root or "").lower().strip(".")
     return bool(host and root and (host == root or host.endswith("." + root)))
+
+
+def _youtube_proxy_url() -> str:
+    """Optional residential egress for YouTube extraction.
+
+    Set DANK_SHARE_ROUTER_YOUTUBE_PROXY to an http(s) proxy URL (credentials
+    may be embedded, e.g. http://user:pass@100.64.0.5:8888). The value is only
+    ever handed to yt-dlp; it is never logged and never appears in failure
+    categories. Empty or non-http(s) values are ignored.
+    """
+    raw = _safe_str(os.getenv("DANK_SHARE_ROUTER_YOUTUBE_PROXY"))
+    if not raw:
+        return ""
+    try:
+        parsed = urlsplit(raw)
+    except Exception:
+        return ""
+    if str(parsed.scheme or "").lower() not in {"http", "https"}:
+        return ""
+    if not parsed.hostname:
+        return ""
+    return raw
+
+
+# Failure categories where the proxy demonstrably transported the request and
+# the provider rendered a verdict: a direct retry cannot change the answer.
+_PROXY_VERDICT_REASONS = frozenset(
+    {
+        "provider_bot_verification",
+        "provider_login_required",
+        "provider_private_or_restricted",
+        "provider_video_unavailable",
+        "provider_no_downloadable_formats",
+        "provider_rate_limited",
+        "provider_forbidden",
+        "provider_extractor_incompatible",
+    }
+)
 
 
 def _clean_input_url(value: str) -> str:
@@ -1102,7 +1146,7 @@ def _extract_info_guarded_sync(canonical_url: str) -> Any:
     return info
 
 
-def _extract_info_sync(canonical_url: str) -> Any:
+def _extract_info_sync(canonical_url: str, provider: str = "") -> Any:
     try:
         import yt_dlp
     except Exception:
@@ -1128,8 +1172,12 @@ def _extract_info_sync(canonical_url: str) -> Any:
     }
     if js_runtime:
         options["js_runtimes"] = {js_runtime: {}}
-    try:
-        with yt_dlp.YoutubeDL(options) as ydl:
+
+    def _run(extra_options: Optional[Mapping[str, Any]] = None) -> Any:
+        merged = dict(options)
+        if extra_options:
+            merged.update(extra_options)
+        with yt_dlp.YoutubeDL(merged) as ydl:
             info = ydl.extract_info(canonical_url, download=False)
             # Capture the anonymous session cookies before the context
             # manager discards the jar: some provider CDNs (TikTok) bind
@@ -1137,6 +1185,30 @@ def _extract_info_sync(canonical_url: str) -> Any:
             # cookie-less transfers. Values are never logged or persisted.
             _EXTRACT_SESSION.cookies = _cookiejar_snapshot(ydl)
             return info
+
+    # Residential egress for YouTube only. A datacenter IP is the single most
+    # bot-walled client shape for the YouTube player API; routing extraction
+    # through a residential proxy (e.g. a home connection over Tailscale) is
+    # the highest-leverage mitigation. Other providers keep the direct path.
+    # The provider is derived from the canonical URL unless a caller passes
+    # it explicitly, so the long-standing single-argument call contract (and
+    # test doubles that replace this function) keep working unchanged.
+    effective_provider = provider or provider_for_url(canonical_url)
+    proxy_url = _youtube_proxy_url() if effective_provider == "youtube" else ""
+    if proxy_url:
+        try:
+            return _run({"proxy": proxy_url})
+        except Exception as exc:
+            reason = _classify_extraction_failure(exc)
+            if reason in _PROXY_VERDICT_REASONS:
+                # The proxy transported the request and the provider rendered
+                # a verdict; a direct retry cannot change it.
+                return ExtractionFailure(reason)
+            # Transport/proxy failure (proxy host asleep, tunnel down, ...):
+            # fail open to a direct attempt so a dead proxy never makes
+            # things worse than having no proxy configured at all.
+    try:
+        return _run()
     except Exception as exc:
         return ExtractionFailure(_classify_extraction_failure(exc))
 
