@@ -435,16 +435,19 @@ async def _run_download(
                         )
                     else:
                         watch_url, download_url, stored_id = staged_link
+                        # The download URL is angle-wrapped so Discord does
+                        # not unfurl it into a second identical video player;
+                        # only the bare Watch URL embeds. It stays clickable.
                         try:
                             delivered_file_or_hosted_link = await send_delivery(
                                 prefix + "🎬 Your video is ready.\n"
                                 f"▶️ Watch: {watch_url}\n"
-                                f"📥 Download: {download_url}\n"
+                                f"📥 Download: <{download_url}>\n"
                                 f"⏳ Both links expire in {ttl // 86400} day(s)."
                                 if ttl >= 86400 else
                                 prefix + "🎬 Your video is ready.\n"
                                 f"▶️ Watch: {watch_url}\n"
-                                f"📥 Download: {download_url}\n"
+                                f"📥 Download: <{download_url}>\n"
                                 "⏳ Both links expire in 1 hour.",
                             )
                         except Exception:

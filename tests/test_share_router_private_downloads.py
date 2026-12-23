@@ -366,7 +366,9 @@ def test_provider_title_shows_on_hosted_dm_link(monkeypatch):
     assert run(downloads.handle_download_message(message))
     sent, attachment, mentions = message.author.sent[0]
     assert sent.startswith("🎬 **Live Concert Clip**\n")
-    assert "▶️ Watch:" in sent and "📥 Download:" in sent
+    assert "▶️ Watch: https://host.example/watch\n" in sent
+    assert "📥 Download: <https://host.example/download>\n" in sent
+    assert "Download: https://host.example/download" not in sent
     assert attachment is None and not mentions.everyone
     assert message.deleted
 
@@ -546,8 +548,9 @@ def test_above_dm_cap_stages_private_links_and_reports_ttl(monkeypatch, tmp_path
     assert len(message.author.sent) == 1
     delivered, attachment, mentions = message.author.sent[0]
     assert attachment is None
-    assert "▶️ Watch" in delivered
-    assert "📥 Download" in delivered
+    assert "▶️ Watch: https://files.example.com/share-video/secret/watch\n" in delivered
+    assert "📥 Download: <https://files.example.com/share-video/secret/download>\n" in delivered
+    assert "Download: https://files.example.com" not in delivered
     assert "expire in 7 day(s)" in delivered
     assert mentions.everyone is False
 
