@@ -186,10 +186,108 @@ def build_staff_appeal_panel_embed(
     return e
 
 
+ROLES_CHANNEL_CONFIG_KEYS: Tuple[str, ...] = (
+    "pronouns_channel_id",
+    "self_roles_channel_id",
+    "roles_channel_id",
+)
+
+
+def roles_channel_url(guild_id: int, channel_id: int, message_id: int = 0) -> str:
+    """Jump link to a guild's roles / profile panel channel (or its panel)."""
+    gid, cid, mid = int(guild_id or 0), int(channel_id or 0), int(message_id or 0)
+    if gid <= 0 or cid <= 0:
+        return ""
+    url = f"https://discord.com/channels/{gid}/{cid}"
+    if mid > 0:
+        url += f"/{mid}"
+    return url
+
+
+async def resolve_roles_channel_target(guild: Any) -> Tuple[int, int, str]:
+    """Resolve this guild's standing roles / profile panel channel.
+
+    Returns ``(channel_id, panel_message_id, jump_url)``, or ``(0, 0, "")``
+    when the guild has none configured or the channel no longer exists —
+    callers then fall back to the in-ticket Choose your roles button alone.
+
+    Sources, in order: the Member Setup state (the channel the Profile
+    Role Builder panel was actually posted in, with its panel message),
+    then the guild config's pronouns / self-roles / roles channel keys.
+    """
+    gid = int(getattr(guild, "id", 0) or 0)
+    if gid <= 0 or guild is None:
+        return 0, 0, ""
+    channel_id = 0
+    message_id = 0
+    try:
+        from ..member_setup_service import load_guild_setup_state
+
+        state = await load_guild_setup_state(gid)
+        channel_id = int(state.get("setup_channel_id") or 0)
+        if channel_id > 0:
+            message_id = int(state.get("panel_message_id") or 0)
+    except Exception:
+        channel_id, message_id = 0, 0
+    if channel_id <= 0:
+        try:
+            from ..role_truth import cfg_id, get_guild_role_config
+
+            cfg = get_guild_role_config(gid)
+            for key in ROLES_CHANNEL_CONFIG_KEYS:
+                channel_id = cfg_id(cfg, key)
+                if channel_id > 0:
+                    break
+        except Exception:
+            channel_id = 0
+    if channel_id <= 0:
+        return 0, 0, ""
+    # Fail safe when the configured channel is gone: a dead link is worse
+    # than no link, and the in-ticket button still works.
+    try:
+        channel = guild.get_channel(channel_id) if hasattr(guild, "get_channel") else None
+        if channel is None and hasattr(guild, "fetch_channel"):
+            channel = await guild.fetch_channel(channel_id)
+        if channel is None:
+            return 0, 0, ""
+    except Exception:
+        return 0, 0, ""
+    return channel_id, message_id, roles_channel_url(gid, channel_id, message_id)
+
+
+def build_staff_appeal_approved_view(*, roles_url: str = ""):
+    """The choose-your-roles view for a staff-approved member.
+
+    Reuses the provider flow's ``ProviderVerificationApprovedView`` — its
+    Choose your roles button (``sv:verify:provider:choose_roles``) is a
+    registered persistent view whose press resolves the ticket owner from
+    the ticket itself, so it works identically on this panel. When the
+    guild's standing roles channel is known, a link button to that panel
+    is added: the member can pick roles and cosmetics there any time,
+    even after this ticket is closed.
+    """
+    from ..transcripts import ProviderVerificationApprovedView
+
+    view = ProviderVerificationApprovedView()
+    url = str(roles_url or "").strip()
+    if url:
+        view.add_item(
+            discord.ui.Button(
+                label="Roles channel anytime",
+                style=discord.ButtonStyle.link,
+                emoji="🎭",
+                url=url,
+                row=1,
+            )
+        )
+    return view
+
+
 def build_staff_appeal_result_embed(
     record: Dict[str, Any],
     *,
     member_mention: str = "",
+    roles_channel_id: int = 0,
 ) -> discord.Embed:
     approved = record.get("result") == "approved"
     mention = str(member_mention or "").strip()
@@ -198,14 +296,26 @@ def build_staff_appeal_result_embed(
     staff_id = record.get("decided_by")
     staff_mention = f"<@{int(staff_id)}>" if staff_id else "a staff member"
     if approved:
+        description = (
+            f"{mention} was verified by {staff_mention} through the "
+            "staff appeal. The **Verified** role has been granted and "
+            "**Unverified** removed."
+        )
+        if int(roles_channel_id or 0) > 0:
+            description += (
+                f"\n\n🎭 **Pick your roles and cosmetics:** press **Choose "
+                f"your roles** below, or head to <#{int(roles_channel_id)}> "
+                "— you can pick there any time, even after this ticket closes."
+            )
+        else:
+            description += (
+                "\n\n🎭 **Pick your roles and cosmetics:** press **Choose "
+                "your roles** below to get started."
+            )
         e = discord.Embed(
             title="✅ Verified by Staff Appeal",
             color=discord.Color.green(),
-            description=(
-                f"{mention} was verified by {staff_mention} through the "
-                "staff appeal. The **Verified** role has been granted and "
-                "**Unverified** removed."
-            ),
+            description=description,
         )
     else:
         e = discord.Embed(
@@ -329,6 +439,10 @@ __all__ = [
     "build_staff_appeal_decision_record",
     "build_staff_appeal_panel_embed",
     "build_staff_appeal_result_embed",
+    "ROLES_CHANNEL_CONFIG_KEYS",
+    "roles_channel_url",
+    "resolve_roles_channel_target",
+    "build_staff_appeal_approved_view",
     "post_staff_appeal_panel",
     "disable_staff_appeal_panel",
     "appeal_decision_for",

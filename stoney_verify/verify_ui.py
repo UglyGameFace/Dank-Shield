@@ -773,11 +773,13 @@ async def maybe_handle_verify_ui_interaction(interaction: discord.Interaction, *
         if action in ("appealverify", "appealdeny"):
             from .verification_new.staff_appeal import (
                 appeal_decision_for,
+                build_staff_appeal_approved_view,
                 build_staff_appeal_decision_record,
                 build_staff_appeal_result_embed,
                 disable_staff_appeal_panel,
                 mark_appeal_decided,
                 parse_appeal_decision_custom_id,
+                resolve_roles_channel_target,
             )
 
             if not staff or not isinstance(user, discord.Member):
@@ -893,9 +895,27 @@ async def maybe_handle_verify_ui_interaction(interaction: discord.Interaction, *
 
             mention = _member_mention_or_fallback(target_member, int(target_owner_id))
             try:
-                await channel.send(
-                    embed=build_staff_appeal_result_embed(record, member_mention=mention)
-                )
+                if approved:
+                    # Hand the member straight into role choice, exactly
+                    # like a provider pass: the Choose your roles button
+                    # works while the ticket is open, and the result also
+                    # names + links the standing roles channel so they can
+                    # pick there any time, even after this ticket closes.
+                    roles_channel_id, _panel_mid, roles_url = (
+                        await resolve_roles_channel_target(guild)
+                    )
+                    await channel.send(
+                        embed=build_staff_appeal_result_embed(
+                            record,
+                            member_mention=mention,
+                            roles_channel_id=roles_channel_id,
+                        ),
+                        view=build_staff_appeal_approved_view(roles_url=roles_url),
+                    )
+                else:
+                    await channel.send(
+                        embed=build_staff_appeal_result_embed(record, member_mention=mention)
+                    )
             except Exception:
                 pass
 
