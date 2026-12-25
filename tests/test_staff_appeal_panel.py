@@ -155,6 +155,7 @@ def test_panel_and_result_embeds() -> None:
 
 class FakeMessage:
     def __init__(self, *, embeds=None, view=None):
+        self.view = view
         self.embeds = list(embeds or [])
         self.author = SimpleNamespace(id=999)
         self.components = []
@@ -478,3 +479,104 @@ def test_staff_gate_non_member_fails_closed() -> None:
     assert verification_service._is_staff_member(None) is False
     assert verify_ui._is_staff_member(SimpleNamespace(id=STAFF_ID)) is False
     assert verification_service._is_staff_member(SimpleNamespace(id=STAFF_ID)) is False
+
+
+# ----------------------------------------------------------------------
+# Choose-your-roles on a staff approval: in-ticket button + durable
+# roles-channel link (ticket may be closed right after verification)
+# ----------------------------------------------------------------------
+
+ROLES_CHANNEL_ID = 777777777777777777
+PANEL_MESSAGE_ID = 888888888888888888
+
+
+def test_approved_result_embed_links_roles_channel_when_known() -> None:
+    record = sa.build_staff_appeal_decision_record(
+        result="approved", staff_id=STAFF_ID, user_id=OWNER_ID, channel_id=CHANNEL_ID
+    )
+    embed = sa.build_staff_appeal_result_embed(record, roles_channel_id=ROLES_CHANNEL_ID)
+    assert f"<#{ROLES_CHANNEL_ID}>" in embed.description
+    assert "after this ticket closes" in embed.description
+
+    # No configured channel -> no dangling mention, button is the fallback.
+    embed_none = sa.build_staff_appeal_result_embed(record)
+    assert "<#" not in embed_none.description
+
+    # Denied members get no roles-channel pointer.
+    record_d = sa.build_staff_appeal_decision_record(
+        result="declined", staff_id=STAFF_ID, user_id=OWNER_ID, channel_id=CHANNEL_ID
+    )
+    embed_d = sa.build_staff_appeal_result_embed(record_d, roles_channel_id=ROLES_CHANNEL_ID)
+    assert f"<#{ROLES_CHANNEL_ID}>" not in embed_d.description
+
+
+def test_roles_channel_url_shapes() -> None:
+    base = f"https://discord.com/channels/{GUILD_ID}/{ROLES_CHANNEL_ID}"
+    assert sa.roles_channel_url(GUILD_ID, ROLES_CHANNEL_ID) == base
+    assert sa.roles_channel_url(GUILD_ID, ROLES_CHANNEL_ID, PANEL_MESSAGE_ID) == f"{base}/{PANEL_MESSAGE_ID}"
+    assert sa.roles_channel_url(GUILD_ID, 0) == ""
+    assert sa.roles_channel_url(0, ROLES_CHANNEL_ID) == ""
+
+
+def test_approved_view_has_choose_roles_and_link_buttons() -> None:
+    url = sa.roles_channel_url(GUILD_ID, ROLES_CHANNEL_ID, PANEL_MESSAGE_ID)
+    view = sa.build_staff_appeal_approved_view(roles_url=url)
+    ids = {b.custom_id for b in view.children if getattr(b, "custom_id", None)}
+    assert "sv:verify:provider:choose_roles" in ids
+    urls = {b.url for b in view.children if getattr(b, "url", None)}
+    assert url in urls
+    for b in view.children:
+        label = b.label or ""
+        # Phone-width guard: a button sharing a view stays short.
+        assert len(label) + 2 <= 28
+
+    # Without a known channel the in-ticket button still ships alone.
+    view2 = sa.build_staff_appeal_approved_view()
+    ids2 = {b.custom_id for b in view2.children if getattr(b, "custom_id", None)}
+    assert ids2 == {"sv:verify:provider:choose_roles"}
+
+
+def test_resolve_roles_channel_prefers_member_setup_state(monkeypatch) -> None:
+    async def _fake_state(guild_id, *, refresh=False):
+        return {"setup_channel_id": str(ROLES_CHANNEL_ID), "panel_message_id": str(PANEL_MESSAGE_ID)}
+
+    from stoney_verify import member_setup_service
+    monkeypatch.setattr(member_setup_service, "load_guild_setup_state", _fake_state)
+    channel_obj = SimpleNamespace(id=ROLES_CHANNEL_ID)
+    guild = SimpleNamespace(id=GUILD_ID, get_channel=lambda cid: channel_obj if int(cid) == ROLES_CHANNEL_ID else None)
+    cid, mid, url = asyncio.run(sa.resolve_roles_channel_target(guild))
+    assert (cid, mid) == (ROLES_CHANNEL_ID, PANEL_MESSAGE_ID)
+    assert url.endswith(f"/{ROLES_CHANNEL_ID}/{PANEL_MESSAGE_ID}")
+
+
+def test_resolve_roles_channel_fails_safe_to_zero(monkeypatch) -> None:
+    async def _fake_state(guild_id, *, refresh=False):
+        return {"setup_channel_id": "", "panel_message_id": ""}
+
+    from stoney_verify import member_setup_service
+    monkeypatch.setattr(member_setup_service, "load_guild_setup_state", _fake_state)
+    guild = SimpleNamespace(id=GUILD_ID, get_channel=lambda cid: None)
+    cid, mid, url = asyncio.run(sa.resolve_roles_channel_target(guild))
+    assert (cid, mid, url) == (0, 0, "")
+
+
+def test_staff_verify_result_message_carries_approved_view(harness, monkeypatch) -> None:
+    async def _fake_target(guild):
+        return (ROLES_CHANNEL_ID, PANEL_MESSAGE_ID, sa.roles_channel_url(GUILD_ID, ROLES_CHANNEL_ID, PANEL_MESSAGE_ID))
+
+    monkeypatch.setattr(sa, "resolve_roles_channel_target", _fake_target)
+    # verify_ui imports the helpers lazily from the module, so the patched
+    # attribute is what the handler will call.
+    panel = FakePanelMessage(sa.appeal_decision_custom_id(sa.VERIFY_ACTION, OWNER_ID), OWNER_ID)
+    interaction = make_interaction(user=harness.staff, channel=harness.channel, guild=harness.guild, panel_message=panel)
+    assert run_handler(interaction) is True
+    posted = [m for m in sent_of(harness.channel) if m.embeds and "Verified by Staff Appeal" in (m.embeds[0].title or "")]
+    assert posted, "approval result was not posted"
+    msg = posted[-1]
+    assert f"<#{ROLES_CHANNEL_ID}>" in msg.embeds[0].description
+    sent_view = getattr(msg, "view", None)
+    assert sent_view is not None
+    ids = {b.custom_id for b in sent_view.children if getattr(b, "custom_id", None)}
+    assert "sv:verify:provider:choose_roles" in ids
+    urls = {b.url for b in sent_view.children if getattr(b, "url", None)}
+    assert any(str(u).endswith(f"/{ROLES_CHANNEL_ID}/{PANEL_MESSAGE_ID}") for u in urls)
