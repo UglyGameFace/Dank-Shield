@@ -54,22 +54,50 @@ def _isolated_runtime_state():
         _reset_runtime_state()
 
 
+async def _fire_ready(fake_bot: FakeBot) -> None:
+    for listener, name in list(fake_bot.listeners):
+        if name == "on_ready":
+            await listener()
+
+
+def _stub_ready_reconcile(monkeypatch) -> None:
+    async def _no_reconcile(_bot) -> None:
+        return None
+
+    monkeypatch.setattr(
+        runtime, "_reconcile_basic_verify_panels_after_ready", _no_reconcile
+    )
+
+
 def test_runtime_registers_persistent_view_and_delayed_safety_listener(
     monkeypatch,
 ) -> None:
     fake_bot = FakeBot()
     sentinel_view = object()
     monkeypatch.setattr(runtime, "BasicVerifyView", lambda: sentinel_view)
+    _stub_ready_reconcile(monkeypatch)
 
     assert runtime.install_basic_verify_runtime(fake_bot, strict=True) is True
 
-    assert fake_bot.views == [(sentinel_view, None)]
+    # The view is NOT constructed at install (import) time — a view built
+    # with no running event loop is born dead and discord.py silently
+    # discards every press on it. Construction is deferred to on_ready.
+    assert fake_bot.views == []
     assert len(fake_bot.listeners) == 2
     assert fake_bot.listeners[0] == (
         runtime._basic_verify_fallback_listener,
         "on_interaction",
     )
     assert fake_bot.listeners[1][1] == "on_ready"
+    status = runtime.basic_verify_runtime_status()
+    assert status["persistent_view_registered"] is False
+    assert status["fallback_listener_registered"] is True
+    assert status["ready"] is True
+    assert status["error"] == ""
+
+    asyncio.run(_fire_ready(fake_bot))
+
+    assert fake_bot.views == [(sentinel_view, None)]
     assert runtime.basic_verify_runtime_status() == {
         "persistent_view_registered": True,
         "fallback_listener_registered": True,
@@ -83,6 +111,7 @@ def test_runtime_uses_listener_only_when_persistent_view_registration_fails(
 ) -> None:
     fake_bot = FakeBot(fail_view=True)
     monkeypatch.setattr(runtime, "BasicVerifyView", lambda: object())
+    _stub_ready_reconcile(monkeypatch)
 
     assert runtime.install_basic_verify_runtime(fake_bot, strict=True) is True
 
@@ -93,6 +122,11 @@ def test_runtime_uses_listener_only_when_persistent_view_registration_fails(
         "on_interaction",
     )
     assert fake_bot.listeners[1][1] == "on_ready"
+
+    # The deferred registration is attempted on ready and fails there;
+    # the fallback listener keeps the runtime operational meanwhile.
+    asyncio.run(_fire_ready(fake_bot))
+
     status = runtime.basic_verify_runtime_status()
     assert status["persistent_view_registered"] is False
     assert status["fallback_listener_registered"] is True
@@ -105,13 +139,19 @@ def test_runtime_can_fill_missing_persistent_view_without_duplicate_listener(
 ) -> None:
     fake_bot = FakeBot(fail_view=True)
     monkeypatch.setattr(runtime, "BasicVerifyView", lambda: object())
+    _stub_ready_reconcile(monkeypatch)
 
     assert runtime.install_basic_verify_runtime(fake_bot, strict=True) is True
     assert len(fake_bot.listeners) == 2
     assert fake_bot.views == []
 
+    asyncio.run(_fire_ready(fake_bot))
+    assert fake_bot.views == []
+
+    # A later on_ready refire (reconnect) retries the deferred
+    # registration without duplicating any listener.
     fake_bot.fail_view = False
-    assert runtime.install_basic_verify_runtime(fake_bot, strict=True) is True
+    asyncio.run(_fire_ready(fake_bot))
 
     assert len(fake_bot.listeners) == 2
     assert len(fake_bot.views) == 1
@@ -125,17 +165,24 @@ def test_runtime_install_is_idempotent_after_full_registration(
 ) -> None:
     fake_bot = FakeBot()
     monkeypatch.setattr(runtime, "BasicVerifyView", lambda: object())
+    _stub_ready_reconcile(monkeypatch)
 
     assert runtime.install_basic_verify_runtime(fake_bot, strict=True) is True
     assert runtime.install_basic_verify_runtime(fake_bot, strict=True) is True
 
-    assert len(fake_bot.views) == 1
+    assert fake_bot.views == []
     assert len(fake_bot.listeners) == 2
     assert fake_bot.listeners[0] == (
         runtime._basic_verify_fallback_listener,
         "on_interaction",
     )
     assert fake_bot.listeners[1][1] == "on_ready"
+
+    asyncio.run(_fire_ready(fake_bot))
+    asyncio.run(_fire_ready(fake_bot))
+
+    assert len(fake_bot.views) == 1
+    assert len(fake_bot.listeners) == 2
 
 
 def test_strict_runtime_fails_closed_when_no_interaction_route_can_register(
@@ -149,7 +196,6 @@ def test_strict_runtime_fails_closed_when_no_interaction_route_can_register(
 
     status = runtime.basic_verify_runtime_status()
     assert status["ready"] is False
-    assert "view registration failed" in status["error"]
     assert "listener registration failed" in status["error"]
 
 

@@ -30,6 +30,7 @@ from ..ui.picker import DankPickerView, chunk_choices, make_choice
 _ATTACHED = False
 _CHECKER_PATCHED = False
 _PANEL_VIEW_REGISTERED = False
+_PANEL_VIEW_READY_LISTENER_REGISTERED = False
 _PANEL_GROUP_REGISTERED = False
 
 PANEL_BUTTON_CUSTOM_ID = "sv:ticket:panel:create:v6"
@@ -869,14 +870,36 @@ async def _post_ticket_panel(interaction: discord.Interaction, channel: Optional
 
 def _register_ticket_panel_group(bot: Any, tree: Any) -> None:
     global _PANEL_GROUP_REGISTERED, _PANEL_VIEW_REGISTERED
+    global _PANEL_VIEW_READY_LISTENER_REGISTERED
 
-    if not _PANEL_VIEW_REGISTERED:
+    if not _PANEL_VIEW_REGISTERED and not _PANEL_VIEW_READY_LISTENER_REGISTERED:
+        # The view must NOT be constructed here: this registrar runs at
+        # import time with no running event loop, and a discord.py view
+        # built outside a loop gets no stopped-future, so ViewStore
+        # silently discards every press (the 2026-11-23 share-hub panel
+        # timeout). Construction is deferred to an on_ready listener,
+        # which runs inside the bot's loop; the registered flag is set
+        # only on a successful add_view, so a failure is retried on the
+        # next on_ready refire (reconnect).
+        async def _register_panel_view_on_ready() -> None:
+            global _PANEL_VIEW_REGISTERED
+            if _PANEL_VIEW_REGISTERED:
+                return
+            try:
+                bot.add_view(PublicCreateTicketPanelView())
+                _PANEL_VIEW_REGISTERED = True
+                _log("registered persistent category-menu Create Ticket view")
+            except Exception as e:
+                _warn(f"could not register persistent Create Ticket view: {e!r}")
+
         try:
-            bot.add_view(PublicCreateTicketPanelView())
-            _PANEL_VIEW_REGISTERED = True
-            _log("registered persistent category-menu Create Ticket view")
+            adder = getattr(bot, "add_listener", None)
+            if not callable(adder):
+                raise RuntimeError("bot has no add_listener")
+            adder(_register_panel_view_on_ready, "on_ready")
+            _PANEL_VIEW_READY_LISTENER_REGISTERED = True
         except Exception as e:
-            _warn(f"could not register persistent Create Ticket view: {e!r}")
+            _warn(f"could not schedule persistent Create Ticket view registration: {e!r}")
 
     if _PANEL_GROUP_REGISTERED:
         return
