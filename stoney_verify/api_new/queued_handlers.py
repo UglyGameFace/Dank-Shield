@@ -8,6 +8,7 @@ not monkeypatch modules or replace import hooks.
 
 from typing import Any, Awaitable, Callable
 
+from .. import anti_nuke_self_action_runtime as self_action
 from ..operation_queue import run_exclusive
 
 Handler = Callable[[Any], Awaitable[Any]]
@@ -116,6 +117,20 @@ def queued_api_handler(server: Any, endpoint_name: str, handler: Handler) -> Han
         data = await _request_data(server, request)
         guild_id = _guild_id(server, data)
         actor_id = _actor_id(data)
+
+        async def actor_scoped_handler():
+            # Stamp every protected mutation this dashboard job performs
+            # with the real user who initiated it (real-user detection).
+            token = self_action.set_action_actor(
+                actor_id,
+                source="dashboard",
+                job_id=f"dashboard:{endpoint_name}",
+            )
+            try:
+                return await handler(request)
+            finally:
+                self_action.reset_action_actor(token)
+
         concurrency_class, concurrency_key = _scope(endpoint_name, data)
         state, result, job = await run_exclusive(
             guild_id=guild_id or "global",
@@ -128,7 +143,7 @@ def queued_api_handler(server: Any, endpoint_name: str, handler: Handler) -> Han
             concurrency_key=concurrency_key,
             timeout_seconds=_timeout(endpoint_name),
             reject_if_busy=True,
-            factory=lambda: handler(request),
+            factory=actor_scoped_handler,
         )
         if state == "duplicate":
             return server._json_ok(

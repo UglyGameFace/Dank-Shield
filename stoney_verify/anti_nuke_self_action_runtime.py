@@ -9,16 +9,19 @@ A protected audit event attributed to Dank Shield is trusted only when that nonc
 is still pending and its action/guild/target evidence matches.
 """
 
+import contextvars
 import re
 import secrets
 import time
+from contextlib import contextmanager
 from dataclasses import dataclass
-from typing import Any, Iterable, Mapping, Optional
+from typing import Any, Iterable, Iterator, Mapping, Optional
 from urllib.parse import unquote, urlparse
 
 import discord
 
 from . import anti_nuke
+from . import anti_nuke_external_provenance as external_provenance
 
 _INSTALL_FLAG = "_dank_antinuke_self_action_runtime_installed"
 _HTTP_PATCH_FLAG = "_dank_antinuke_self_action_http_patched"
@@ -110,6 +113,64 @@ class _Authorization:
     target_key: str
     created_at: float
     completed_at: Optional[float] = None
+    # Real-user detection: the user who initiated this action, when known
+    # (interaction / panel / dashboard session). 0/"" means "this process,
+    # initiator not recorded" — the pre-existing behavior.
+    actor_id: int = 0
+    source: str = ""
+    job_id: str = ""
+
+
+# The initiating user for protected actions issued by the current task.
+# Entry points that know the real user (dashboard queued handlers, the
+# interaction observer) set this around the work they perform; _authorize
+# stamps it onto every authorization minted inside that scope.
+_ACTOR_CONTEXT: contextvars.ContextVar[Optional[tuple[int, str, str]]] = (
+    contextvars.ContextVar("dank_antinuke_action_actor", default=None)
+)
+
+
+def set_action_actor(
+    actor_id: int,
+    source: str = "",
+    job_id: str = "",
+) -> contextvars.Token:
+    """Record the initiating user for protected actions in this scope."""
+
+    return _ACTOR_CONTEXT.set(
+        (
+            max(0, _safe_int(actor_id, 0)),
+            str(source or "")[:80],
+            str(job_id or "")[:120],
+        )
+    )
+
+
+def reset_action_actor(token: contextvars.Token) -> None:
+    try:
+        _ACTOR_CONTEXT.reset(token)
+    except Exception:
+        pass
+
+
+def current_action_actor() -> tuple[int, str, str]:
+    value = _ACTOR_CONTEXT.get()
+    if not value:
+        return 0, "", ""
+    return value
+
+
+@contextmanager
+def action_actor(
+    actor_id: int,
+    source: str = "",
+    job_id: str = "",
+) -> Iterator[None]:
+    token = set_action_actor(actor_id, source, job_id)
+    try:
+        yield
+    finally:
+        reset_action_actor(token)
 
 
 @dataclass
@@ -554,10 +615,27 @@ def _consume_expected_side_effect(
 def _authorize(spec: _RequestSpec, reason: Any) -> tuple[str, str]:
     _prune_pending()
     nonce = secrets.token_hex(12)
-    base = _MARKER_RE.sub("", str(reason or "")).strip()[:_REASON_BASE_LIMIT].strip()
+    actor_id, source, job_id = current_action_actor()
+    base = _MARKER_RE.sub("", str(reason or "")).strip()
+    if actor_id > 0:
+        # Make the audit log itself name the real user behind the action,
+        # following the Channel Builder reason precedent.
+        suffix = f"actor={actor_id}"
+        if suffix not in base:
+            base = f"{base} {suffix}".strip()
+    base = base[:_REASON_BASE_LIMIT].strip()
     marker = f"[DSA:{nonce}]"
     stamped = f"{base} {marker}".strip() if base else f"Dank Shield authorized action {marker}"
-    _PENDING[nonce] = _Authorization(nonce, spec.actions, spec.guild_id, spec.target_key, time.monotonic())
+    _PENDING[nonce] = _Authorization(
+        nonce,
+        spec.actions,
+        spec.guild_id,
+        spec.target_key,
+        time.monotonic(),
+        actor_id=actor_id,
+        source=source,
+        job_id=job_id,
+    )
     return nonce, stamped
 
 
@@ -677,6 +755,12 @@ def _provenance_diagnostics(
             continue
         recent_side_effect_scope += 1
 
+    external_state, external_record = external_provenance.find_registration(
+        gid,
+        action,
+        target_key,
+    )
+
     return {
         "action": action,
         "guild_id": gid,
@@ -687,6 +771,13 @@ def _provenance_diagnostics(
         "recent_scope_candidates": recent_scope,
         "recent_side_effect_action_guild_candidates": recent_side_effect_action_guild,
         "recent_side_effect_scope_candidates": recent_side_effect_scope,
+        "external_registration": external_state,
+        "external_actor_id": (
+            int(external_record["actor_id"]) if external_record else 0
+        ),
+        "external_source": (
+            str(external_record["source"]) if external_record else ""
+        ),
     }
 
 
@@ -698,7 +789,12 @@ def _consume(guild: Any, entry: Any, action_name: str) -> bool:
         return False
     nonce = str(match.group(1)).lower()
     auth = _PENDING.get(nonce)
-    if auth is None or action_name not in auth.actions:
+    if auth is None:
+        # The nonce may belong to an out-of-process tool that pre-registered
+        # its action in the shared provenance store and stamped the reason
+        # itself. The nonce is the binding: validate scope, then consume.
+        return _consume_external_nonce(guild, entry, action_name, nonce)
+    if action_name not in auth.actions:
         return False
     guild_id = _safe_int(getattr(guild, "id", 0), 0)
     if auth.guild_id > 0 and auth.guild_id != guild_id:
@@ -708,6 +804,68 @@ def _consume(guild: Any, entry: Any, action_name: str) -> bool:
         if not target_key or target_key != auth.target_key:
             return False
     _PENDING.pop(nonce, None)
+    if auth.actor_id > 0:
+        print(
+            "🧾 AntiNuke consumed self-action authorization "
+            f"guild={guild_id} action={action_name} actor={auth.actor_id} "
+            f"source={auth.source or 'in-process'}"
+        )
+    return True
+
+
+def _consume_external_nonce(
+    guild: Any,
+    entry: Any,
+    action_name: str,
+    nonce: str,
+) -> bool:
+    record = external_provenance.lookup_by_nonce(nonce)
+    if record is None:
+        return False
+    guild_id = _safe_int(getattr(guild, "id", 0), 0)
+    if record["guild_id"] != guild_id:
+        return False
+    if action_name not in record["actions"]:
+        return False
+    if float(record["expires_at"]) <= time.time():
+        return False
+    if record["target_key"]:
+        target_key = _entry_target_key(entry, action_name)
+        if not target_key or target_key != record["target_key"]:
+            return False
+    consumed = external_provenance.consume_registration(nonce)
+    if consumed is None:
+        return False
+    print(
+        "🧾 AntiNuke consumed external provenance registration "
+        f"guild={guild_id} action={action_name} actor={record['actor_id']} "
+        f"source={record['source'] or 'external-tool'}"
+    )
+    return True
+
+
+def _consume_external_registration(guild: Any, entry: Any, action_name: str) -> bool:
+    """Trust a reasonless entry only on an exact shared-store registration."""
+
+    guild_id = _safe_int(getattr(guild, "id", 0), 0)
+    if guild_id <= 0:
+        return False
+    target_key = _entry_target_key(entry, action_name)
+    state, record = external_provenance.find_registration(
+        guild_id,
+        action_name,
+        target_key,
+    )
+    if state != "exact" or record is None:
+        return False
+    consumed = external_provenance.consume_registration(record["nonce"])
+    if consumed is None:
+        return False
+    print(
+        "🧾 AntiNuke consumed external provenance registration "
+        f"guild={guild_id} action={action_name} actor={record['actor_id']} "
+        f"source={record['source'] or 'external-tool'}"
+    )
     return True
 
 
@@ -821,11 +979,13 @@ async def _audit_guard(bot: discord.Client, entry: Any) -> None:
         _MARKER_PREFIX_RE.search(str(getattr(entry, "reason", "") or ""))
     )
     allow_reasonless_fallback = not reason_has_marker
-    if (
-        allow_reasonless_fallback
-        and _consume_expected_side_effect(guild, entry, action_name)
-    ):
-        return
+    if allow_reasonless_fallback:
+        # An out-of-process tool may have pre-registered this exact action in
+        # the shared provenance store without stamping a reason marker.
+        if _consume_external_registration(guild, entry, action_name):
+            return
+        if _consume_expected_side_effect(guild, entry, action_name):
+            return
     await _unmatched_self_action(bot, guild, entry, action_name)
 
 
@@ -954,4 +1114,10 @@ def install_anti_nuke_self_action_runtime(bot: discord.Client) -> bool:
     return True
 
 
-__all__ = ["install_anti_nuke_self_action_runtime"]
+__all__ = [
+    "action_actor",
+    "current_action_actor",
+    "install_anti_nuke_self_action_runtime",
+    "reset_action_actor",
+    "set_action_actor",
+]

@@ -25,6 +25,7 @@ from typing import Any, Awaitable, Callable, Mapping, Optional, TypeVar
 
 import discord
 
+from . import anti_nuke_self_action_runtime as self_action
 from .panel_lifecycle import PRIVATE_MENU_RECOVERY_GRACE_SECONDS
 from .runtime_release import runtime_release_label
 
@@ -802,10 +803,20 @@ def install_component_interaction_runtime(bot: Any) -> bool:
 
     async def interaction_listener(interaction: discord.Interaction) -> None:
         _record_component_ingress(bot, interaction)
-        recovered = await _recover_unowned_private_component(bot, interaction)
-        if recovered:
-            return
-        await _observe_component_ack(bot, interaction)
+        # Real-user detection: anything this observer itself does on behalf
+        # of the pressing user (e.g. private-session recovery) is stamped
+        # with that user as the initiating actor.
+        actor_id = _safe_int(
+            getattr(getattr(interaction, "user", None), "id", 0), 0
+        )
+        token = self_action.set_action_actor(actor_id, source="interaction")
+        try:
+            recovered = await _recover_unowned_private_component(bot, interaction)
+            if recovered:
+                return
+            await _observe_component_ack(bot, interaction)
+        finally:
+            self_action.reset_action_actor(token)
 
     async def ready_listener() -> None:
         global _COMPONENT_OBSERVER_READY_LOGGED
