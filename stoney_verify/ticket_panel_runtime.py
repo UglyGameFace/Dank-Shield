@@ -747,7 +747,49 @@ async def _reconcile_ticket_panels_after_ready(bot: Any) -> None:
             pass
 
 
+def _register_persistent_view_on_ready(bot: Any) -> bool:
+    """Construct + register the persistent Create Ticket view inside the loop.
+
+    A discord.py view built with no running event loop has no stopped
+    future, so ViewStore silently discards every press on it (the
+    2026-11-23 share-hub panel defect). Install therefore never constructs
+    the view itself; construction happens here, from the on_ready
+    listener, inside the bot's loop. The registered flags are set only on
+    a successful add_view, so a failure is retried on the next on_ready
+    refire (reconnect).
+    """
+    global _RUNTIME_VIEW_REGISTERED
+    global _RUNTIME_REGISTRATION_ERROR
+
+    if _RUNTIME_VIEW_REGISTERED:
+        return True
+
+    try:
+        add_view = getattr(bot, "add_view", None)
+        if not callable(add_view):
+            raise RuntimeError("Discord client has no callable add_view")
+        add_view(panel.PublicCreateTicketPanelView())
+        _RUNTIME_VIEW_REGISTERED = True
+        panel._PANEL_VIEW_REGISTERED = True
+        _RUNTIME_REGISTRATION_ERROR = ""
+        print("✅ ticket_panel_runtime: persistent view registered on ready")
+        return True
+    except Exception as exc:
+        _RUNTIME_REGISTRATION_ERROR = (
+            "persistent view: "
+            f"{type(exc).__name__}: {exc}"
+        )
+        print(
+            "⚠️ ticket_panel_runtime: persistent view registration failed "
+            f"on ready: {type(exc).__name__}: {exc}"
+        )
+        return False
+
+
 async def _ticket_panel_ready_listener(bot: Any) -> None:
+    # Register the persistent view first, now that the event loop is
+    # running; a view constructed before this point would be born dead.
+    _register_persistent_view_on_ready(bot)
     try:
         asyncio.create_task(
             _reconcile_ticket_panels_after_ready(bot),
@@ -791,6 +833,11 @@ def install_public_ticket_panel_runtime(
     independent recovery route for a missed persistent-view or temporary
     category-select dispatch.  Neither route owns ticket creation; both delegate
     to the canonical clean panel.
+
+    The view itself is constructed later, inside the on_ready reconciler
+    (see _register_persistent_view_on_ready): constructing it here, at
+    import time with no running event loop, would register a born-dead
+    view whose presses discord.py silently discards.
     """
     global _RUNTIME_VIEW_REGISTERED
     global _RUNTIME_FALLBACK_LISTENER_REGISTERED
@@ -802,20 +849,6 @@ def install_public_ticket_panel_runtime(
     # This module is the runtime registration authority. The clean command
     # registrar mirrors these flags after calling this installer, but its flags
     # are never trusted as proof that Discord registrations actually exist.
-    if not _RUNTIME_VIEW_REGISTERED:
-        try:
-            add_view = getattr(bot, "add_view", None)
-            if not callable(add_view):
-                raise RuntimeError("Discord client has no callable add_view")
-            add_view(panel.PublicCreateTicketPanelView())
-            _RUNTIME_VIEW_REGISTERED = True
-            panel._PANEL_VIEW_REGISTERED = True
-        except Exception as exc:
-            errors.append(
-                "persistent view: "
-                f"{type(exc).__name__}: {exc}"
-            )
-
     if not _RUNTIME_FALLBACK_LISTENER_REGISTERED:
         try:
             add_listener = getattr(bot, "add_listener", None)
@@ -857,13 +890,20 @@ def install_public_ticket_panel_runtime(
     ready = bool(
         _RUNTIME_VIEW_REGISTERED
         or _RUNTIME_FALLBACK_LISTENER_REGISTERED
+        or _RUNTIME_READY_RECONCILER_REGISTERED
     )
     _RUNTIME_REGISTRATION_ERROR = " | ".join(errors)
 
-    if ready and not errors:
+    if ready and not errors and _RUNTIME_VIEW_REGISTERED:
         print(
             "✅ ticket_panel_runtime ready "
             "persistent_view=True fallback_listener=True "
+            f"panel_reconciler={_RUNTIME_READY_RECONCILER_REGISTERED}"
+        )
+    elif ready and not errors:
+        print(
+            "✅ ticket_panel_runtime ready "
+            "persistent_view=deferred_to_ready fallback_listener=True "
             f"panel_reconciler={_RUNTIME_READY_RECONCILER_REGISTERED}"
         )
     elif ready:

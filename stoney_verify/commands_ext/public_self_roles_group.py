@@ -23,6 +23,7 @@ _ATTACHED = False
 _LISTENER_ATTACHED = False
 _CONTEXT_MENU_ATTACHED = False
 _PROFILE_PANEL_VIEW_REGISTERED = False
+_PROFILE_PANEL_VIEW_READY_LISTENER_REGISTERED = False
 _PROFILE_INTERACTION_RUNTIME_ERROR = ""
 
 _PROFILE_PANEL_HARD_LOCKS: dict[tuple[int, int], asyncio.Lock] = {}
@@ -2427,21 +2428,54 @@ async def _profile_setup_review_notice(member: discord.Member) -> str:
 
 
 def register_profile_panel_runtime(bot: Any) -> bool:
-    """Register the public Profile Panel as persistent across bot restarts."""
+    """Register the public Profile Panel as persistent across bot restarts.
+
+    The views must NOT be constructed here: this registrar runs at import
+    time with no running event loop, and a discord.py view built outside
+    a loop gets no stopped-future, so ViewStore silently discards every
+    press (the 2026-11-23 share-hub panel timeout). Construction is
+    deferred to a one-shot on_ready listener, which runs inside the bot's
+    loop; the registered flag is set only on a successful add_view, so a
+    failed registration is retried on the next on_ready refire
+    (reconnect). Returns True when the views are registered or the
+    deferred registration is scheduled.
+    """
 
     global _PROFILE_PANEL_VIEW_REGISTERED
+    global _PROFILE_PANEL_VIEW_READY_LISTENER_REGISTERED
     if _PROFILE_PANEL_VIEW_REGISTERED:
         return True
+    if _PROFILE_PANEL_VIEW_READY_LISTENER_REGISTERED:
+        return True
 
-    try:
-        add_view = getattr(bot, "add_view", None)
-        if callable(add_view):
+    async def _register_profile_panel_views_on_ready() -> None:
+        global _PROFILE_PANEL_VIEW_REGISTERED
+        if _PROFILE_PANEL_VIEW_REGISTERED:
+            return
+        try:
+            add_view = getattr(bot, "add_view", None)
+            if not callable(add_view):
+                raise RuntimeError("Discord client has no callable add_view")
             # Legacy panels already posted in servers, then the refreshed layout.
             add_view(ProfilePanelView())
             add_view(ProfilePanelLayout())
             _PROFILE_PANEL_VIEW_REGISTERED = True
             print("✅ profile_panel: persistent ProfilePanelView registered")
-            return True
+        except Exception as exc:
+            # Flag stays unset: the listener remains attached and the
+            # next on_ready refire retries the registration.
+            try:
+                print(f"⚠️ profile_panel: persistent view registration failed: {type(exc).__name__}: {exc}")
+            except Exception:
+                pass
+
+    try:
+        add_listener = getattr(bot, "add_listener", None)
+        if not callable(add_listener):
+            raise RuntimeError("Discord client has no callable add_listener")
+        add_listener(_register_profile_panel_views_on_ready, "on_ready")
+        _PROFILE_PANEL_VIEW_READY_LISTENER_REGISTERED = True
+        return True
     except Exception as exc:
         try:
             print(f"⚠️ profile_panel: persistent view registration failed: {type(exc).__name__}: {exc}")

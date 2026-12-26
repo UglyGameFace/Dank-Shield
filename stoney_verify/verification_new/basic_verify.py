@@ -473,6 +473,47 @@ def basic_verify_runtime_status() -> dict[str, Any]:
     }
 
 
+def _register_persistent_view_on_ready(bot: Any) -> bool:
+    """Construct + register the persistent Basic Verify view inside the loop.
+
+    A discord.py view built with no running event loop has no stopped
+    future, so ViewStore silently discards every press on it (the
+    2026-11-23 share-hub panel defect). Install therefore never constructs
+    the view itself; construction happens here, from the on_ready
+    listener, inside the bot's loop. The registered flag is set only on a
+    successful add_view, so a failure is retried on the next on_ready
+    refire (reconnect).
+    """
+    global _RUNTIME_VIEW_REGISTERED
+    global _RUNTIME_REGISTRATION_ERROR
+
+    if _RUNTIME_VIEW_REGISTERED:
+        return True
+
+    try:
+        add_view = getattr(bot, "add_view", None)
+        if not callable(add_view):
+            raise RuntimeError(
+                "Discord client has no callable add_view"
+            )
+
+        add_view(BasicVerifyView())
+        _RUNTIME_VIEW_REGISTERED = True
+        _RUNTIME_REGISTRATION_ERROR = ""
+        print("✅ basic_verify: persistent view registered on ready")
+        return True
+    except Exception as exc:
+        _RUNTIME_REGISTRATION_ERROR = (
+            "persistent view: "
+            f"{type(exc).__name__}: {exc}"
+        )
+        print(
+            "⚠️ basic_verify: persistent view registration failed on ready: "
+            f"{type(exc).__name__}: {exc}"
+        )
+        return False
+
+
 def install_basic_verify_runtime(
     bot: Any,
     *,
@@ -483,7 +524,10 @@ def install_basic_verify_runtime(
     The on_interaction listener is the canonical live owner so a Verify click is
     acknowledged as soon as component ingress is observed. The persistent View
     remains registered as a restart-safe backup if listener registration ever
-    fails.
+    fails. The view itself is constructed later, inside the on_ready
+    reconciler (see _register_persistent_view_on_ready): constructing it
+    here, at import time with no running event loop, would register a
+    born-dead view whose presses discord.py silently discards.
     """
     global _RUNTIME_VIEW_REGISTERED
     global _RUNTIME_FALLBACK_LISTENER_REGISTERED
@@ -498,22 +542,6 @@ def install_basic_verify_runtime(
         return True
 
     errors: list[str] = []
-
-    if not _RUNTIME_VIEW_REGISTERED:
-        try:
-            add_view = getattr(bot, "add_view", None)
-            if not callable(add_view):
-                raise RuntimeError(
-                    "Discord client has no callable add_view"
-                )
-
-            add_view(BasicVerifyView())
-            _RUNTIME_VIEW_REGISTERED = True
-        except Exception as exc:
-            errors.append(
-                "persistent view: "
-                f"{type(exc).__name__}: {exc}"
-            )
 
     if not _RUNTIME_FALLBACK_LISTENER_REGISTERED:
         try:
@@ -556,6 +584,7 @@ def install_basic_verify_runtime(
     ready = bool(
         _RUNTIME_VIEW_REGISTERED
         or _RUNTIME_FALLBACK_LISTENER_REGISTERED
+        or _RUNTIME_READY_RECONCILER_REGISTERED
     )
 
     _RUNTIME_REGISTRATION_ERROR = " | ".join(errors)
@@ -564,6 +593,13 @@ def install_basic_verify_runtime(
         print(
             "✅ basic_verify runtime ready "
             "owner=on_interaction immediate_ack=True persistent_view_backup=True "
+            f"panel_reconciler={_RUNTIME_READY_RECONCILER_REGISTERED}"
+        )
+    elif ready and _RUNTIME_READY_RECONCILER_REGISTERED:
+        print(
+            "✅ basic_verify runtime ready "
+            "owner=on_interaction immediate_ack=True "
+            "persistent_view_backup=deferred_to_ready "
             f"panel_reconciler={_RUNTIME_READY_RECONCILER_REGISTERED}"
         )
     elif ready:
@@ -1296,6 +1332,9 @@ async def _reconcile_basic_verify_panels_after_ready(bot: Any) -> None:
 
 
 async def _basic_verify_ready_listener(bot: Any) -> None:
+    # Register the persistent view first, now that the event loop is
+    # running; a view constructed before this point would be born dead.
+    _register_persistent_view_on_ready(bot)
     # Never block Discord on_ready. Reconcile in the background after the bot is
     # fully connected so existing interactions remain responsive.
     try:

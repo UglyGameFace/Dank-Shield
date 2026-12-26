@@ -161,13 +161,32 @@ def test_public_ticket_category_menu_hides_staff_warnings(
     asyncio.run(scenario())
 
 
+async def _fire_ready(fake_bot: FakeBot) -> None:
+    for listener, name in list(fake_bot.listeners):
+        if name == "on_ready":
+            await listener()
+
+
+def _stub_ready_reconcile(monkeypatch) -> None:
+    async def _no_reconcile(_bot) -> None:
+        return None
+
+    monkeypatch.setattr(
+        runtime, "_reconcile_ticket_panels_after_ready", _no_reconcile
+    )
+
+
 def test_runtime_installs_persistent_view_and_independent_fallback(monkeypatch) -> None:
     fake_bot = FakeBot()
     sentinel_view = object()
     monkeypatch.setattr(panel, "PublicCreateTicketPanelView", lambda: sentinel_view)
+    _stub_ready_reconcile(monkeypatch)
 
     assert runtime.install_public_ticket_panel_runtime(fake_bot, strict=True) is True
-    assert fake_bot.views == [(sentinel_view, None)]
+    # The view is NOT constructed at install (import) time — a view built
+    # with no running event loop is born dead and discord.py silently
+    # discards every press on it. Construction is deferred to on_ready.
+    assert fake_bot.views == []
     assert len(fake_bot.listeners) == 2
     assert fake_bot.listeners[0] == (
         runtime._ticket_panel_fallback_listener,
@@ -175,6 +194,12 @@ def test_runtime_installs_persistent_view_and_independent_fallback(monkeypatch) 
     )
     assert fake_bot.listeners[1][1] == "on_ready"
     assert runtime.ticket_panel_runtime_status()["ready"] is True
+    assert panel._PANEL_VIEW_REGISTERED is False
+    assert panel._PANEL_FALLBACK_LISTENER_REGISTERED is True
+
+    asyncio.run(_fire_ready(fake_bot))
+
+    assert fake_bot.views == [(sentinel_view, None)]
     assert panel._PANEL_VIEW_REGISTERED is True
     assert panel._PANEL_FALLBACK_LISTENER_REGISTERED is True
 
@@ -182,9 +207,15 @@ def test_runtime_installs_persistent_view_and_independent_fallback(monkeypatch) 
 def test_runtime_install_is_idempotent(monkeypatch) -> None:
     fake_bot = FakeBot()
     monkeypatch.setattr(panel, "PublicCreateTicketPanelView", lambda: object())
+    _stub_ready_reconcile(monkeypatch)
 
     assert runtime.install_public_ticket_panel_runtime(fake_bot, strict=True) is True
     assert runtime.install_public_ticket_panel_runtime(fake_bot, strict=True) is True
+    assert len(fake_bot.views) == 0
+    assert len(fake_bot.listeners) == 2
+
+    asyncio.run(_fire_ready(fake_bot))
+    asyncio.run(_fire_ready(fake_bot))
     assert len(fake_bot.views) == 1
     assert len(fake_bot.listeners) == 2
 
@@ -207,6 +238,7 @@ def test_clean_registrar_reuses_runtime_without_duplicate_discord_bindings(
 
     fake_bot = FakeBot()
     monkeypatch.setattr(panel, "PublicCreateTicketPanelView", lambda: object())
+    _stub_ready_reconcile(monkeypatch)
 
     assert runtime.install_public_ticket_panel_runtime(fake_bot, strict=True) is True
     before_views = list(fake_bot.views)
@@ -218,15 +250,28 @@ def test_clean_registrar_reuses_runtime_without_duplicate_discord_bindings(
     assert fake_bot.views == before_views
     assert fake_bot.listeners == before_listeners
     assert len(tree.commands) == 1
-    assert panel._PANEL_VIEW_REGISTERED is True
+    # The registrar mirrors the runtime's current status: the view is
+    # only marked registered once the deferred on_ready registration
+    # has actually run.
+    assert panel._PANEL_VIEW_REGISTERED is False
     assert panel._PANEL_FALLBACK_LISTENER_REGISTERED is True
+
+    asyncio.run(_fire_ready(fake_bot))
+    assert panel._PANEL_VIEW_REGISTERED is True
 
 
 def test_runtime_remains_operational_when_primary_view_registration_fails(monkeypatch) -> None:
     fake_bot = FakeBot(fail_view=True)
     monkeypatch.setattr(panel, "PublicCreateTicketPanelView", lambda: object())
+    _stub_ready_reconcile(monkeypatch)
 
     assert runtime.install_public_ticket_panel_runtime(fake_bot, strict=True) is True
+    assert len(fake_bot.listeners) == 2
+
+    # The deferred registration is attempted on ready and fails there;
+    # the fallback listener keeps the runtime operational meanwhile.
+    asyncio.run(_fire_ready(fake_bot))
+
     status = runtime.ticket_panel_runtime_status()
     assert status["persistent_view_registered"] is False
     assert status["fallback_listener_registered"] is True
@@ -242,7 +287,6 @@ def test_strict_runtime_fails_closed_when_no_interaction_path_can_register(monke
         runtime.install_public_ticket_panel_runtime(fake_bot, strict=True)
     status = runtime.ticket_panel_runtime_status()
     assert status["ready"] is False
-    assert "view registration failed" in status["error"]
     assert "listener registration failed" in status["error"]
 
 

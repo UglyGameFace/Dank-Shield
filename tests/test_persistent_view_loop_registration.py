@@ -21,11 +21,18 @@ from types import SimpleNamespace
 import discord
 from discord.ui.view import ViewStore
 
+from stoney_verify import ticket_panel_runtime as ticket_runtime
 from stoney_verify import toke_live_ui as live
 from stoney_verify import toke_sessions
 from stoney_verify.commands_ext import public_cheers_owner as cheers
 from stoney_verify.commands_ext import public_members_group as members
+from stoney_verify.commands_ext import public_self_roles_group as profile
+from stoney_verify.commands_ext import public_ticket_panel_clean as ticket_panel
+from stoney_verify.commands_ext import (
+    public_tickettool_parity_polish as ticket_parity,
+)
 from stoney_verify.commands_ext import public_voice_safety as voice_safety
+from stoney_verify.verification_new import basic_verify
 
 
 class FakeReadyBot:
@@ -152,6 +159,141 @@ def test_member_notice_dm_view_dispatches_after_ready(monkeypatch) -> None:
         assert isinstance(view, members.MemberActivityNoticeDMView)
         task = _assert_dispatches(
             bot, view, "dank_member_notice_still_active"
+        )
+        await _cancel(task)
+
+    asyncio.run(main())
+
+
+def test_basic_verify_view_dispatches_after_ready(monkeypatch) -> None:
+    monkeypatch.setattr(basic_verify, "_RUNTIME_VIEW_REGISTERED", False)
+    monkeypatch.setattr(
+        basic_verify, "_RUNTIME_FALLBACK_LISTENER_REGISTERED", False
+    )
+    monkeypatch.setattr(
+        basic_verify, "_RUNTIME_READY_RECONCILER_REGISTERED", False
+    )
+
+    async def _no_reconcile(_bot) -> None:
+        return None
+
+    monkeypatch.setattr(
+        basic_verify, "_reconcile_basic_verify_panels_after_ready", _no_reconcile
+    )
+    bot = FakeReadyBot()
+    assert basic_verify.install_basic_verify_runtime(bot, strict=True) is True
+    # Sync install must not construct the view — only the fallback
+    # listener and the on_ready reconciler are attached.
+    assert bot.views == []
+    assert len(bot.listeners.get("on_ready", [])) == 1
+
+    async def main() -> None:
+        await _fire_ready(bot)
+        await _fire_ready(bot)  # reconnect refire: still exactly one view
+        assert len(bot.views) == 1
+        view = bot.views[0]
+        assert isinstance(view, basic_verify.BasicVerifyView)
+        task = _assert_dispatches(bot, view, "dank:basic_verify:v1")
+        await _cancel(task)
+
+    asyncio.run(main())
+
+
+def test_profile_panel_views_dispatch_after_ready(monkeypatch) -> None:
+    monkeypatch.setattr(profile, "_PROFILE_PANEL_VIEW_REGISTERED", False)
+    monkeypatch.setattr(
+        profile, "_PROFILE_PANEL_VIEW_READY_LISTENER_REGISTERED", False
+    )
+    monkeypatch.setattr(profile, "_LISTENER_ATTACHED", False)
+    bot = FakeReadyBot()
+    assert profile.install_profile_interaction_runtime(bot, strict=True) is True
+    # Sync install must not construct the views — only schedule the
+    # one-shot on_ready registration.
+    assert bot.views == []
+    assert len(bot.listeners.get("on_ready", [])) == 1
+
+    async def main() -> None:
+        await _fire_ready(bot)
+        await _fire_ready(bot)  # reconnect refire: no duplicate views
+        assert len(bot.views) == 2
+        view, layout = bot.views
+        assert isinstance(view, profile.ProfilePanelView)
+        assert isinstance(layout, profile.ProfilePanelLayout)
+        task = _assert_dispatches(
+            bot, view, f"{profile.PROFILE_PREFIX}view"
+        )
+        await _cancel(task)
+        # The layout carries no ViewStore callback of its own (its select
+        # is resolved by the canonical listener), but it must still be
+        # born alive: a live, unfinished stopped-future.
+        stopped = layout._BaseView__stopped
+        assert stopped is not None
+        assert not stopped.done()
+
+    asyncio.run(main())
+
+
+def test_create_ticket_panel_view_dispatches_after_ready(monkeypatch) -> None:
+    monkeypatch.setattr(ticket_runtime, "_RUNTIME_VIEW_REGISTERED", False)
+    monkeypatch.setattr(
+        ticket_runtime, "_RUNTIME_FALLBACK_LISTENER_REGISTERED", False
+    )
+    monkeypatch.setattr(
+        ticket_runtime, "_RUNTIME_READY_RECONCILER_REGISTERED", False
+    )
+    monkeypatch.setattr(ticket_panel, "_PANEL_VIEW_REGISTERED", False)
+    monkeypatch.setattr(
+        ticket_panel, "_PANEL_FALLBACK_LISTENER_REGISTERED", False
+    )
+
+    async def _no_reconcile(_bot) -> None:
+        return None
+
+    monkeypatch.setattr(
+        ticket_runtime, "_reconcile_ticket_panels_after_ready", _no_reconcile
+    )
+    bot = FakeReadyBot()
+    assert (
+        ticket_runtime.install_public_ticket_panel_runtime(bot, strict=True)
+        is True
+    )
+    assert bot.views == []
+    assert len(bot.listeners.get("on_ready", [])) == 1
+
+    async def main() -> None:
+        await _fire_ready(bot)
+        await _fire_ready(bot)  # reconnect refire: still exactly one view
+        assert len(bot.views) == 1
+        view = bot.views[0]
+        assert isinstance(view, ticket_panel.PublicCreateTicketPanelView)
+        task = _assert_dispatches(
+            bot, view, ticket_panel.PANEL_BUTTON_CUSTOM_ID
+        )
+        await _cancel(task)
+
+    asyncio.run(main())
+
+
+def test_create_ticket_parity_registrar_defers_to_ready(monkeypatch) -> None:
+    monkeypatch.setattr(ticket_parity, "_PANEL_VIEW_REGISTERED", False)
+    monkeypatch.setattr(
+        ticket_parity, "_PANEL_VIEW_READY_LISTENER_REGISTERED", False
+    )
+    # Isolate view registration from command-group registration.
+    monkeypatch.setattr(ticket_parity, "_PANEL_GROUP_REGISTERED", True)
+    bot = FakeReadyBot()
+    ticket_parity._register_ticket_panel_group(bot, None)
+    assert bot.views == []
+    assert len(bot.listeners.get("on_ready", [])) == 1
+
+    async def main() -> None:
+        await _fire_ready(bot)
+        await _fire_ready(bot)  # reconnect refire: still exactly one view
+        assert len(bot.views) == 1
+        view = bot.views[0]
+        assert isinstance(view, ticket_parity.PublicCreateTicketPanelView)
+        task = _assert_dispatches(
+            bot, view, ticket_parity.PANEL_BUTTON_CUSTOM_ID
         )
         await _cancel(task)
 
