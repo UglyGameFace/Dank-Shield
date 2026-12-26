@@ -246,6 +246,56 @@ async def _persist_quarantine(guild_id: int, action_name: str) -> int:
     return until
 
 
+def clear_quarantine(guild_id: int) -> bool:
+    """Remove the local durable quarantine record for a guild.
+
+    Returns True when a record was present. This is the local half of the
+    re-add clearing path; use clear_quarantine_async to also clear the DB
+    mirror. Clearing is an owner/operator action (e.g. after a credential
+    rotation), never something the runtime does on its own.
+    """
+
+    gid = int(guild_id)
+    path = _state_path()
+    tmp = path.with_name(path.name + ".tmp")
+    with _QUARANTINE_LOCK:
+        payload = _load_state()
+        guilds = payload.setdefault("guilds", {})
+        if str(gid) not in guilds:
+            return False
+        guilds.pop(str(gid), None)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp.write_text(
+            json.dumps(payload, sort_keys=True, separators=(",", ":")),
+            encoding="utf-8",
+        )
+        os.replace(tmp, path)
+    return True
+
+
+async def clear_quarantine_async(guild_id: int) -> bool:
+    """Clear the quarantine in both stores (local file + DB mirror)."""
+
+    gid = int(guild_id)
+    removed = clear_quarantine(gid)
+    try:
+        await guild_config.upsert_guild_config(
+            gid,
+            {
+                _Q_ACTIVE: False,
+                _Q_UNTIL: 0,
+                _Q_ACTION: "",
+                _Q_AT: 0,
+            },
+        )
+    except Exception as exc:
+        print(
+            "⚠️ AntiNuke DB compromise quarantine clear failed "
+            f"guild={gid} error={type(exc).__name__}: {exc}"
+        )
+    return removed
+
+
 async def quarantine_active(guild_id: int) -> bool:
     gid = int(guild_id)
     if _local_active(gid):
@@ -329,6 +379,14 @@ async def _post_provenance_safety_hold(
 ) -> None:
     gid = _safe_int(getattr(guild, "id", 0), 0)
     blocker_text = ",".join(blockers) or "unknown"
+    external_actor_id = _safe_int(diagnostics.get("external_actor_id"), 0)
+    external_source = str(diagnostics.get("external_source") or "")
+    actor_text = (
+        f" Registered initiating user: {external_actor_id} "
+        f"(source={external_source or 'external-tool'})."
+        if external_actor_id > 0
+        else ""
+    )
     print(
         "🚨 AntiNuke self-ejection safety hold "
         f"guild={gid} action={action_name} blockers={blocker_text} "
@@ -337,7 +395,9 @@ async def _post_provenance_safety_hold(
         f"target={diagnostics.get('target_key')} "
         f"recent_action_guild={diagnostics.get('recent_action_guild_candidates')} "
         f"recent_scope={diagnostics.get('recent_scope_candidates')} "
-        f"recent_side_effect={diagnostics.get('recent_side_effect_action_guild_candidates')}"
+        f"recent_side_effect={diagnostics.get('recent_side_effect_action_guild_candidates')} "
+        f"external_registration={diagnostics.get('external_registration')} "
+        f"external_actor={external_actor_id}"
     )
     try:
         await anti_nuke._post_incident(  # noqa: SLF001
@@ -354,12 +414,42 @@ async def _post_provenance_safety_hold(
                 f"Safety blockers: {blocker_text}. "
                 f"Contract={diagnostics.get('contract')}; "
                 f"marker={diagnostics.get('marker_state')}; "
-                f"target={diagnostics.get('target_key')}; "
+                f"target={diagnostics.get('target_key')}."
+                f"{actor_text} "
                 "review the structured runtime log before treating this as token compromise."
             ),
         )
     except Exception:
         pass
+    if external_actor_id > 0:
+        # Name the actor to the owner directly: a known user/tool registered
+        # work close to this entry, so this is an attribution question, not
+        # yet a compromise verdict.
+        owner_id = _safe_int(getattr(guild, "owner_id", 0), 0)
+        if owner_id > 0:
+            try:
+                user = bot.get_user(owner_id)
+            except Exception:
+                user = None
+            if user is None:
+                try:
+                    user = await bot.fetch_user(owner_id)
+                except Exception:
+                    user = None
+            sender = getattr(user, "send", None)
+            if callable(sender):
+                try:
+                    await sender(
+                        "🛡️ Dank Shield held a self-ejection in one of your servers: "
+                        f"a protected action (`{action_name}`) was attributed to the bot "
+                        "identity, and out-of-process tooling had registered similar work "
+                        f"by user {external_actor_id} "
+                        f"(source={external_source or 'external-tool'}) that did not fully "
+                        "match it. The bot stayed in the server. Review the AntiNuke "
+                        "safety-hold incident before treating this as a token compromise."
+                    )
+                except Exception:
+                    pass
 
 
 def _self_ejection_safety(
@@ -424,6 +514,18 @@ def _self_ejection_safety(
             diagnostics.get("recent_side_effect_action_guild_candidates") or 0
         ) > 0:
             blockers.append("recent-local-side-effect-scope-ambiguous")
+
+    # Real-user detection: a shared-store registration from out-of-process
+    # tooling is evidence about who acted, even when it does not fully bind
+    # this entry. Exact registrations are normally consumed upstream; one
+    # reaching this gate is ambiguous by construction. A partial registration
+    # (target mismatch / just expired) names a known actor whose work is
+    # close to this entry — hold and alert instead of ejecting.
+    external_state = str(diagnostics.get("external_registration") or "none")
+    if external_state == "exact":
+        blockers.append("external-registration-unconsumed-exact-match")
+    elif external_state == "partial":
+        blockers.append("external-registration-partial-match")
 
     return list(dict.fromkeys(blockers)), diagnostics
 
@@ -677,6 +779,8 @@ def install_anti_nuke_zero_damage_runtime(bot: discord.Client) -> bool:
 __all__ = [
     "SUPPORTED_DISCORD_PY",
     "attempt_quarantine_ejection",
+    "clear_quarantine",
+    "clear_quarantine_async",
     "install_anti_nuke_zero_damage_runtime",
     "quarantine_active",
 ]
