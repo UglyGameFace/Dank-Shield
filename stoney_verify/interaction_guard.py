@@ -26,6 +26,7 @@ from typing import Any, Awaitable, Callable, Mapping, Optional, TypeVar
 import discord
 
 from . import anti_nuke_self_action_runtime as self_action
+from . import press_answer
 from .panel_lifecycle import PRIVATE_MENU_RECOVERY_GRACE_SECONDS
 from .runtime_release import runtime_release_label
 
@@ -291,7 +292,7 @@ def log_interaction_failure(
     *,
     stage: str,
     action_name: str | None = None,
-    fix_hint: str = "Nothing was changed. Try again, then check `/dank diagnostics` if it keeps happening.",
+    fix_hint: str = press_answer.press_error("command_failed"),
     sent_to_user: bool = False,
     extra: Mapping[str, Any] | None = None,
 ) -> InteractionFailureRecord:
@@ -375,7 +376,7 @@ async def safe_defer_interaction(
             exc,
             stage="defer_failed",
             action_name=action_name,
-            fix_hint="Discord rejected the interaction acknowledgement. Reopen the panel and try again.",
+            fix_hint=press_answer.press_error("defer_failed"),
         )
         return False
     return False
@@ -506,6 +507,7 @@ def component_runtime_status(bot: Any = None) -> dict[str, Any]:
         "persistent_view_count": int(count),
         "persistent_view_types": names,
         "last_ingress": dict(_COMPONENT_LAST_INGRESS),
+        "press_answer": press_answer.press_answer_status(),
     }
 
 
@@ -803,6 +805,10 @@ def install_component_interaction_runtime(bot: Any) -> bool:
 
     async def interaction_listener(interaction: discord.Interaction) -> None:
         _record_component_ingress(bot, interaction)
+        # Slice 1 press-answer guarantee: every component/modal press gets
+        # a press -> answer log pair, and a plain-words fallback answer if
+        # no handler answers it. The tracker never double-answers.
+        press_answer.track_press(interaction)
         # Real-user detection: anything this observer itself does on behalf
         # of the pressing user (e.g. private-session recovery) is stamped
         # with that user as the initiating actor.
@@ -898,7 +904,7 @@ async def safe_send_interaction(
             combined,
             stage="send_failed",
             action_name=action_name,
-            fix_hint="Dank Shield could not send a Discord response. Reopen the panel and try again; check bot permissions if this repeats.",
+            fix_hint=press_answer.press_error("send_failed"),
             extra={
                 "initial_error": type(first_error).__name__ if first_error else "",
                 "followup_error": type(exc).__name__,
@@ -912,7 +918,7 @@ async def safe_send_error(
     error: BaseException,
     *,
     title: str = "❌ Command failed safely",
-    guidance: str = "Nothing was changed. Try again, then check `/dank diagnostics` if it keeps happening.",
+    guidance: str = press_answer.press_error("command_failed"),
     ephemeral: bool = True,
     action_name: str | None = None,
     stage: str = "callback_exception",
@@ -958,9 +964,9 @@ async def run_guarded_interaction(
     action_name: str | None = None,
     lock_key: str | None = None,
     reject_duplicate: bool = True,
-    duplicate_message: str = "⏳ That action is already running. Wait a moment, then refresh the panel if needed.",
+    duplicate_message: str = press_answer.press_error("still_working"),
     error_title: str = "❌ Command failed safely",
-    error_guidance: str = "Nothing was changed. Try again, then check `/dank diagnostics` if it keeps happening.",
+    error_guidance: str = press_answer.press_error("command_failed"),
 ) -> InteractionGuardResult:
     """Run one command/component body behind a consistent native wrapper."""
 
