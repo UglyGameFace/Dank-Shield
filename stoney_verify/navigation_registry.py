@@ -453,6 +453,15 @@ RECENT_UPDATES: tuple[RecentFeatureUpdate, ...] = (
         "Choose the current channel with one tap in Reminders and other setup menus, "
         "or search for another channel. Existing permission checks still apply.", "2026-10-25",
     ),
+    # 2026-12-26 (Slice 3, menu production spec): /dank home is now ONE
+    # panel for everyone — Tickets, Verify, Roles, Safety (staff),
+    # Members (staff), Setup, Check, Help, All Features, Close — and
+    # staff attention items are text on that panel pointing at the new
+    # Check health panel instead of extra buttons that moved the layout.
+    # The full catalogue moved behind the single All Features button;
+    # Help opens the guides. No destination was added, removed or
+    # renamed — every button routes to the same canonical feature owner
+    # as before — so no new entry here.
     # 2026-11-28: unverified reminders, manual reminder sends, and the
     # after-final-reminder kick/ban were silently skipped for every server
     # using ID verification, because all four paths gated on Simple Verify.
