@@ -501,6 +501,15 @@ def _self_ejection_safety(
     marker_state = str(diagnostics.get("marker_state") or "missing")
     if marker_state == "known_unmatched":
         blockers.append("known-local-marker-scope-mismatch")
+    elif marker_state == "spent_matched":
+        # The marker was genuinely minted here and its scope matches; it
+        # only reached this gate because the spent consume upstream did not
+        # run (defense in depth). Ambiguous, never ejection-grade.
+        blockers.append("spent-self-action-marker-unconsumed-match")
+    elif marker_state == "spent_unmatched":
+        # A genuinely minted marker reused outside its original scope is a
+        # marker-reuse question, not proof of a compromised credential.
+        blockers.append("spent-self-action-marker-scope-mismatch")
     elif marker_state == "malformed":
         # Truncated/invalid proof is ambiguous, not sufficient evidence that
         # the Discord bot credential is compromised. Alert without self-ejecting.
