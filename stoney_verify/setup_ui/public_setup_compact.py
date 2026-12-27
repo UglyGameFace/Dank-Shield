@@ -16,7 +16,12 @@ import discord
 from ..guild_config import get_guild_config
 from ..navigation_registry import CATEGORIES
 from ..ui.picker import DankPickerView, chunk_choices, make_choice
-from ..setup_service_state import mark_setup_completed, service_state_from_config
+from ..setup_service_state import (
+    SETUP_ACTION_TEST,
+    mark_setup_completed,
+    service_state_from_config,
+    setup_phase,
+)
 from . import public_setup_recommend as setup
 
 _PATCHED = False
@@ -278,7 +283,7 @@ class CompactSetupHomeView(discord.ui.View):
         if self.completed:
             primary = ("View Setup Summary", "✅")
         elif self.ready:
-            primary = ("Test Features", "🧪")
+            primary = (SETUP_ACTION_TEST, "🧪")
         elif self.started:
             primary = ("Continue Setup", "➡️")
         else:
@@ -387,7 +392,7 @@ class CompactReviewView(discord.ui.View):
         self.ready = bool(ready)
         _add(
             self,
-            "Test Features" if ready else "Fix Next Required Item",
+            SETUP_ACTION_TEST if ready else "Fix Next Required Item",
             "🧪" if ready else "➡️",
             discord.ButtonStyle.success,
             "dank_setup_review:next",
@@ -440,21 +445,20 @@ async def _main_payload(guild: discord.Guild) -> tuple[discord.Embed, discord.ui
     started = bool(state.setup_choice)
     ready = bool(total and done >= total)
     completed = bool(ready and state.completed)
-    remaining = max(0, total - done)
     issues = [line for line in str(progress).splitlines() if line.startswith(("⚠️", "🚫", "❌"))]
 
-    if not started:
-        status = "Not started"
-        next_text = "Choose a plan. Setup will then show one required item at a time."
-    elif completed:
-        status = "Setup complete"
-        next_text = "Choose a section below whenever you need to change something."
-    elif ready:
-        status = "Ready for real testing"
-        next_text = "Test each enabled feature in Discord, then finish setup."
-    else:
-        status = f"{remaining} required {'item' if remaining == 1 else 'items'} left"
-        next_text = str(next_step or "Continue Setup.")[:350]
+    # Status and next step come from the one shared setup-phase
+    # derivation, so this panel can never disagree with home/Check
+    # about what state this server's setup is in.
+    phase = setup_phase(
+        started=started,
+        done=done,
+        total=total,
+        completed=bool(state.completed),
+        next_step=str(next_step or ""),
+    )
+    status = phase.status_label
+    next_text = phase.next_step
 
     embed = discord.Embed(
         title="🚀 Dank Shield Setup",
@@ -984,7 +988,7 @@ async def _finish(
         title="✅ Setup Finished",
         description=(
             "The enabled features were confirmed. Future setup changes "
-            "automatically return this server to **Needs review**."
+            "automatically return this server to **Ready for real testing**."
         ),
         color=discord.Color.green(),
     )

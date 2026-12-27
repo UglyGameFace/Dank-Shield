@@ -31,15 +31,23 @@ from stoney_verify.commands_ext import public_home_status as home_status
 
 
 def _status(**overrides) -> home_status.HomeStatus:
+    from stoney_verify.setup_service_state import setup_phase
+
     values = dict(
         guild_name="The Smoke Room",
-        setup_done=True,
         protection="safe",
         open_tickets=0,
         pending_verification=0,
     )
+    setup_done = overrides.pop("setup_done", True)
     values.update(overrides)
-    return home_status.HomeStatus(**values)
+    if setup_done is None:
+        phase = None
+    elif setup_done:
+        phase = setup_phase(started=True, done=10, total=10, completed=True)
+    else:
+        phase = setup_phase(started=True, done=10, total=10, completed=False)
+    return home_status.HomeStatus(setup=phase, **values)
 
 
 def _labels(view) -> list[str]:
@@ -123,7 +131,10 @@ def test_attention_is_text_and_never_changes_the_controls() -> None:
     )
     needs = next(f for f in embed.fields if f.name == "Needs attention")
     assert "press 🩺 Check" in needs.value
-    assert "Setup isn't finished yet." in needs.value
+    # One shared setup vocabulary (2026-12-27 consistency fix): the
+    # all-items-done, not-yet-finished state is "Ready for real testing"
+    # on every surface, never "isn't finished".
+    assert "Ready for real testing" in needs.value
 
 
 def test_every_home_route_key_is_a_registered_feature() -> None:
@@ -249,10 +260,13 @@ def test_check_panel_reports_blockers_and_attention_with_fix_routes(monkeypatch)
         embed = payload["embed"]
         assert "Some things need attention" in embed.description
         assert "duplicate custom_id" in embed.description
-        assert "Setup isn't finished yet." in embed.description
+        assert "Ready for real testing" in embed.description
 
         check_view = payload["view"]
         fix = _button(check_view, "dank:home:check:fix:setup_center:v1")
+        # The route button names the Setup home's real primary control
+        # for this phase — the action the user will actually find.
+        assert fix.label == "Start Guided Test"
         press = _interaction()
         await fix.callback(press)
         assert press.response.done

@@ -8,21 +8,34 @@ import discord
 from stoney_verify import guild_config
 from stoney_verify.commands_ext import public_command_hub as hub
 from stoney_verify.commands_ext import public_command_surface_v2 as surface
+from stoney_verify.commands_ext import public_setup_recommend as recommend
 from stoney_verify.commands_ext import public_home_status as home_status
 from stoney_verify.commands_ext import public_protection_center as protection
 from stoney_verify.tickets_new import repository as tickets
 
 
+def _phase_for(setup_done):
+    """Translate the old flag fixture into the shared setup phase."""
+
+    from stoney_verify.setup_service_state import setup_phase
+
+    if setup_done is None:
+        return None
+    if setup_done:
+        return setup_phase(started=True, done=10, total=10, completed=True)
+    return setup_phase(started=True, done=10, total=10, completed=False)
+
+
 def _status(**overrides) -> home_status.HomeStatus:
     values = dict(
         guild_name="The Smoke Room",
-        setup_done=True,
         protection="safe",
         open_tickets=0,
         pending_verification=0,
     )
+    setup_done = overrides.pop("setup_done", True)
     values.update(overrides)
-    return home_status.HomeStatus(**values)
+    return home_status.HomeStatus(setup=_phase_for(setup_done), **values)
 
 
 def _rows(view: discord.ui.View) -> dict[int, list[discord.ui.Item]]:
@@ -44,7 +57,7 @@ def test_healthy_server_has_nothing_needing_attention() -> None:
 
     assert status.attention == []
     assert status.headline == "Everything looks good"
-    assert (status.setup_label, status.protection_label, status.tickets_label) == ("Done", "On · Safe", "0")
+    assert (status.setup_label, status.protection_label, status.tickets_label) == ("Setup complete", "On · Safe", "0")
 
 
 def test_attention_lists_real_problems_with_their_owner_route() -> None:
@@ -79,7 +92,7 @@ def test_pending_verification_counts_humans_with_the_saved_role() -> None:
 
 def test_load_home_status_reads_each_source(monkeypatch) -> None:
     async def config(_guild_id, **_kwargs):
-        return {"setup_completed": True, "unverified_role_id": "0"}
+        return {"setup_choice": "basic_server", "setup_completed": True, "unverified_role_id": "0"}
 
     async def spam(_guild_id):
         return {"enabled": True}, "loaded"
@@ -87,10 +100,14 @@ def test_load_home_status_reads_each_source(monkeypatch) -> None:
     async def open_tickets(*, guild_id, **_kwargs):
         return [{"id": 1}, {"id": 2}]
 
+    async def progress(_guild):
+        return ("", 10, 10, "")
+
     monkeypatch.setattr(guild_config, "get_guild_config", config)
     monkeypatch.setattr(protection, "_load_spam_settings", spam)
     monkeypatch.setattr(protection, "_protection_state", lambda cfg, spam: "strict")
     monkeypatch.setattr(tickets, "list_open_tickets_for_guild", open_tickets)
+    monkeypatch.setattr(recommend, "_setup_progress", progress)
 
     guild = SimpleNamespace(id=1, name="The Smoke Room", get_role=lambda _id: None)
     status = asyncio.run(home_status.load_home_status(guild))
@@ -171,7 +188,7 @@ def test_staff_home_embed_shows_status_then_needs() -> None:
     assert embed.title == "🛡️ The Smoke Room"
     assert "1 thing needs you" in embed.description
     assert [(f.name, f.value) for f in embed.fields[:3]] == [
-        ("Setup", "Done"),
+        ("Setup", "Setup complete"),
         ("Protection", "On · Safe"),
         ("Open tickets", "3"),
     ]

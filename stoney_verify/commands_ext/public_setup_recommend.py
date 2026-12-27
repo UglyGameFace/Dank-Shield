@@ -24,10 +24,12 @@ from ..setup_resource_picker_binding import (
 from ..globals import now_utc
 from ..guild_config import get_guild_config
 from ..setup_service_state import (
+    SETUP_ACTION_TEST,
     SetupServiceState,
     load_setup_service_state,
     mark_setup_completed,
     service_state_from_config,
+    setup_phase,
 )
 from ..setup_engine.verification_modes import id_verify_allowed_for_guild
 from ..setup_new import (
@@ -1018,23 +1020,19 @@ async def _product_main_setup_payload(
         if line.strip().startswith(("⚠️", "🚫", "❌"))
     ][:3]
 
-    if not started:
-        status = "Not started"
-        recommended = "Press **Start Setup** and choose what this server needs."
-    elif completed:
-        status = "Setup finished"
-        recommended = (
-            "Your setup is saved and marked finished. Open **View Setup Summary** "
-            "to review it, or use **Manage Setup** when you want to change something."
-        )
-    elif ready:
-        status = "Ready for testing"
-        recommended = (
-            "Press **Test Your Setup**. When the enabled features work, press **Finish Setup**."
-        )
-    else:
-        status = "Needs attention"
-        recommended = str(next_step or "Press Continue Setup.")[:350]
+    # One shared phase vocabulary with the compact Setup panel and
+    # home/Check (setup_service_state.setup_phase) — this builder is the
+    # fallback presentation for the same panel and must never restate
+    # setup state in different words.
+    phase = setup_phase(
+        started=started,
+        done=done,
+        total=total,
+        completed=bool(state.completed),
+        next_step=str(next_step or ""),
+    )
+    status = phase.status_label
+    recommended = phase.next_step
 
     embed = discord.Embed(
         title="🚀 Dank Shield Setup",
@@ -2206,7 +2204,7 @@ async def _open_test_launch(interaction: discord.Interaction) -> None:
         embed.add_field(
             name="When Everything Works",
             value=(
-                "Press **Finish Setup**. Setup Home will then show **Setup finished** instead of sending you back here."
+                "Press **Finish Setup**. Setup Home will then show **Setup complete** instead of sending you back here."
             ),
             inline=False,
         )
@@ -2239,7 +2237,7 @@ async def _finish_setup(interaction: discord.Interaction) -> None:
     embed.add_field(
         name="Changing Something Later",
         value=(
-            "Any future setup edit automatically changes this server back to **Needs review** until you test and finish it again."
+            "Any future setup edit automatically changes this server back to **Ready for real testing** until you test and finish it again."
         ),
         inline=False,
     )
@@ -3600,7 +3598,7 @@ class ProductSetupHomeView(discord.ui.View):
             self.continue_setup.label = "View Setup Summary"
             self.continue_setup.emoji = "✅"
         elif self.ready:
-            self.continue_setup.label = "Test Your Setup"
+            self.continue_setup.label = SETUP_ACTION_TEST
             self.continue_setup.emoji = "🧪"
         elif self.started:
             self.continue_setup.label = "Continue Setup"

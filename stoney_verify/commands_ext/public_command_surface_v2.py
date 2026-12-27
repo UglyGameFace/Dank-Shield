@@ -1188,7 +1188,18 @@ def _check_embed(interaction: discord.Interaction, *, attention: list[Any]) -> d
     cannot be read shows as "Unknown", never as healthy.
     """
 
+    from .. import press_answer
     from ..interaction_guard import component_runtime_status
+
+    # The press that opened Check is a tracked press, but discord.py
+    # gives no ordering guarantee between the runtime listener that
+    # records it and this callback — reading the counters cold rendered
+    # "0 received" on the very panel a press had just opened. Note the
+    # press through the tracker first (idempotent: the listener's own
+    # record, if it already landed, is the one that counts), then read.
+    current_press = press_answer.is_tracked_press(interaction)
+    if current_press:
+        press_answer.note_press_received(interaction)
 
     try:
         runtime = component_runtime_status(getattr(interaction, "client", None))
@@ -1202,6 +1213,12 @@ def _check_embed(interaction: discord.Interaction, *, attention: list[Any]) -> d
 
     received = int(presses.get("received") or 0)
     answered = int(presses.get("answered") or 0)
+    if current_press:
+        # This panel IS the current press's answer; the tracker's own
+        # "answered" record for it lands after its grace window, so the
+        # snapshot a user actually sees includes it here. (If this edit
+        # fails, the panel is never displayed at all.)
+        answered += 1
     fallback = int(presses.get("fallback_sent") or 0)
     failed = int(presses.get("answer_failed") or 0)
 

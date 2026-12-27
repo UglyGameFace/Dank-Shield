@@ -453,6 +453,12 @@ RECENT_UPDATES: tuple[RecentFeatureUpdate, ...] = (
         "Choose the current channel with one tap in Reminders and other setup menus, "
         "or search for another channel. Existing permission checks still apply.", "2026-10-25",
     ),
+    # 2026-12-27 (state-consistency fix): public_command_surface_v2.py
+    # changed only inside the Check panel's embed builder — it now notes
+    # the opening press through the press tracker before reading the
+    # press counters, so Check never reports "0 received" for the press
+    # that opened it. No destination was added, removed or renamed, no
+    # button or route changed — so no new entry here.
     # 2026-12-26 (Slice 3, menu production spec): /dank home is now ONE
     # panel for everyone — Tickets, Verify, Roles, Safety (staff),
     # Members (staff), Setup, Check, Help, All Features, Close — and

@@ -71,6 +71,9 @@ class GuidedSetupHomeView(compact.CompactSetupHomeView):
         if ready and not completed:
             for item in self.children:
                 if getattr(item, "custom_id", "") == "dank_setup_home:continue":
+                    # Must stay equal to SETUP_ACTION_TEST (the setup
+                    # phase's primary action for ready_for_testing);
+                    # tools/audit_setup_safety.py pins this literal.
                     item.label = "Start Guided Test"
                     item.emoji = "🧪"
                     break
@@ -82,6 +85,8 @@ class GuidedReviewView(compact.CompactReviewView):
         if ready:
             for item in self.children:
                 if getattr(item, "custom_id", "") == "dank_setup_review:next":
+                    # Must stay equal to SETUP_ACTION_TEST (see
+                    # GuidedSetupHomeView); the safety audit pins it.
                     item.label = "Start Guided Test"
                     item.emoji = "🧪"
                     break

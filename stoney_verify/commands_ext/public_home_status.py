@@ -13,6 +13,8 @@ from typing import Any, Awaitable, Callable, Optional, TypeVar
 
 import discord
 
+from ..setup_service_state import SetupPhase
+
 T = TypeVar("T")
 
 HOME_STATUS_SOURCE_TIMEOUT_SECONDS = 1.8
@@ -36,16 +38,30 @@ class AttentionItem:
 @dataclass(frozen=True)
 class HomeStatus:
     guild_name: str
-    setup_done: Optional[bool] = None
+    setup: Optional[SetupPhase] = None
     protection: Optional[str] = None
     open_tickets: Optional[int] = None
     pending_verification: Optional[int] = None
 
     @property
+    def setup_done(self) -> Optional[bool]:
+        """Derived completion: True only in the complete phase.
+
+        Setup state is a phase (see ``setup_service_state.setup_phase``),
+        never the raw ``setup_completed`` flag on its own — a server with
+        every required item done but the guided test not yet run is
+        "Ready for real testing", not "not finished".
+        """
+
+        if self.setup is None:
+            return None
+        return bool(self.setup.is_complete)
+
+    @property
     def setup_label(self) -> str:
-        if self.setup_done is None:
+        if self.setup is None:
             return "Unknown"
-        return "Done" if self.setup_done else "Not finished"
+        return self.setup.status_label
 
     @property
     def protection_label(self) -> str:
@@ -58,8 +74,19 @@ class HomeStatus:
     @property
     def attention(self) -> list[AttentionItem]:
         items: list[AttentionItem] = []
-        if self.setup_done is False:
-            items.append(AttentionItem("Setup isn't finished yet.", "setup_center", "Finish setup"))
+        if self.setup is not None and not self.setup.is_complete:
+            # Same words the Setup panel itself uses for this phase, and
+            # the route button names the primary control that actually
+            # exists on the Setup home for this phase (setup_phase is the
+            # one source for both) — never a promised action the
+            # destination panel does not offer.
+            items.append(
+                AttentionItem(
+                    f"Setup — {self.setup.status_label}: {self.setup.next_step}",
+                    "setup_center",
+                    self.setup.primary_action_label,
+                )
+            )
         if self.pending_verification:
             count = int(self.pending_verification)
             people = "person is" if count == 1 else "people are"
@@ -67,7 +94,10 @@ class HomeStatus:
                 AttentionItem(f"{count} {people} waiting to be verified.", "verification", "Review verifications")
             )
         if self.protection == "off":
-            items.append(AttentionItem("Spam and raid protection is off.", "protection", "Turn on protection"))
+            # "Safe Defaults" is the protection centre's real one-press
+            # control that turns protection on from off; the route button
+            # names the control the user will actually find there.
+            items.append(AttentionItem("Spam and raid protection is off.", "protection", "Safe Defaults"))
         if self.open_tickets:
             count = int(self.open_tickets)
             items.append(
@@ -98,19 +128,6 @@ def _cfg_value(cfg: Any, key: str) -> Any:
     from .public_protection_center import _cfg_value as protection_cfg_value
 
     return protection_cfg_value(cfg, key, None)
-
-
-def _truthy(value: Any) -> Optional[bool]:
-    if value is None:
-        return None
-    if isinstance(value, bool):
-        return value
-    text = str(value).strip().lower()
-    if text in {"1", "true", "yes", "on"}:
-        return True
-    if text in {"0", "false", "no", "off", ""}:
-        return False
-    return None
 
 
 def pending_verification_count(guild: discord.Guild, cfg: Any) -> Optional[int]:
@@ -151,16 +168,35 @@ async def load_home_status(
 
         return len(await list_open_tickets_for_guild(guild_id=int(guild.id)))
 
+    async def load_setup_phase(cfg: Any) -> Optional[SetupPhase]:
+        # The Setup panel's own progress computation, fed through the one
+        # shared phase derivation — home/Check must never restate setup
+        # state from the finished flag alone.
+        from ..setup_service_state import service_state_from_config, setup_phase
+        from .public_setup_recommend import _setup_progress
+
+        progress_text, done, total, next_step = await _setup_progress(guild)
+        if str(progress_text or "").startswith("🚫") or int(total or 0) <= 0:
+            return None
+        state = service_state_from_config(cfg)
+        return setup_phase(
+            started=bool(state.setup_choice),
+            done=int(done or 0),
+            total=int(total or 0),
+            completed=bool(state.completed),
+            next_step=str(next_step or ""),
+        )
+
     cfg, open_tickets = await asyncio.gather(
         _bounded(load_config, timeout),
         _bounded(load_open_tickets, timeout),
     )
     protection = None
-    setup_done = None
+    setup = None
     pending = None
     if cfg is not None:
         protection = await _bounded(lambda: load_protection_mode(cfg), timeout)
-        setup_done = _truthy(_cfg_value(cfg, "setup_completed"))
+        setup = await _bounded(lambda: load_setup_phase(cfg), timeout)
         try:
             pending = pending_verification_count(guild, cfg)
         except Exception:
@@ -168,7 +204,7 @@ async def load_home_status(
 
     return HomeStatus(
         guild_name=str(getattr(guild, "name", "") or "This server"),
-        setup_done=setup_done,
+        setup=setup,
         protection=protection,
         open_tickets=open_tickets,
         pending_verification=pending,
