@@ -27,6 +27,14 @@ _INSTALL_FLAG = "_dank_antinuke_self_action_runtime_installed"
 _HTTP_PATCH_FLAG = "_dank_antinuke_self_action_http_patched"
 _WEBHOOK_PATCH_FLAG = "_dank_antinuke_self_action_webhook_patched"
 _AUTH_TTL_SECONDS = 120.0
+# A nonce that was genuinely minted here stays recognizable for a while
+# after it leaves _PENDING (consumed, cancelled, or pruned). Audit entries
+# can be replayed by the gateway, arrive after the pending TTL, or belong
+# to a request that was cancelled locally after Discord already received
+# it; without this ledger those genuine markers look exactly like forged
+# ones and trigger a false self-ejection.
+_SPENT_TTL_SECONDS = 300.0
+_SPENT_MAX_ENTRIES = 4096
 _SIDE_EFFECT_TTL_SECONDS = 15.0
 _PROVENANCE_AMBIGUITY_SECONDS = 30.0
 _REASON_BASE_LIMIT = 380
@@ -119,6 +127,9 @@ class _Authorization:
     actor_id: int = 0
     source: str = ""
     job_id: str = ""
+    # Spent-ledger bookkeeping: set when the authorization leaves _PENDING.
+    spent_at: Optional[float] = None
+    spent_reason: str = ""
 
 
 # The initiating user for protected actions issued by the current task.
@@ -186,6 +197,7 @@ class _ExpectedSideEffect:
 
 
 _PENDING: dict[str, _Authorization] = {}
+_SPENT: dict[str, _Authorization] = {}
 _EXPECTED_SIDE_EFFECTS: dict[str, _ExpectedSideEffect] = {}
 _COMPROMISE_GUILDS: set[int] = set()
 
@@ -429,9 +441,53 @@ def _prune_pending(now: Optional[float] = None) -> None:
             continue
         if current - float(auth.completed_at) > _AUTH_TTL_SECONDS:
             _PENDING.pop(nonce, None)
+            _record_spent(auth, "expired", current)
     # Do not count-evict valid provenance. Completed receipts are naturally
     # bounded by the short TTL, while in-flight receipts represent real
     # outstanding Discord requests and are removed on success/failure/cancel.
+
+
+def _prune_spent(now: Optional[float] = None) -> None:
+    current = time.monotonic() if now is None else float(now)
+    for nonce, auth in list(_SPENT.items()):
+        if auth.spent_at is None:
+            _SPENT.pop(nonce, None)
+            continue
+        if current - float(auth.spent_at) > _SPENT_TTL_SECONDS:
+            _SPENT.pop(nonce, None)
+
+
+def _record_spent(
+    auth: _Authorization,
+    spent_reason: str,
+    now: Optional[float] = None,
+) -> None:
+    current = time.monotonic() if now is None else float(now)
+    _prune_spent(current)
+    auth.spent_at = current
+    auth.spent_reason = str(spent_reason or "")[:40]
+    _SPENT[auth.nonce] = auth
+    # The spent ledger is only a fallback classifier: if it ever overflows,
+    # evict the oldest entries. Eviction fails closed (a forgotten nonce is
+    # treated as unknown again), never open.
+    while len(_SPENT) > _SPENT_MAX_ENTRIES:
+        oldest = next(iter(_SPENT))
+        _SPENT.pop(oldest, None)
+
+
+def _spent_scope_matches(
+    auth: _Authorization,
+    guild_id: int,
+    action_name: str,
+    target_key: str,
+) -> bool:
+    if action_name not in auth.actions:
+        return False
+    if auth.guild_id > 0 and auth.guild_id != guild_id:
+        return False
+    if auth.target_key and (not target_key or target_key != auth.target_key):
+        return False
+    return True
 
 
 def _prune_expected_side_effects(now: Optional[float] = None) -> None:
@@ -648,7 +704,13 @@ def _complete(nonce: str, now: Optional[float] = None) -> None:
 
 
 def _cancel(nonce: str) -> None:
-    _PENDING.pop(str(nonce or "").lower(), None)
+    auth = _PENDING.pop(str(nonce or "").lower(), None)
+    if auth is not None:
+        # Cancellation is not proof the request never reached Discord: a
+        # wait_for timeout can abort the local await after the mutation was
+        # already sent and applied. Keep the nonce recognizable so the audit
+        # receipt for that send is not later misread as a forged marker.
+        _record_spent(auth, "cancelled")
 
 
 def _entry_target_key(entry: Any, action_name: str) -> str:
@@ -699,6 +761,7 @@ def _provenance_diagnostics(
 ) -> dict[str, Any]:
     current = time.monotonic() if now is None else float(now)
     _prune_pending(current)
+    _prune_spent(current)
     _prune_expected_side_effects(current)
 
     gid = _safe_int(getattr(guild, "id", 0), 0)
@@ -707,13 +770,23 @@ def _provenance_diagnostics(
     reason = str(getattr(entry, "reason", "") or "")
     marker_match = _MARKER_RE.search(reason)
     marker_state = "missing"
+    spent_actor_id = 0
     if marker_match:
         nonce = str(marker_match.group(1)).lower()
         auth = _PENDING.get(nonce)
-        if auth is None:
-            marker_state = "unknown"
-        else:
+        if auth is not None:
             marker_state = "known_unmatched"
+        else:
+            spent = _SPENT.get(nonce)
+            if spent is None:
+                marker_state = "unknown"
+            else:
+                spent_actor_id = int(spent.actor_id or 0)
+                marker_state = (
+                    "spent_matched"
+                    if _spent_scope_matches(spent, gid, action, target_key)
+                    else "spent_unmatched"
+                )
     elif _MARKER_PREFIX_RE.search(reason):
         # Incomplete/invalid audit marker is explicit but unverifiable proof.
         # Do not reclassify it as a reasonless local-request receipt.
@@ -766,6 +839,7 @@ def _provenance_diagnostics(
         "guild_id": gid,
         "target_key": target_key or "none",
         "marker_state": marker_state,
+        "spent_actor_id": spent_actor_id,
         "contract": _provenance_contract(action),
         "recent_action_guild_candidates": recent_action_guild,
         "recent_scope_candidates": recent_scope,
@@ -804,12 +878,43 @@ def _consume(guild: Any, entry: Any, action_name: str) -> bool:
         if not target_key or target_key != auth.target_key:
             return False
     _PENDING.pop(nonce, None)
+    _record_spent(auth, "consumed")
     if auth.actor_id > 0:
         print(
             "🧾 AntiNuke consumed self-action authorization "
             f"guild={guild_id} action={action_name} actor={auth.actor_id} "
             f"source={auth.source or 'in-process'}"
         )
+    return True
+
+
+def _consume_spent(guild: Any, entry: Any, action_name: str) -> bool:
+    """Trust an audit entry whose genuine marker already left _PENDING.
+
+    Covers gateway replays of an already-consumed entry, receipts arriving
+    after the pending TTL pruned the authorization, and actions whose local
+    request was cancelled after Discord received them. Scope is validated
+    exactly like _consume; a spent marker reused on any other action, guild,
+    or target does not match here (the zero-damage gate holds those).
+    """
+
+    _prune_spent()
+    reason = str(getattr(entry, "reason", "") or "")
+    match = _MARKER_RE.search(reason)
+    if not match:
+        return False
+    auth = _SPENT.get(str(match.group(1)).lower())
+    if auth is None:
+        return False
+    guild_id = _safe_int(getattr(guild, "id", 0), 0)
+    target_key = _entry_target_key(entry, action_name)
+    if not _spent_scope_matches(auth, guild_id, action_name, target_key):
+        return False
+    print(
+        "🧾 AntiNuke consumed spent self-action authorization "
+        f"guild={guild_id} action={action_name} actor={auth.actor_id} "
+        f"spent={auth.spent_reason or 'unknown'}"
+    )
     return True
 
 
@@ -969,6 +1074,14 @@ async def _audit_guard(bot: discord.Client, entry: Any) -> None:
             # Message audit reasons can be sparse. Clear the paired fallback
             # receipt when the stronger DSA marker succeeds so it cannot mask a
             # later unrelated delete in the same channel.
+            _consume_expected_side_effect(guild, entry, action_name)
+        return
+    if _consume_spent(guild, entry, action_name):
+        # The marker was genuinely minted here but its authorization already
+        # left _PENDING (replayed delivery, late receipt, or a request
+        # cancelled after Discord received it). Same side-effect cleanup as
+        # a first-time consume; never an unknown-actor verdict.
+        if action_name in {"message_delete", "message_bulk_delete"}:
             _consume_expected_side_effect(guild, entry, action_name)
         return
 
