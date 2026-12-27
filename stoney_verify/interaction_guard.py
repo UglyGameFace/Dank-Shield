@@ -26,6 +26,7 @@ from typing import Any, Awaitable, Callable, Mapping, Optional, TypeVar
 import discord
 
 from . import anti_nuke_self_action_runtime as self_action
+from . import construction_gates
 from . import press_answer
 from .panel_lifecycle import PRIVATE_MENU_RECOVERY_GRACE_SECONDS
 from .runtime_release import runtime_release_label
@@ -48,6 +49,7 @@ _COMPONENT_INGRESS_COUNT = 0
 _COMPONENT_RECOVERY_COUNT = 0
 _COMPONENT_UNACKNOWLEDGED_COUNT = 0
 _COMPONENT_LAST_INGRESS: dict[str, Any] = {}
+_CONSTRUCTION_GATE_STATUS: dict[str, Any] = {}
 _VIEW_STORE_LAYOUT_DISCORD_VERSION = "2.7.1"
 
 
@@ -508,6 +510,7 @@ def component_runtime_status(bot: Any = None) -> dict[str, Any]:
         "persistent_view_types": names,
         "last_ingress": dict(_COMPONENT_LAST_INGRESS),
         "press_answer": press_answer.press_answer_status(),
+        "construction_gates": dict(_CONSTRUCTION_GATE_STATUS),
     }
 
 
@@ -808,7 +811,19 @@ def install_component_interaction_runtime(bot: Any) -> bool:
         # Slice 1 press-answer guarantee: every component/modal press gets
         # a press -> answer log pair, and a plain-words fallback answer if
         # no handler answers it. The tracker never double-answers.
-        press_answer.track_press(interaction)
+        # Slice 2 (B5): when the ViewStore definitely has no owner for the
+        # pressed custom_id, this build cannot carry the press out — the
+        # panel is stale (posted by an older build/session), so the
+        # fallback uses the panel_expired wording instead of the generic
+        # unanswered one. Private stale menus are still recovered in place
+        # by _recover_unowned_private_component below, which answers first.
+        press_error_key = "unanswered"
+        try:
+            if _view_store_component_owner_state(bot, interaction) is False:
+                press_error_key = "panel_expired"
+        except Exception:
+            pass
+        press_answer.track_press(interaction, error_key=press_error_key)
         # Real-user detection: anything this observer itself does on behalf
         # of the pressing user (e.g. private-session recovery) is stamped
         # with that user as the initiating actor.
@@ -826,6 +841,7 @@ def install_component_interaction_runtime(bot: Any) -> bool:
 
     async def ready_listener() -> None:
         global _COMPONENT_OBSERVER_READY_LOGGED
+        global _CONSTRUCTION_GATE_STATUS
         if _COMPONENT_OBSERVER_READY_LOGGED:
             return
         _COMPONENT_OBSERVER_READY_LOGGED = True
@@ -840,6 +856,28 @@ def install_component_interaction_runtime(bot: Any) -> bool:
             f"release={runtime_release_label()} "
             f"bot_user={bot_user_id} application_id={app_id} "
             f"persistent_views={count} types={names or 'none'}"
+        )
+        # Slice 2 (B2/B4): restart-survival boot self-test. Report-only —
+        # it never mutates Discord state; blockers are logged loudly and
+        # exposed via component_runtime_status for the Check screen.
+        try:
+            gate_status = construction_gates.boot_self_test(bot)
+        except Exception as exc:  # the self-test must never break startup
+            gate_status = {
+                "ok": False,
+                "persistent_view_count": int(count),
+                "persistent_view_types": names,
+                "duplicate_custom_ids": [],
+                "blockers": [f"boot self-test failed: {type(exc).__name__}"],
+            }
+        _CONSTRUCTION_GATE_STATUS = gate_status
+        for blocker in gate_status.get("blockers") or []:
+            print(f"🚨 construction_gates BLOCKER {blocker}")
+        print(
+            "🧱 construction_gates ready "
+            f"persistent_views={gate_status.get('persistent_view_count', 0)} "
+            f"duplicate_custom_ids={len(gate_status.get('duplicate_custom_ids') or [])} "
+            f"blockers={len(gate_status.get('blockers') or [])}"
         )
 
     try:
