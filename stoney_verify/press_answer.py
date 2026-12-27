@@ -288,22 +288,35 @@ async def answer_press_if_unanswered(
     return "fallback_sent"
 
 
-async def _resolve_press(interaction: Any, grace_seconds: float) -> None:
+async def _resolve_press(
+    interaction: Any, grace_seconds: float, error_key: str = "unanswered"
+) -> None:
     try:
         if grace_seconds > 0:
             await asyncio.sleep(grace_seconds)
-        await answer_press_if_unanswered(interaction)
+        await answer_press_if_unanswered(interaction, error_key=error_key)
     except Exception:
         # The tracker must never take down the interaction pipeline.
         pass
 
 
-def track_press(interaction: Any, *, grace_seconds: float | None = None) -> bool:
+def track_press(
+    interaction: Any,
+    *,
+    grace_seconds: float | None = None,
+    error_key: str = "unanswered",
+) -> bool:
     """Record one press and schedule its answer check.
 
     Called by the component interaction runtime for every component /
     modal interaction. Returns False (and records nothing) for other
     interaction types or when no event loop is running.
+
+    ``error_key`` selects the fallback wording if nobody answers: the
+    runtime passes ``panel_expired`` when the ViewStore definitely has
+    no owner for the pressed custom_id (Slice 2, spec B5), so a stale
+    same-app panel gets the stale-panel wording instead of the generic
+    unanswered one.
     """
 
     try:
@@ -321,7 +334,7 @@ def track_press(interaction: Any, *, grace_seconds: float | None = None) -> bool
         return False
     _record(_base_record(interaction, "received"))
     grace = PRESS_ANSWER_GRACE_SECONDS if grace_seconds is None else float(grace_seconds)
-    task = loop.create_task(_resolve_press(interaction, grace))
+    task = loop.create_task(_resolve_press(interaction, grace, error_key))
     _PENDING_TASKS.add(task)
     task.add_done_callback(_PENDING_TASKS.discard)
     return True
