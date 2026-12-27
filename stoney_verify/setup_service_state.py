@@ -114,6 +114,107 @@ class SetupServiceState:
         return labels
 
 
+# ---------------------------------------------------------------------------
+# Setup phase — the ONE setup-state vocabulary every surface shares.
+#
+# Setup state is a phase, not a flag: a server can have every required
+# item done and still not be "finished" (the guided test has not been
+# run / the finish step has not been pressed). Before 2026-12-27 the
+# home/Check surfaces read only the ``setup_completed`` flag and called
+# that state "Setup isn't finished yet" with a "Finish setup" route
+# button, while the Setup panel called the same state "Ready for real
+# testing" and offered "Start Guided Test" — two panels contradicting
+# each other in the same server at the same moment. Every surface that
+# states setup state (Setup panel, staff home, Check, and any route
+# button pointing at Setup) must derive its status label, next step,
+# and primary action label from ``setup_phase`` so they cannot drift.
+# ---------------------------------------------------------------------------
+
+SETUP_PHASE_NOT_STARTED = "not_started"
+SETUP_PHASE_IN_PROGRESS = "in_progress"
+SETUP_PHASE_READY_FOR_TESTING = "ready_for_testing"
+SETUP_PHASE_COMPLETE = "complete"
+
+SETUP_ACTION_START = "Start Setup"
+SETUP_ACTION_CONTINUE = "Continue Setup"
+SETUP_ACTION_TEST = "Start Guided Test"
+SETUP_ACTION_SUMMARY = "View Setup Summary"
+
+
+@dataclass(frozen=True)
+class SetupPhase:
+    """One guild's setup phase, with the exact words every surface shows."""
+
+    phase: str
+    status_label: str
+    next_step: str
+    primary_action_label: str
+    done: int
+    total: int
+
+    @property
+    def is_complete(self) -> bool:
+        return self.phase == SETUP_PHASE_COMPLETE
+
+
+def setup_phase(
+    *,
+    started: bool,
+    done: int,
+    total: int,
+    completed: bool,
+    next_step: str = "",
+) -> SetupPhase:
+    """Derive the setup phase from the shared primitives.
+
+    ``started`` = a setup plan was chosen (``SetupServiceState.setup_choice``);
+    ``done``/``total`` = required-item progress (the Setup panel's
+    ``_setup_progress``); ``completed`` = the finished flag
+    (``SetupServiceState.completed``). ``next_step`` is only used for the
+    in-progress phase, where the concrete next item comes from progress.
+    """
+
+    done = max(0, int(done or 0))
+    total = max(0, int(total or 0))
+    ready = bool(total and done >= total)
+    if not started:
+        return SetupPhase(
+            phase=SETUP_PHASE_NOT_STARTED,
+            status_label="Not started",
+            next_step="Choose a plan. Setup will then show one required item at a time.",
+            primary_action_label=SETUP_ACTION_START,
+            done=done,
+            total=total,
+        )
+    if ready and completed:
+        return SetupPhase(
+            phase=SETUP_PHASE_COMPLETE,
+            status_label="Setup complete",
+            next_step="Choose a section below whenever you need to change something.",
+            primary_action_label=SETUP_ACTION_SUMMARY,
+            done=done,
+            total=total,
+        )
+    if ready:
+        return SetupPhase(
+            phase=SETUP_PHASE_READY_FOR_TESTING,
+            status_label="Ready for real testing",
+            next_step="Test each enabled feature in Discord, then finish setup.",
+            primary_action_label=SETUP_ACTION_TEST,
+            done=done,
+            total=total,
+        )
+    remaining = max(0, total - done)
+    return SetupPhase(
+        phase=SETUP_PHASE_IN_PROGRESS,
+        status_label=f"{remaining} required {'item' if remaining == 1 else 'items'} left",
+        next_step=str(next_step or "Continue Setup.")[:350],
+        primary_action_label=SETUP_ACTION_CONTINUE,
+        done=done,
+        total=total,
+    )
+
+
 def _safe_bool(value: Any, default: bool = False) -> bool:
     if isinstance(value, bool):
         return value
@@ -595,8 +696,18 @@ async def mark_setup_completed(
 
 
 __all__ = [
+    "SETUP_ACTION_CONTINUE",
+    "SETUP_ACTION_START",
+    "SETUP_ACTION_SUMMARY",
+    "SETUP_ACTION_TEST",
+    "SETUP_PHASE_COMPLETE",
+    "SETUP_PHASE_IN_PROGRESS",
+    "SETUP_PHASE_NOT_STARTED",
+    "SETUP_PHASE_READY_FOR_TESTING",
+    "SetupPhase",
     "SetupServiceState",
     "apply_custom_service_toggle",
+    "setup_phase",
     "invalidate_setup_completion",
     "load_setup_service_state",
     "mark_setup_completed",

@@ -142,6 +142,10 @@ _PRESS_COUNTS: dict[str, int] = {
     "answer_failed": 0,
 }
 _PENDING_TASKS: set[asyncio.Task[Any]] = set()
+# Trace ids whose "received" record already exists. Lets any render path
+# note the press it is answering (see note_press_received) without ever
+# double-counting when the runtime listener got there first.
+_RECEIVED_TRACES: dict[str, float] = {}
 
 
 def _safe_int(value: Any, default: int = 0) -> int:
@@ -224,8 +228,51 @@ def clear_press_answer_records() -> None:
     """Test/diagnostic helper: clear the in-memory press pair ring."""
 
     _RECENT_PRESSES.clear()
+    _RECEIVED_TRACES.clear()
     for key in _PRESS_COUNTS:
         _PRESS_COUNTS[key] = 0
+
+
+def _is_trackable_press(interaction: Any) -> bool:
+    try:
+        return getattr(interaction, "type", None) in (
+            discord.InteractionType.component,
+            discord.InteractionType.modal_submit,
+        )
+    except Exception:
+        return False
+
+
+def is_tracked_press(interaction: Any) -> bool:
+    """True when ``interaction`` is a press this tracker counts."""
+
+    return _is_trackable_press(interaction)
+
+
+def note_press_received(interaction: Any) -> bool:
+    """Record this press as received iff nobody has recorded it yet.
+
+    Returns True when this call created the record. Idempotent by trace
+    id: the component runtime listener records every press, but discord.py
+    gives no ordering guarantee between that listener and the pressed
+    view's own callback — a panel rendered inside the callback (the Check
+    screen is the known case) can read the counters before the listener's
+    record lands and report "0 received" for the very press that opened
+    it. Render paths that display the counters therefore note the press
+    they are answering first; whichever side runs first creates the one
+    and only "received" record.
+    """
+
+    if not _is_trackable_press(interaction):
+        return False
+    trace = _trace_id(interaction)
+    if trace in _RECEIVED_TRACES:
+        return False
+    _RECEIVED_TRACES[trace] = time.monotonic()
+    while len(_RECEIVED_TRACES) > _RECENT_PRESS_LIMIT:
+        _RECEIVED_TRACES.pop(next(iter(_RECEIVED_TRACES)))
+    _record(_base_record(interaction, "received"))
+    return True
 
 
 def _base_record(interaction: Any, outcome: str, **detail: Any) -> PressAnswerRecord:
@@ -319,20 +366,13 @@ def track_press(
     unanswered one.
     """
 
-    try:
-        itype = getattr(interaction, "type", None)
-        if itype not in (
-            discord.InteractionType.component,
-            discord.InteractionType.modal_submit,
-        ):
-            return False
-    except Exception:
+    if not _is_trackable_press(interaction):
         return False
     try:
         loop = asyncio.get_running_loop()
     except RuntimeError:
         return False
-    _record(_base_record(interaction, "received"))
+    note_press_received(interaction)
     grace = PRESS_ANSWER_GRACE_SECONDS if grace_seconds is None else float(grace_seconds)
     task = loop.create_task(_resolve_press(interaction, grace, error_key))
     _PENDING_TASKS.add(task)
@@ -346,6 +386,8 @@ __all__ = [
     "PressAnswerRecord",
     "answer_press_if_unanswered",
     "clear_press_answer_records",
+    "is_tracked_press",
+    "note_press_received",
     "press_answer_status",
     "press_error",
     "recent_press_answers",
