@@ -51,7 +51,8 @@ def _all_option_values(picker) -> list[str]:
 
 
 def test_home_section_picker_lists_every_category_in_order():
-    home = nav.CompactDankHomeView(42)
+    # Slice 3: the section picker lives behind All Features (Directory).
+    home = nav.FeatureDirectoryView(42)
     opener = _opener(home, "dank:home:sections:open:v1")
     picker = opener._build(_interaction())
     assert isinstance(picker, DankPickerView)
@@ -81,7 +82,7 @@ def test_home_section_pick_routes_to_open_category(monkeypatch):
 def test_home_and_directory_views_have_no_raw_select():
     for view in (nav.CompactDankHomeView(42), nav.FeatureDirectoryView(42)):
         assert not any(isinstance(item, discord.ui.Select) for item in view.children)
-        _opener(view, "dank:home:sections:open:v1")
+    _opener(nav.FeatureDirectoryView(42), "dank:home:sections:open:v1")
 
 
 def test_navigation_picker_pages_long_lists_without_truncation():

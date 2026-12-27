@@ -53,11 +53,15 @@ def _select_values(view: discord.ui.View, custom_id: str) -> set[str]:
 def test_home_uses_categories_without_hiding_feature_destinations() -> None:
     view = CompactDankHomeView(1)
     labels = _labels(view)
-    assert {"Find Feature", "Directory", "Help", "Close"} <= labels
+    assert {"Tickets", "Verify", "Roles", "Setup", "Check", "Help", "All Features", "Close"} <= labels
 
+    # Slice 3: the section catalogue lives behind All Features.
+    from stoney_verify.commands_ext.public_command_surface_v2 import FeatureDirectoryView
+
+    directory = FeatureDirectoryView(1)
     section_opener = next(
         item
-        for item in view.children
+        for item in directory.children
         if str(getattr(item, "custom_id", "")) == "dank:home:sections:open:v1"
     )
     section_picker = section_opener._build(SimpleNamespace(user=SimpleNamespace(id=1)))
@@ -73,7 +77,10 @@ def test_home_uses_categories_without_hiding_feature_destinations() -> None:
         for feature in features_for_category(category.key)
     }
     home_feature_overlap = feature_labels & labels
-    assert home_feature_overlap == {"Help"}
+    # Slice 3: home's centre buttons are the everyday destinations
+    # themselves, so Tickets joins Help as an intended overlap; every
+    # other feature still lives behind All Features / its category.
+    assert home_feature_overlap == {"Help", "Tickets"}
 
     surfaced = {
         label

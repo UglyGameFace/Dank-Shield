@@ -36,11 +36,13 @@ def test_navigation_registry_is_complete_and_internally_valid() -> None:
 def test_every_registered_category_and_feature_is_reachable_from_navigation() -> None:
     home = surface.CompactDankHomeView(100)
     home_labels = _labels(home)
-    assert {"Find Feature", "Directory", "Help", "Close"} <= home_labels
+    assert {"Tickets", "Verify", "Roles", "Setup", "Check", "Help", "All Features", "Close"} <= home_labels
 
+    # Slice 3: the catalogue lives behind All Features (the Directory).
+    directory = surface.FeatureDirectoryView(100)
     section_opener = next(
         item
-        for item in home.children
+        for item in directory.children
         if str(getattr(item, "custom_id", "")) == "dank:home:sections:open:v1"
     )
     section_picker = section_opener._build(SimpleNamespace(user=SimpleNamespace(id=100)))
@@ -248,12 +250,15 @@ def test_every_registry_feature_has_an_explicit_dispatch_branch() -> None:
 
 
 def test_home_is_mobile_compact_full_name_section_picker() -> None:
+    # Slice 3: home is the spec panel; the full-name section picker now
+    # lives one press away inside All Features (the Directory view).
     view = surface.CompactDankHomeView(100)
-    assert len(view.children) == 6
+    assert len(view.children) == 8
 
+    directory = surface.FeatureDirectoryView(100)
     section_opener = next(
         item
-        for item in view.children
+        for item in directory.children
         if str(getattr(item, "custom_id", "")) == "dank:home:sections:open:v1"
     )
     assert int(getattr(section_opener, "row", 0) or 0) == 0
@@ -271,7 +276,7 @@ def test_home_is_mobile_compact_full_name_section_picker() -> None:
         if isinstance(item, discord.ui.Button)
     ]
     assert button_labels == [
-        "Choose a Section", "Find Feature", "Directory", "Help", "Close", "New & Updated",
+        "Tickets", "Verify", "Roles", "Setup", "Check", "Help", "All Features", "Close",
     ]
     assert all(int(getattr(item, "row", 0) or 0) <= 2 for item in view.children if isinstance(item, discord.ui.Button))
 
@@ -280,9 +285,11 @@ def test_home_embed_does_not_repeat_the_full_category_directory() -> None:
     embed = surface._home_embed()
     assert str(embed.title) == "🛡️ DANK SHIELD"
     assert len(embed.fields) == 0
-    assert "CONTROL CENTER" in str(embed.description)
-    assert f"{len(registry.FEATURES)} destinations" in str(embed.description)
-    assert f"{len(registry.CATEGORIES)} sections" in str(embed.description)
+    assert "HOME" in str(embed.description)
+    # The home embed names its own buttons in plain words; the full
+    # category directory lives behind All Features, not on the home.
+    for label in ("Tickets", "Verify", "Roles", "Setup", "Check", "Help", "All Features"):
+        assert label in str(embed.description)
     assert "Setup & Server Settings" not in str(embed.description)
     assert "Members, Roles & Profiles" not in str(embed.description)
 
@@ -405,8 +412,13 @@ def test_buttons_use_action_meaning_not_moderator_role_color() -> None:
     assert registry.feature_by_key("member_setup_manager").category == "access"
     home = surface.CompactDankHomeView(100)
     close = next(item for item in home.children if getattr(item, "label", "") == "Close")
-    find = next(item for item in home.children if getattr(item, "label", "") == "Find Feature")
+    tickets = next(item for item in home.children if getattr(item, "label", "") == "Tickets")
     assert close.style is neutral
+    assert tickets.style is blue
+    # Find Feature moved with the catalogue into All Features (Slice 3);
+    # its meaning colour is unchanged there.
+    directory = surface.FeatureDirectoryView(100)
+    find = next(item for item in directory.children if getattr(item, "label", "") == "Find Feature")
     assert find.style is blue
     assert all(
         item.style is not discord.ButtonStyle.danger

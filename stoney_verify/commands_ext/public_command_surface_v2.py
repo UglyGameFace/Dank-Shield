@@ -103,12 +103,16 @@ def _home_embed(status: Any = None) -> discord.Embed:
     embed = discord.Embed(
         title="🛡️ DANK SHIELD",
         description=(
-            "**CONTROL CENTER**\n"
+            "**HOME**\n"
             "━━━━━━━━━━━━━━━━━━━━\n"
-            f"🧭 **{len(CATEGORIES)} sections**  •  ✨ **{len(FEATURES)} destinations**\n\n"
-            "Pick a topic below, then choose what you want to do. "
-            "Not sure where to start? Use **Find Feature** and type everyday words.\n"
-            "Tap **New & Updated** to see what changed recently."
+            "🎫 **Tickets** — open or manage support tickets\n"
+            "✅ **Verify** — check verification status\n"
+            "🎭 **Roles** — pick or manage roles\n"
+            "⚙️ **Setup** — set up and change server settings\n"
+            "🩺 **Check** — see whether everything is working\n"
+            "❓ **Help** — plain how-to guides\n"
+            "🧭 **All Features** — every tool, grouped by section\n\n"
+            "Press a button below. Every button opens on this same panel."
         ),
         color=discord.Color.blurple(),
     )
@@ -673,9 +677,14 @@ def _status_home_embed(status: Any) -> discord.Embed:
     embed.add_field(name="Open tickets", value=status.tickets_label, inline=True)
     attention = list(getattr(status, "attention", []) or [])
     if attention:
+        # Spec §4.1: attention is TEXT pointing at Check, never extra
+        # buttons that move the home layout around.
+        count = len(attention)
+        lines = [f"⚠️ **{count} thing{'s' if count != 1 else ''} need attention — press 🩺 Check**"]
+        lines.extend(f"• {item.text}" for item in attention)
         embed.add_field(
-            name="Needs you",
-            value="\n".join(f"• {item.text}" for item in attention)[:1024],
+            name="Needs attention",
+            value="\n".join(lines)[:1024],
             inline=False,
         )
     embed.set_footer(text="Private to you • about 15 minutes")
@@ -727,8 +736,10 @@ async def _home_payload(interaction: discord.Interaction) -> tuple[discord.Embed
     try:
         status = await load_home_status(interaction.guild)
     except Exception:
-        return _home_embed(), CompactDankHomeView(owner_id)
-    return _home_embed(status), CompactDankHomeView(owner_id, status=status)
+        # Staff keep the staff controls even when the status load fails;
+        # only the status text is missing, never the layout.
+        return _home_embed(), CompactDankHomeView(owner_id, is_staff=True)
+    return _home_embed(status), CompactDankHomeView(owner_id, status=status, is_staff=True)
 
 
 async def _open_home(interaction: discord.Interaction) -> None:
@@ -1026,8 +1037,8 @@ class _RecentFeaturesButton(discord.ui.Button):
 class _AllFeaturesButton(discord.ui.Button):
     def __init__(self, *, row: int = 3) -> None:
         super().__init__(
-            label="Directory",
-            emoji="📚",
+            label="All Features",
+            emoji="🧭",
             style=discord.ButtonStyle.secondary,
             custom_id="dank:navigation:all:v1",
             row=row,
@@ -1104,13 +1115,20 @@ class _CategoryNavButton(discord.ui.Button):
             await _open_category(interaction, self.category_key)
 
 
-# The four everyday staff jobs, shown as big tiles on the staff home.
-# (label, emoji, canonical feature key)
-HOME_TASKS: tuple[tuple[str, str, str], ...] = (
-    ("Moderate", "👥", "members_moderation"),
-    ("Tickets", "🎫", "tickets"),
-    ("Safety", "🛡️", "protection"),
-    ("Setup", "⚙️", "setup_center"),
+# The home panel's feature buttons, in spec §4.1 order.
+# (label, emoji, canonical feature key, staff_only)
+HOME_BUTTONS: tuple[tuple[str, str, str, bool], ...] = (
+    ("Tickets", "🎫", "tickets", False),
+    ("Verify", "✅", "verification", False),
+    ("Roles", "🎭", "roles_profiles", False),
+    ("Safety", "🛡️", "protection", True),
+    ("Members", "👥", "members_moderation", True),
+    ("Setup", "⚙️", "setup_center", False),
+)
+
+# Kept for import compatibility: the everyday routed jobs on the home.
+HOME_TASKS: tuple[tuple[str, str, str], ...] = tuple(
+    (label, emoji, key) for label, emoji, key, _staff in HOME_BUTTONS
 )
 
 
@@ -1129,12 +1147,30 @@ class _HomeTaskButton(discord.ui.Button):
         await _route_feature(interaction, self.feature_key)
 
 
-class _HomeAttentionButton(discord.ui.Button):
+class _CheckButton(discord.ui.Button):
+    def __init__(self, *, row: int) -> None:
+        super().__init__(
+            label="Check",
+            emoji="🩺",
+            style=discord.ButtonStyle.secondary,
+            custom_id="dank:home:check:v1",
+            row=row,
+        )
+
+    async def callback(self, interaction: discord.Interaction) -> None:
+        view = self.view
+        attention = list(getattr(view, "attention_items", []) or []) if view is not None else []
+        await _open_check(interaction, attention=attention)
+
+
+class _CheckFixButton(discord.ui.Button):
+    """One attention item's route on the Check panel (spec §4.6 B8)."""
+
     def __init__(self, label: str, feature_key: str, *, row: int) -> None:
         super().__init__(
-            label=label[:80],
-            style=discord.ButtonStyle.success,
-            custom_id=f"dank:home:attention:{feature_key}:v1"[:100],
+            label=str(label or "Open")[:20],
+            style=discord.ButtonStyle.primary,
+            custom_id=f"dank:home:check:fix:{feature_key}:v1"[:100],
             row=row,
         )
         self.feature_key = feature_key
@@ -1143,39 +1179,148 @@ class _HomeAttentionButton(discord.ui.Button):
         await _route_feature(interaction, self.feature_key)
 
 
-class CompactDankHomeView(_OwnedView):
-    """The one Dank Shield home.
+def _check_embed(interaction: discord.Interaction, *, attention: list[Any]) -> discord.Embed:
+    """Minimal truthful Check (Slice 3): reads the shipped status surfaces.
 
-    Without ``status`` (members, stale-menu recovery) it is the compact section
-    picker. With a staff ``status`` it leads with the four everyday tasks and
-    one-tap fixes for whatever needs attention, then the section picker.
+    Sources: Slice 2's boot self-test + persistent-view snapshot and
+    Slice 1's press counters, both via component_runtime_status, plus
+    guild basics from the interaction itself. Read-only; anything that
+    cannot be read shows as "Unknown", never as healthy.
     """
 
-    def __init__(self, owner_id: int, *, status: Any = None) -> None:
+    from ..interaction_guard import component_runtime_status
+
+    try:
+        runtime = component_runtime_status(getattr(interaction, "client", None))
+    except Exception:
+        runtime = {}
+    gates = runtime.get("construction_gates") or {}
+    presses = runtime.get("press_answer") or {}
+    blockers = list(gates.get("blockers") or [])
+    gate_known = bool(gates)
+    gate_ok = gate_known and bool(gates.get("ok")) and not blockers
+
+    received = int(presses.get("received") or 0)
+    answered = int(presses.get("answered") or 0)
+    fallback = int(presses.get("fallback_sent") or 0)
+    failed = int(presses.get("answer_failed") or 0)
+
+    guild = getattr(interaction, "guild", None)
+    guild_name = str(getattr(guild, "name", "") or "This server")
+    member_count = getattr(guild, "member_count", None)
+
+    problems: list[str] = []
+    if gate_known and not gate_ok:
+        problems.extend(f"Panel check: {item}" for item in blockers)
+    if failed:
+        problems.append(f"{failed} press(es) could not be answered since the bot started.")
+    if attention:
+        problems.extend(str(getattr(item, "text", item)) for item in attention)
+
+    if problems:
+        headline = "⚠️ Some things need attention"
+        color = discord.Color.gold()
+    elif gate_known:
+        headline = "✅ Everything checked is working"
+        color = discord.Color.green()
+    else:
+        headline = "❓ Check could not read the bot's status"
+        color = discord.Color.blurple()
+
+    lines = [headline, ""]
+    lines.append(f"**Server:** {guild_name}" + (f" • **Members:** {member_count}" if member_count else ""))
+    client = getattr(interaction, "client", None)
+    guilds = getattr(client, "guilds", None)
+    if guilds is not None:
+        lines.append(f"**Servers the bot is in:** {len(list(guilds))}")
+    if gate_known:
+        lines.append(
+            "**Panels after restart:** "
+            f"{'all registered, no duplicates' if gate_ok else 'problems found'} "
+            f"({int(gates.get('persistent_view_count') or 0)} panels)"
+        )
+    else:
+        lines.append("**Panels after restart:** Unknown — the boot check has not reported yet.")
+    lines.append(
+        "**Button presses since the bot started:** "
+        f"{received} received • {answered} answered • "
+        f"{fallback} answered by the safety fallback • {failed} could not be answered"
+    )
+    if problems:
+        lines.extend(("", "**Needs attention**"))
+        lines.extend(f"• {item}" for item in problems[:8])
+        lines.append("")
+        lines.append("Use the buttons below to open the place that fixes each item.")
+    embed = discord.Embed(title="🩺 Check", description="\n".join(lines)[:4000], color=color)
+    embed.set_footer(text="Read-only • Check changes nothing")
+    return embed
+
+
+class DankCheckView(_OwnedView):
+    """The minimal Check panel: status text + one route button per problem."""
+
+    def __init__(self, owner_id: int, *, attention: list[Any] | None = None) -> None:
+        super().__init__(owner_id)
+        self.attention_items = list(attention or [])
+        for index, item in enumerate(self.attention_items[:4]):
+            self.add_item(
+                _CheckFixButton(
+                    str(getattr(item, "button_label", "Open") or "Open"),
+                    str(getattr(item, "feature_key", "") or ""),
+                    row=index // 5,
+                )
+            )
+        nav_row = 1 if self.attention_items else 0
+        self.add_item(_HomeButton(row=nav_row))
+        self.add_item(_CloseNavigationButton(row=nav_row))
+
+
+async def _open_check(interaction: discord.Interaction, *, attention: list[Any] | None = None) -> None:
+    items = list(attention or [])
+    await _replace_panel(
+        interaction,
+        embed=_check_embed(interaction, attention=items),
+        view=DankCheckView(int(interaction.user.id), attention=items),
+    )
+
+
+class CompactDankHomeView(_OwnedView):
+    """The one Dank Shield home (spec §4.1).
+
+    Same panel for everyone, never more than 10 controls. Staff-only
+    controls (Safety, Members) are the only audience difference — same
+    layout, same order otherwise. Attention is text in the embed pointing
+    at Check, never buttons, so the home's shape never changes.
+    """
+
+    def __init__(self, owner_id: int, *, status: Any = None, is_staff: bool | None = None) -> None:
         super().__init__(owner_id)
         self.status = status
-        if status is None:
-            self.add_item(_section_open_button(row=0, back="home"))
-            self.add_item(_FindFeatureButton(row=1))
-            self.add_item(_AllFeaturesButton(row=1))
-            self.add_item(_HelpNavigationButton(row=1))
-            self.add_item(_CloseNavigationButton(row=1))
-            self.add_item(_RecentFeaturesButton(row=2))
-            return
+        self.is_staff = bool(is_staff) if is_staff is not None else status is not None
+        self.attention_items = list(getattr(status, "attention", []) or []) if status is not None else []
 
-        for label, emoji, feature_key in HOME_TASKS:
-            self.add_item(_HomeTaskButton(label, emoji, feature_key, row=0))
-        attention = list(getattr(status, "attention", []) or [])
-        for item in attention[:4]:
-            self.add_item(_HomeAttentionButton(item.button_label, item.feature_key, row=1))
-        select_row = 2 if attention else 1
-        self.add_item(_section_open_button(row=select_row, back="home"))
-        nav_row = select_row + 1
-        self.add_item(_FindFeatureButton(row=nav_row))
-        self.add_item(_AllFeaturesButton(row=nav_row))
-        self.add_item(_HelpNavigationButton(row=nav_row))
-        self.add_item(_RecentFeaturesButton(row=nav_row))
-        self.add_item(_CloseNavigationButton(row=nav_row))
+        row = 0
+        placed_in_row = 0
+        for label, emoji, feature_key, staff_only in HOME_BUTTONS:
+            if staff_only and not self.is_staff:
+                continue
+            if placed_in_row >= 4:
+                row += 1
+                placed_in_row = 0
+            self.add_item(_HomeTaskButton(label, emoji, feature_key, row=row))
+            placed_in_row += 1
+        if placed_in_row >= 4:
+            row += 1
+            placed_in_row = 0
+        self.add_item(_CheckButton(row=row))
+        placed_in_row += 1
+        if placed_in_row >= 4:
+            row += 1
+            placed_in_row = 0
+        self.add_item(_HelpNavigationButton(row=row))
+        row += 1
+        self.add_item(_AllFeaturesButton(row=row))
+        self.add_item(_CloseNavigationButton(row=row))
 
 
 class FeatureCategoryView(_OwnedView):
@@ -1909,6 +2054,7 @@ def install_compact_public_surface_v2(bot: Any, tree: Any) -> dict[str, Any]:
 __all__ = [
     "CardAssetView",
     "CompactDankHomeView",
+    "DankCheckView",
     "FeatureCategoryView",
     "FeatureDirectoryView",
     "FeatureSearchModal",

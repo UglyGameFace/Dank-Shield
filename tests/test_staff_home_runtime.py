@@ -120,33 +120,45 @@ def test_slow_or_broken_sources_never_block_the_home(monkeypatch) -> None:
 # --- view and embed -------------------------------------------------------------
 
 
-def test_member_home_is_unchanged_compact_section_picker() -> None:
+def test_member_home_is_the_slice3_spec_panel() -> None:
+    # Slice 3: one home for everyone; members see the 8 non-staff controls.
     view = surface.CompactDankHomeView(1)
 
-    assert len(view.children) == 6
-    assert not any(cid.startswith("dank:home:task:") for cid in _ids(view))
+    assert len(view.children) == 8
+    assert [item.label for item in view.children] == [
+        "Tickets", "Verify", "Roles", "Setup", "Check", "Help",
+        "All Features", "Close",
+    ]
+    assert not any(
+        cid in _ids(view)
+        for cid in ("dank:home:task:protection:v1", "dank:home:task:members_moderation:v1")
+    )
 
 
-def test_staff_home_leads_with_four_tasks_then_fixes_then_sections() -> None:
+def test_staff_home_is_the_spec_panel_and_attention_adds_no_buttons() -> None:
+    # Slice 3: staff get the same panel plus Safety/Members; attention
+    # items are embed text pointing at Check, never layout-moving buttons.
     status = _status(setup_done=False, pending_verification=1)
     view = surface.CompactDankHomeView(1, status=status)
     rows = _rows(view)
 
-    assert [item.label for item in rows[0]] == ["Moderate", "Tickets", "Safety", "Setup"]
-    assert [item.label for item in rows[1]] == ["Finish setup", "Review verifications"]
-    assert str(getattr(rows[2][0], "custom_id", "")) == "dank:home:sections:open:v1"
-    assert getattr(rows[2][0], "label", "") == "Choose a Section"
-    assert [item.label for item in rows[3]] == ["Find Feature", "Directory", "Help", "New & Updated", "Close"]
+    assert [item.label for item in rows[0]] == ["Tickets", "Verify", "Roles", "Safety"]
+    assert [item.label for item in rows[1]] == ["Members", "Setup", "Check", "Help"]
+    assert [item.label for item in rows[2]] == ["All Features", "Close"]
+    assert not any(cid.startswith("dank:home:attention:") for cid in _ids(view))
     assert len(_ids(view)) == len(set(_ids(view)))
     assert max(rows) <= 4 and all(len(items) <= 5 for items in rows.values())
 
 
-def test_staff_home_without_problems_skips_the_fix_row() -> None:
-    rows = _rows(surface.CompactDankHomeView(1, status=_status()))
+def test_staff_home_layout_is_identical_with_and_without_problems() -> None:
+    calm = surface.CompactDankHomeView(1, status=_status())
+    busy = surface.CompactDankHomeView(
+        1, status=_status(setup_done=False, protection="off", open_tickets=2)
+    )
 
-    assert len(rows[0]) == 4
-    assert str(getattr(rows[1][0], "custom_id", "")) == "dank:home:sections:open:v1"
-    assert "Close" in [getattr(item, "label", "") for item in rows[2]]
+    assert _ids(busy) == _ids(calm)
+    assert len(_rows(calm)[0]) == 4
+    assert "Close" in [getattr(item, "label", "") for item in _rows(calm)[2]]
 
 
 def test_every_home_task_has_a_canonical_route() -> None:
@@ -163,7 +175,8 @@ def test_staff_home_embed_shows_status_then_needs() -> None:
         ("Protection", "On · Safe"),
         ("Open tickets", "3"),
     ]
-    assert embed.fields[3].name == "Needs you"
+    assert embed.fields[3].name == "Needs attention"
+    assert "press 🩺 Check" in embed.fields[3].value
 
 
 # --- entry points ---------------------------------------------------------------
