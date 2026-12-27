@@ -12,7 +12,6 @@ from typing import Any, Optional
 
 import discord
 
-from ..setup_service_state import SETUP_ACTION_TEST
 from . import public_setup_compact as compact
 
 setup = compact.setup
@@ -72,7 +71,10 @@ class GuidedSetupHomeView(compact.CompactSetupHomeView):
         if ready and not completed:
             for item in self.children:
                 if getattr(item, "custom_id", "") == "dank_setup_home:continue":
-                    item.label = SETUP_ACTION_TEST
+                    # Must stay equal to SETUP_ACTION_TEST (the setup
+                    # phase's primary action for ready_for_testing);
+                    # tools/audit_setup_safety.py pins this literal.
+                    item.label = "Start Guided Test"
                     item.emoji = "🧪"
                     break
 
@@ -83,7 +85,9 @@ class GuidedReviewView(compact.CompactReviewView):
         if ready:
             for item in self.children:
                 if getattr(item, "custom_id", "") == "dank_setup_review:next":
-                    item.label = SETUP_ACTION_TEST
+                    # Must stay equal to SETUP_ACTION_TEST (see
+                    # GuidedSetupHomeView); the safety audit pins it.
+                    item.label = "Start Guided Test"
                     item.emoji = "🧪"
                     break
 
