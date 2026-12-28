@@ -426,38 +426,32 @@ def fixlist_embed(leftover: SetupLeftover, *, index: int, total: int) -> discord
         color=discord.Color.red() if leftover.required else discord.Color.orange(),
     )
     if leftover.kind == KIND_OWNER:
-        embed.add_field(
-            name="Only you can do this one",
-            value=leftover.owner_action or leftover.detail,
-            inline=False,
+        field_name, field_value = (
+            "Only you can do this one",
+            leftover.owner_action or leftover.detail,
         )
     elif leftover.kind == KIND_CREATE_PICK:
-        embed.add_field(
-            name="Fix it now",
-            value=(
-                "**Create for me** makes the normal default and connects it. "
-                "**Choose** picks one you already have. Nothing else is changed."
-            ),
-            inline=False,
+        field_name, field_value = (
+            "Fix it now",
+            "**Create for me** makes the normal default and connects it. "
+            "**Choose** picks one you already have. Nothing else is changed.",
         )
     elif leftover.kind == KIND_CLEAR:
-        embed.add_field(
-            name="Fix it now",
-            value="**Clear it** removes the dead saved value. **Choose** picks a replacement role.",
-            inline=False,
+        field_name, field_value = (
+            "Fix it now",
+            "**Clear it** removes the dead saved value. **Choose** picks a replacement role.",
         )
     elif leftover.kind == KIND_RECHECK:
-        embed.add_field(
-            name="Fix it now",
-            value="Press **Recheck** to run this check again right here.",
-            inline=False,
+        field_name, field_value = (
+            "Fix it now",
+            "Press **Recheck** to run this check again right here.",
         )
     else:
-        embed.add_field(
-            name="Fix it now",
-            value="Press **Fix This Item** — it opens exactly this item, nothing else.",
-            inline=False,
+        field_name, field_value = (
+            "Fix it now",
+            "Press **Fix This Item** — it opens exactly this item, nothing else.",
         )
+    embed.add_field(name=field_name, value=field_value, inline=False)
     if leftover.skippable:
         embed.set_footer(text="Not needed? Press Skip for now and this panel stops asking.")
     return embed
