@@ -231,15 +231,21 @@ def _soft_relevance_key(
     *,
     current_ids: frozenset[int],
     relevance_terms: Sequence[str],
+    demote_ids: frozenset[int] = frozenset(),
 ) -> tuple[int, str, int]:
     """Relevance-first ordering key for an unfiltered browser list.
 
     The saved/current item wins, then the best purpose-keyword match
     tier (same scoring search uses, but non-matching items are kept at
     the back instead of being filtered out), then alphabetical.
+    Explicitly demoted items (e.g. the *other* feature's channel, when a
+    picker must keep two entry points separate) sort behind everything
+    else — demotion is ordering only, never filtering.
     """
 
     rid = _resource_id(resource)
+    if rid in demote_ids:
+        return (99, _resource_name(resource).casefold(), rid)
     if rid in current_ids:
         return (0, "", rid)
     best: Optional[int] = None
@@ -265,6 +271,8 @@ def build_resource_candidates(
     alias_index: Optional[Mapping[str, Sequence[str]]] = None,
     current_ids: Sequence[int] = (),
     relevance_terms: Sequence[str] = (),
+    annotations: Optional[Mapping[int, str]] = None,
+    demote_ids: Sequence[int] = (),
 ) -> list[DankResourceCandidate]:
     """Build deterministic cache-backed candidates for a guild resource browser.
 
@@ -309,6 +317,11 @@ def build_resource_candidates(
         if score is None:
             continue
 
+        description = _resource_description(resource, kind)
+        annotation = str((annotations or {}).get(rid, "") or "").strip()
+        if annotation:
+            description = f"{description} • {annotation}"
+
         rows.append(
             (
                 score,
@@ -317,7 +330,7 @@ def build_resource_candidates(
                     resource_id=rid,
                     resource_type=kind,
                     label=_resource_name(resource),
-                    description=_resource_description(resource, kind),
+                    description=description,
                     emoji=_resource_emoji(kind),
                 ),
                 resource,
@@ -327,22 +340,26 @@ def build_resource_candidates(
 
     if query_text:
         rows.sort(key=lambda row: (row[0], row[1]))
-    elif current_ids or relevance_terms:
+    elif current_ids or relevance_terms or demote_ids:
         current_set = frozenset(
             int(value) for value in (current_ids or ()) if int(value or 0) > 0
+        )
+        demote_set = frozenset(
+            int(value) for value in (demote_ids or ()) if int(value or 0) > 0
         )
         terms = tuple(
             str(term or "")
             for term in (relevance_terms or ())
             if str(term or "").strip()
         )
-        if current_set or terms:
+        if current_set or terms or demote_set:
             rows.sort(
                 key=lambda row: (
                     _soft_relevance_key(
                         row[3],
                         current_ids=current_set,
                         relevance_terms=terms,
+                        demote_ids=demote_set,
                     ),
                     row[1],
                 )
@@ -477,6 +494,8 @@ class DankGuildResourceBrowserView(DankPickerView):
         empty_message: str = "No matching server items are available.",
         current_ids: Sequence[int] = (),
         relevance_terms: Sequence[str] = (),
+        annotations: Optional[Mapping[int, str]] = None,
+        demote_ids: Sequence[int] = (),
     ) -> None:
         self.guild = guild
         self.author_id = int(author_id or 0)
@@ -497,6 +516,12 @@ class DankGuildResourceBrowserView(DankPickerView):
         self.relevance_terms = tuple(
             str(term or "") for term in (relevance_terms or ()) if str(term or "").strip()
         )
+        self.annotations = {
+            int(key): str(value)
+            for key, value in dict(annotations or {}).items()
+            if int(key or 0) > 0 and str(value or "").strip()
+        }
+        self.demote_ids = tuple(int(value or 0) for value in (demote_ids or ()))
 
         self.candidates = build_resource_candidates(
             guild,
@@ -506,6 +531,8 @@ class DankGuildResourceBrowserView(DankPickerView):
             alias_index=self.alias_index,
             current_ids=self.current_ids,
             relevance_terms=self.relevance_terms,
+            annotations=self.annotations,
+            demote_ids=self.demote_ids,
         )
         self.page_count = max(1, int(ceil(len(self.candidates) / _PAGE_SIZE)))
         self.page = max(0, min(int(page), self.page_count - 1))
@@ -573,6 +600,8 @@ class DankGuildResourceBrowserView(DankPickerView):
             empty_message=self.empty_message,
             current_ids=self.current_ids,
             relevance_terms=self.relevance_terms,
+            annotations=self.annotations,
+            demote_ids=self.demote_ids,
         )
 
     def search_modal(self) -> discord.ui.Modal:

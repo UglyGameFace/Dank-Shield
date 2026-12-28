@@ -107,7 +107,11 @@ def test_silent_press_gets_plain_words_fallback_and_log_pair(monkeypatch):
         assert interaction.response.done is True
         assert len(interaction.response.sent) == 1
         content = interaction.response.sent[0]["content"]
-        assert "Nothing was changed" in content
+        # Truthful wording: a merely-late handler may still complete, so
+        # the fallback must not claim "Nothing was changed" (2026-12-28:
+        # two setup picks saved seconds after this exact fallback fired).
+        assert "Nothing was changed" not in content
+        assert "may still be finishing" in content
         assert "/dank home" in content
         assert interaction.response.sent[0]["ephemeral"] is True
 

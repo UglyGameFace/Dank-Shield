@@ -215,6 +215,72 @@ def _server_permission_issues(
     ]
 
 
+async def setup_access_blocker_lines(guild: discord.Guild) -> list[str]:
+    """The access blockers the Setup Check will show for this guild.
+
+    This is THE derivation the Check render uses; the setup fix list
+    consults it before claiming "nothing left undone", so the two
+    surfaces can never disagree about whether work remains.
+    """
+
+    cfg = await get_guild_config(int(guild.id), refresh=True)
+    target, title, explanation, _requirement_key = await setup._guided_setup_target(guild)
+    manual_issues = _setup_manual_issues(
+        guild,
+        cfg,
+        guided_target=target,
+        guided_title=title,
+        guided_explanation=explanation,
+    )
+    audit = contextual.audit_context(
+        guild,
+        _setup_targets(guild, cfg),
+        manual_issues=manual_issues,
+    )
+    if audit.healthy:
+        return []
+    return list(contextual.remaining_issue_lines(audit))
+
+
+def correct_access_attention_embed(
+    embed: discord.Embed,
+    *,
+    saved_message: str = "",
+    blockers: Any = (),
+) -> str:
+    """Make an Access-Needs-Attention panel agree with itself.
+
+    While access blockers remain: the embed's Next step must point at
+    Fix Issues (never at the guided test its own description forbids),
+    and a caller's completion message may not claim "nothing is left
+    undone". Returns the (possibly corrected) saved_message. With no
+    blockers, both are returned untouched.
+    """
+
+    blocker_lines = [str(line) for line in (blockers or ())]
+    if not blocker_lines:
+        return saved_message
+    for index, field in enumerate(list(embed.fields)):
+        if str(field.name) == "Next" and (
+            "Guided Test" in str(field.value) or "Test Features" in str(field.value)
+        ):
+            embed.set_field_at(
+                index,
+                name="Next",
+                value=(
+                    "Press **Fix Issues** below to repair access on the "
+                    "configured targets, then press **Recheck**."
+                ),
+                inline=bool(field.inline),
+            )
+    if saved_message and "nothing is left undone" in saved_message.lower():
+        saved_message = (
+            "Setup items are done. Access blockers remain — "
+            "see **Access blockers** on this panel."
+        )
+    return saved_message
+
+
 def _verification_mapping_issues(cfg: Any) -> list[str]:
     issues: list[str] = []
     try:
@@ -597,6 +663,11 @@ async def _contextual_open_health_check(
         manual_issues=manual_issues,
     )
     ready = bool(structure_ready and access_audit.healthy)
+    access_blocker_lines = (
+        []
+        if access_audit.healthy
+        else list(contextual.remaining_issue_lines(access_audit))
+    )
 
     if structure_ready and not access_audit.healthy:
         embed.title = "⚠️ Configuration Saved — Access Needs Attention"
@@ -630,6 +701,46 @@ async def _contextual_open_health_check(
         fixlist.apply_fixlist_to_health_embed(embed, fix_leftovers)
     except Exception:
         fix_leftovers = []
+
+    # The two ticket entry points are separate doors — the Check shows
+    # each on its own line with its own status, never as one merged
+    # "ticket channel".
+    try:
+        from stoney_verify.setup_ui import ticket_entry_points as entry_points
+
+        services_now = setup._selected_setup_services(cfg)
+        if services_now.get("tickets") or services_now.get("verify"):
+            support_id, verify_id = entry_points.panel_locations(cfg)
+
+            def _slot_line(emoji: str, label: str, channel_id: int) -> str:
+                channel = guild.get_channel(channel_id) if channel_id > 0 else None
+                shown = channel.mention if channel is not None else "`Not set`"
+                return f"{emoji} **{label}**: {shown}"
+
+            entry_lines = [
+                _slot_line("🎫", "Support Ticket Panel", support_id),
+                _slot_line("✅", "Verification channel", verify_id),
+            ]
+            if support_id > 0 and support_id == verify_id:
+                entry_lines.append(
+                    "⚠️ Both doors share one channel — separate channels are cleaner."
+                )
+            embed.add_field(
+                name="Ticket entry points",
+                value="\n".join(entry_lines),
+                inline=False,
+            )
+    except Exception:
+        pass
+
+    if not access_audit.healthy:
+        # One panel, one story: while blockers remain, Next points at
+        # Fix Issues and no completion message may claim all is done.
+        saved_message = correct_access_attention_embed(
+            embed,
+            saved_message=saved_message,
+            blockers=access_blocker_lines,
+        )
 
     if saved_message:
         embed.add_field(
@@ -710,4 +821,6 @@ __all__ = [
     "SetupContextRepairButton",
     "VerificationContextRepairButton",
     "apply_contextual_permission_repair",
+    "correct_access_attention_embed",
+    "setup_access_blocker_lines",
 ]

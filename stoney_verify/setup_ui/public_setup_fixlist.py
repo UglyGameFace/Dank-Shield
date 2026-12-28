@@ -65,13 +65,17 @@ OPTIONAL_SPECS: dict[str, dict[str, Any]] = {
         "overwrite_kind": "staff",
     },
     "ticket_panel_channel": {
-        "title": "Choose the Ticket Panel Channel",
+        "title": "Choose the Support Ticket Panel Channel",
         "kind": "text",
         "save_keys": ("ticket_panel_channel_id", "support_channel_id"),
         "default_name": "TICKET_PANEL_CHANNEL_NAME",
-        "topic": "Press Create Ticket here to open a ticket.",
+        "topic": "Press Create Ticket here to open a support ticket.",
         "category_keys": ("start_category_id", "welcome_category_id"),
         "overwrite_kind": "public",
+        # This slot is one of the two ticket entry points (see
+        # ticket_entry_points): its picker detects where each panel
+        # already lives and keeps this door separate from Verification.
+        "slot": "support",
     },
     "waiting_role": {
         "title": "Choose the Waiting Role",
@@ -143,6 +147,40 @@ async def record_skip(guild_id: int, key: str, *, actor: Any = None) -> frozense
     await upsert_guild_config(int(guild_id), payload)
     solid.invalidate_guild_config(int(guild_id))
     return frozenset(current)
+
+
+async def _access_blocker_lines(guild: discord.Guild) -> list[str]:
+    """Access blockers for this guild, from the one contextual audit.
+
+    Setup leftovers and access blockers used to be computed by two
+    separate derivations, so the fix list could declare "nothing left
+    undone" on a panel that still listed blockers. Completion wording
+    must consult the same audit the Check panel renders.
+    """
+
+    try:
+        from ..commands_ext import public_contextual_permission_repair as contextual_repair
+
+        return await contextual_repair.setup_access_blocker_lines(guild)
+    except Exception:
+        return []
+
+
+async def completion_message(guild: discord.Guild) -> str:
+    """The only truthful 'done' sentence for the fix-list flow.
+
+    "Nothing left undone" is earned only when BOTH derivations are
+    empty: no setup leftovers (the caller already knows that) and no
+    access blockers.
+    """
+
+    blockers = await _access_blocker_lines(guild)
+    if blockers:
+        return (
+            "That was the last setup item. Access blockers remain — "
+            "press Fix Issues on the Check panel."
+        )
+    return "That was the last leftover. Nothing is left undone."
 
 
 def chunk_lines(lines: list[str], *, limit: int = 1000) -> list[str]:
@@ -292,8 +330,12 @@ async def collect_setup_leftovers(guild: discord.Guild) -> list[SetupLeftover]:
         if not setup._has_channel(guild, cfg, "ticket_panel_channel_id", "support_channel_id"):
             add(SetupLeftover(
                 key="ticket_panel_channel",
-                label="Ticket panel channel",
-                detail="Choose where the Create Ticket panel should be posted before launch.",
+                label="🎫 Support Ticket Panel channel",
+                detail=(
+                    "Where members open normal support tickets. This is a "
+                    "different door from the ✅ Verification channel — its "
+                    "ticket button opens a verification ticket, not support."
+                ),
                 kind=KIND_CREATE_PICK,
                 spec_key="ticket_panel_channel",
             ))
@@ -531,7 +573,7 @@ class SetupFixListView(discord.ui.View):
         if not leftovers:
             await setup._open_health_check(
                 interaction,
-                saved_message="That was the last leftover. Nothing is left undone.",
+                saved_message=await completion_message(guild),
                 already_deferred=True,
             )
             return
@@ -590,7 +632,7 @@ class SetupFixListView(discord.ui.View):
             view = SetupFixListView(guild_id=self.guild_id, leftovers=leftovers, page=page)
             await home_interaction.response.edit_message(embed=view.embed(), view=view)
 
-        async def on_pick(pick_interaction: discord.Interaction, picked: Any) -> None:
+        async def save_pick(pick_interaction: discord.Interaction, picked: Any) -> None:
             payload = {
                 str(key): str(int(getattr(picked, "id", 0)))
                 for key in spec.get("save_keys", ())
@@ -602,11 +644,56 @@ class SetupFixListView(discord.ui.View):
             if not leftovers:
                 return await setup._open_health_check(
                     pick_interaction,
-                    saved_message="That was the last leftover. Nothing is left undone.",
+                    saved_message=await completion_message(guild),
                     already_deferred=True,
                 )
             view = SetupFixListView(guild_id=self.guild_id, leftovers=leftovers, page=page)
             await solid._edit_or_followup(pick_interaction, embed=view.embed(), view=view)
+
+        slot = str(spec.get("slot", "") or "")
+
+        async def on_pick(pick_interaction: discord.Interaction, picked: Any) -> None:
+            # ACK FIRST, then the slow work. The config upsert alone was
+            # measured at 1520ms live; saving before acknowledging pushed
+            # these picks past the press tracker's 2.5s window, which
+            # then sent a false "nothing was changed" fallback for picks
+            # that saved seconds later (2026-12-28, DANK-A4992517 /
+            # DANK-DC117EBC). The guided path defers first — so do we.
+            await solid._safe_defer_update(pick_interaction)
+            if slot:
+                # Cross-guard: never silently put both ticket doors in
+                # one channel. Picking the other door's channel stops
+                # for an explicit confirmation naming the consequence.
+                from . import ticket_entry_points as entry_points
+
+                cfg_now = await get_guild_config(guild.id, refresh=True)
+                other_id = entry_points.other_slot_channel_id(cfg_now, slot)
+                if other_id > 0 and int(getattr(picked, "id", 0) or 0) == other_id:
+                    async def on_confirm(confirm_interaction: discord.Interaction) -> None:
+                        await solid._safe_defer_update(confirm_interaction)
+                        await save_pick(confirm_interaction, picked)
+
+                    async def on_cancel(cancel_interaction: discord.Interaction) -> None:
+                        await solid._safe_defer_update(cancel_interaction)
+                        leftovers = await collect_setup_leftovers(guild)
+                        view = SetupFixListView(
+                            guild_id=self.guild_id, leftovers=leftovers, page=page
+                        )
+                        await solid._edit_or_followup(
+                            cancel_interaction, embed=view.embed(), view=view
+                        )
+
+                    confirm_view = entry_points.SharedChannelConfirmView(
+                        on_confirm=on_confirm,
+                        on_cancel=on_cancel,
+                    )
+                    await solid._edit_or_followup(
+                        pick_interaction,
+                        embed=entry_points.shared_channel_embed(slot=slot, channel=picked),
+                        view=confirm_view,
+                    )
+                    return
+            await save_pick(pick_interaction, picked)
 
         if kind == "role":
             resource_kinds: tuple[str, ...] = ("role",)
@@ -621,10 +708,29 @@ class SetupFixListView(discord.ui.View):
 
         from ..commands_ext import public_setup_defaults as defaults
 
-        relevance_terms = (
+        relevance_terms: tuple[str, ...] = (
             str(spec.get("title", "") or ""),
             str(getattr(defaults, str(spec.get("default_name", "")), "") or ""),
         )
+        current_ids: tuple[int, ...] = ()
+        annotations: dict[int, str] = {}
+        demote_ids: tuple[int, ...] = ()
+        if slot:
+            # Detection over guessing: where each panel already lives
+            # (persisted panel records in config) drives this picker's
+            # order and labels — the slot's own panel channel first,
+            # the other door's channel labelled and demoted.
+            from . import ticket_entry_points as entry_points
+
+            try:
+                cfg_for_browser = await get_guild_config(guild.id, refresh=True)
+                signals = entry_points.slot_signals(cfg_for_browser, slot)
+                current_ids = signals.current_ids
+                annotations = dict(signals.annotations)
+                demote_ids = signals.demote_ids
+                relevance_terms = relevance_terms + tuple(signals.relevance_terms)
+            except Exception:
+                current_ids, annotations, demote_ids = (), {}, ()
         browser = DankGuildResourceBrowserView(
             guild=guild,
             author_id=int(interaction.user.id),
@@ -635,7 +741,10 @@ class SetupFixListView(discord.ui.View):
             placeholder="Choose one I already have",
             on_home=on_home,
             home_label="Back to Fix List",
+            current_ids=current_ids,
             relevance_terms=relevance_terms,
+            annotations=annotations,
+            demote_ids=demote_ids,
         )
         await interaction.response.edit_message(embed=browser.embed(), view=browser)
 
@@ -816,7 +925,7 @@ async def open_setup_fixlist(interaction: discord.Interaction, *, page: int = 0)
     if not leftovers:
         return await setup._open_health_check(
             interaction,
-            saved_message="Nothing is left undone — every item is set or skipped.",
+            saved_message=await completion_message(guild),
             already_deferred=True,
         )
     view = SetupFixListView(guild_id=guild.id, leftovers=leftovers, page=page)
@@ -837,6 +946,7 @@ __all__ = [
     "apply_fixlist_to_health_embed",
     "chunk_lines",
     "collect_setup_leftovers",
+    "completion_message",
     "fixlist_embed",
     "leftover_line",
     "open_setup_fixlist",

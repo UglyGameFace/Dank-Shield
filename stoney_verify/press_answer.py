@@ -58,9 +58,10 @@ PRESS_ERROR_TABLE: dict[str, str] = {
         "Try again, and if it keeps happening open `/dank home` and run the Check screen."
     ),
     "unanswered": (
-        "❌ That press reached Dank Shield but nothing answered it. Nothing was changed. "
-        "Open a fresh panel with `/dank home` and try there — if the same press stays "
-        "silent, tell server staff so it can be logged."
+        "❌ That press reached Dank Shield but no answer came back in time. "
+        "It may still be finishing — wait a moment, then open a fresh panel with "
+        "`/dank home` and check before pressing again. If it stays silent, "
+        "tell server staff so it can be logged."
     ),
     "panel_expired": (
         "♻️ That panel expired or belonged to an older bot session. The press was not carried out. "
