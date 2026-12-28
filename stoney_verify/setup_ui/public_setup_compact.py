@@ -8,6 +8,7 @@ feature service and callback owner underneath it.
 """
 
 from collections.abc import Awaitable, Callable
+from datetime import datetime, timezone
 from time import monotonic
 from typing import Any, Optional
 
@@ -721,6 +722,105 @@ def _confirmed(
     return frozenset(set(required_test_keys(state)).intersection(set(values or set())))
 
 
+# ---------------------------------------------------------------------------
+# Guided-test confirmations are also a durable record, not just a session.
+#
+# The per-message session cache above is a convenience for one panel; on
+# its own it stranded setup completion (2026-12-28, owner report): the
+# owner marked every enabled flow, pressed Setup Home, and the marks —
+# keyed to that one ephemeral message, in memory, 30-minute TTL — were
+# unreachable from every other panel, and no other panel offered Finish
+# Setup. Every mark is therefore written to guild config under
+# ``setup_guided_test_confirmed`` and merged back on open, so progress
+# survives panel changes, restarts, and TTL expiry. The stored set is
+# always intersected with the guild's *current* required flows, so a
+# feature turned off drops out and a feature turned on starts
+# unconfirmed — the record can never claim a flow that is not required.
+# ---------------------------------------------------------------------------
+
+GUIDED_TEST_CONFIRMED_KEY = "setup_guided_test_confirmed"
+
+
+def _persisted_confirmed_from_config(
+    cfg: Any,
+    state: dict[str, Any],
+) -> frozenset[str]:
+    raw: Any = None
+    try:
+        raw = cfg.get(GUIDED_TEST_CONFIRMED_KEY) if hasattr(cfg, "get") else None
+    except Exception:
+        raw = None
+    if raw is None:
+        try:
+            raw = getattr(cfg, GUIDED_TEST_CONFIRMED_KEY, None)
+        except Exception:
+            raw = None
+    if isinstance(raw, str):
+        values = [part.strip() for part in raw.split(",")]
+    elif isinstance(raw, (list, tuple, set, frozenset)):
+        values = [str(value) for value in raw]
+    else:
+        values = []
+    return _confirmed(state, {value for value in values if value})
+
+
+async def _load_persisted_confirmed(
+    guild_id: int,
+    state: dict[str, Any],
+) -> frozenset[str]:
+    try:
+        cfg = await get_guild_config(int(guild_id), refresh=True)
+    except Exception:
+        return frozenset()
+    return _persisted_confirmed_from_config(cfg, state)
+
+
+async def _write_guided_test_confirmed(guild_id: int, values: Any) -> None:
+    """Default durable writer (a seam so tests can substitute the store)."""
+
+    from ..commands_ext.public_setup_config_writer import upsert_guild_config
+
+    await upsert_guild_config(
+        int(guild_id),
+        {
+            GUIDED_TEST_CONFIRMED_KEY: sorted(str(value) for value in values),
+            "setup_guided_test_confirmed_at": datetime.now(timezone.utc).isoformat(),
+            "__config_write_mode": "explicit_override",
+            "__config_write_source": "/dank setup guided test",
+        },
+    )
+
+
+async def _persist_confirmed(
+    interaction: discord.Interaction,
+    state: dict[str, Any],
+    confirmed: Optional[set[str] | frozenset[str]],
+) -> frozenset[str]:
+    checked = _confirmed(state, confirmed)
+    guild = getattr(interaction, "guild", None)
+    guild_id = int(getattr(guild, "id", 0) or 0)
+    if guild_id:
+        try:
+            await _write_guided_test_confirmed(guild_id, checked)
+        except Exception:
+            pass
+    return checked
+
+
+async def _load_all_confirmed(
+    interaction: discord.Interaction,
+    state: dict[str, Any],
+) -> frozenset[str]:
+    """Session marks merged with the durable record for this guild."""
+
+    checked = set(_load_test_session(interaction, state))
+    guild = getattr(interaction, "guild", None)
+    guild_id = int(getattr(guild, "id", 0) or 0)
+    if guild_id:
+        checked |= await _load_persisted_confirmed(guild_id, state)
+    return _confirmed(state, checked)
+
+
 def _test_session_key(interaction: discord.Interaction) -> tuple[int, int, int]:
     guild_id = int(getattr(getattr(interaction, "guild", None), "id", 0) or 0)
     user_id = int(getattr(getattr(interaction, "user", None), "id", 0) or 0)
@@ -939,17 +1039,34 @@ async def _render_tests(
     confirmed: Optional[set[str] | frozenset[str]] = None,
 ) -> None:
     checked = _save_test_session(interaction, state, confirmed)
+    # Renders are monotonic: a stale panel can never shrink the record.
+    guild = getattr(interaction, "guild", None)
+    if guild is not None:
+        checked = _confirmed(
+            state, checked | await _load_persisted_confirmed(guild.id, state)
+        )
+        _save_test_session(interaction, state, checked)
+    await _persist_confirmed(interaction, state, checked)
     required = set(required_test_keys(state))
     lines = [
         f"{'✅' if key in checked else '⬜'} **{TEST_SPECS[key][0]}**"
         for key in required_test_keys(state)
+    ]
+    remaining_labels = [
+        TEST_SPECS[key][0]
+        for key in required_test_keys(state)
+        if key not in checked
     ]
     if state.get("completed"):
         finish = "Setup is already finished. Select any area to test it again."
     elif required.issubset(checked):
         finish = "Every enabled feature is marked tested. **Finish Setup** is unlocked."
     else:
-        finish = "Finish Setup unlocks after every enabled feature is marked tested."
+        finish = (
+            "Still to confirm: "
+            + ", ".join(remaining_labels)
+            + ". Finish Setup unlocks after every enabled feature is marked tested."
+        )
 
     embed = discord.Embed(
         title="🧪 Test Features",
@@ -960,7 +1077,7 @@ async def _render_tests(
         color=discord.Color.green() if required.issubset(checked) else discord.Color.blurple(),
     )
     embed.add_field(
-        name=f"Progress · {len(checked)}/{len(required)}",
+        name=f"Progress · {len(checked)} of {len(required)} flows confirmed",
         value="\n".join(lines) or "No enabled features require testing.",
         inline=False,
     )
@@ -987,7 +1104,7 @@ async def _open_tests(
         return
     state = await _launch_state(guild)
     if confirmed is None:
-        confirmed = _load_test_session(interaction, state)
+        confirmed = await _load_all_confirmed(interaction, state)
     await _render_tests(interaction, state, confirmed)
 
 
@@ -1041,13 +1158,18 @@ async def _finish(
 
     state = await _launch_state(guild)
     required = set(required_test_keys(state))
+    # Finish must work from any panel, not only the one message where
+    # the marks were pressed: merge the caller's set with the session
+    # and the durable record before judging completeness.
     checked = _confirmed(state, confirmed)
+    checked = _confirmed(state, checked | await _load_all_confirmed(interaction, state))
     if not state.get("completed") and not required.issubset(checked):
         await _render_tests(interaction, state, checked)
         return
 
     completed = await mark_setup_completed(guild.id, actor=interaction.user)
     _clear_test_session(interaction)
+    await _persist_confirmed(interaction, state, frozenset())
     embed = discord.Embed(
         title="✅ Setup Finished",
         description=(

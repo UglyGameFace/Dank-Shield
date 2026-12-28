@@ -459,6 +459,13 @@ RECENT_UPDATES: tuple[RecentFeatureUpdate, ...] = (
     # press counters, so Check never reports "0 received" for the press
     # that opened it. No destination was added, removed or renamed, no
     # button or route changed — so no new entry here.
+    # 2026-12-28 (setup-completion loop fix): public_command_surface_v2.py
+    # changed only in the Check panel's fix-button routing — the setup
+    # item's button now opens the guided test (or Finish Setup) it names
+    # instead of routing to the Setup home. Guided-test marks also
+    # persist across panels now. No destination was added, removed or
+    # renamed, and no advertised feature changed — this repairs the
+    # already-advertised setup flow, so no new entry here.
     # 2026-12-26 (Slice 3, menu production spec): /dank home is now ONE
     # panel for everyone — Tickets, Verify, Roles, Safety (staff),
     # Members (staff), Setup, Check, Help, All Features, Close — and
