@@ -44,6 +44,10 @@ class DankChoice:
     description: str = ""
     emoji: Optional[str] = None
     default: bool = False
+    # Relevance signals for order_choices: higher relevance and more
+    # recent use sort earlier (display order only; values never change).
+    relevance: float = 0.0
+    last_used: float = 0.0
 
     def to_option(self) -> discord.SelectOption:
         label = _clip(self.label, 100)
@@ -72,8 +76,118 @@ def make_choice(
     description: str = "",
     emoji: Optional[str] = None,
     default: bool = False,
+    relevance: float = 0.0,
+    last_used: float = 0.0,
 ) -> DankChoice:
-    return DankChoice(label=label, value=value, description=description, emoji=emoji, default=default)
+    return DankChoice(
+        label=label,
+        value=value,
+        description=description,
+        emoji=emoji,
+        default=default,
+        relevance=float(relevance or 0.0),
+        last_used=float(last_used or 0.0),
+    )
+
+
+def _relevance_tokens(text: Any) -> set[str]:
+    tokens: set[str] = set()
+    current: list[str] = []
+    for char in str(text or "").casefold():
+        if char.isalnum():
+            current.append(char)
+        elif current:
+            tokens.add("".join(current))
+            current = []
+    if current:
+        tokens.add("".join(current))
+    return tokens
+
+
+def choice_relevance_score(
+    choice: DankChoice,
+    *,
+    relevance_terms: Sequence[str] = (),
+    relevance_scores: Optional[dict[str, float]] = None,
+) -> float:
+    """Score how well a choice matches what is being picked.
+
+    Explicit per-value scores win, then the choice's own relevance,
+    then whole-token matches of the caller's purpose terms against the
+    label (strong) and description (weak).
+    """
+
+    score = float(choice.relevance or 0.0)
+    if relevance_scores:
+        try:
+            score += float(relevance_scores.get(str(choice.value), 0.0) or 0.0)
+        except Exception:
+            pass
+    terms: set[str] = set()
+    for term in relevance_terms or ():
+        terms.update(_relevance_tokens(term))
+    if terms:
+        label_tokens = _relevance_tokens(choice.label)
+        description_tokens = _relevance_tokens(choice.description)
+        label_fold = str(choice.label or "").casefold()
+        for term in terms:
+            if term in label_tokens:
+                score += 2.0
+            elif term and term in label_fold:
+                score += 0.5
+            if term in description_tokens:
+                score += 1.0
+    return score
+
+
+def order_choices(
+    choices: Sequence[DankChoice],
+    *,
+    current_values: Sequence[str] = (),
+    relevance_terms: Sequence[str] = (),
+    relevance_scores: Optional[dict[str, float]] = None,
+) -> list[DankChoice]:
+    """Order picker choices most-relevant-first (display order only).
+
+    Order: the current/saved value (or a choice marked default) first,
+    then relevance score, then most-recently-used, then alphabetical.
+    Stored values are never changed — the same DankChoice objects come
+    back, only their order differs. When no relevance signal exists at
+    all, the caller's order is preserved exactly so legacy surfaces do
+    not reshuffle.
+    """
+
+    rows = list(choices or [])
+    current = {str(value) for value in (current_values or ()) if str(value or "")}
+    has_signal = bool(
+        current
+        or relevance_terms
+        or relevance_scores
+        or any(choice.relevance or choice.last_used for choice in rows)
+    )
+    if not has_signal:
+        return rows
+
+    def sort_key(choice: DankChoice) -> tuple[Any, ...]:
+        # Note: a choice's ``default`` flag only pre-selects it in
+        # Discord's UI; it is not an ordering signal (several navigation
+        # pickers mark the current section default while keeping their
+        # menu order). Callers pass current_values explicitly when the
+        # saved value should also sort first.
+        is_current = str(choice.value) in current
+        return (
+            0 if is_current else 1,
+            -choice_relevance_score(
+                choice,
+                relevance_terms=relevance_terms,
+                relevance_scores=relevance_scores,
+            ),
+            -float(choice.last_used or 0.0),
+            str(choice.label or "").casefold(),
+            str(choice.value or ""),
+        )
+
+    return sorted(rows, key=sort_key)
 
 
 def make_home_choice(*, label: str = "Back to menu", description: str = "Return without changing anything.") -> DankChoice:
@@ -165,10 +279,18 @@ class DankPickerView(discord.ui.View):
         on_home: Optional[Callable[[discord.Interaction], Awaitable[None]]] = None,
         on_cancel: Optional[Callable[[discord.Interaction], Awaitable[None]]] = None,
         on_timeout: Optional[Callable[[], Awaitable[None]]] = None,
+        current_values: Sequence[str] = (),
+        relevance_terms: Sequence[str] = (),
+        relevance_scores: Optional[dict[str, float]] = None,
     ) -> None:
         super().__init__(timeout=timeout)
         self.author_id = int(author_id or 0)
-        self.choices = list(choices or [])[:_MAX_SELECT_OPTIONS]
+        self.choices = order_choices(
+            list(choices or []),
+            current_values=current_values,
+            relevance_terms=relevance_terms,
+            relevance_scores=relevance_scores,
+        )[:_MAX_SELECT_OPTIONS]
         self.on_pick = on_pick
         self.custom_id = _clip(custom_id, 100) or "dank:picker"
         self.placeholder = placeholder
@@ -301,10 +423,18 @@ class DankMultiPickerView(discord.ui.View):
         on_cancel: Optional[Callable[[discord.Interaction], Awaitable[None]]] = None,
         min_values: int = 0,
         max_values: Optional[int] = None,
+        current_values: Sequence[str] = (),
+        relevance_terms: Sequence[str] = (),
+        relevance_scores: Optional[dict[str, float]] = None,
     ) -> None:
         super().__init__(timeout=timeout)
         self.author_id = int(author_id or 0)
-        self.choices = list(choices or [])[:_MAX_SELECT_OPTIONS]
+        self.choices = order_choices(
+            list(choices or []),
+            current_values=current_values,
+            relevance_terms=relevance_terms,
+            relevance_scores=relevance_scores,
+        )[:_MAX_SELECT_OPTIONS]
         self.on_pick = on_pick
         self.custom_id = _clip(custom_id, 100) or "dank:multi_picker"
         self.placeholder = placeholder
@@ -548,8 +678,19 @@ class DankPagedPickerView(DankPickerView):
         on_home: Optional[Callable[[discord.Interaction], Awaitable[None]]] = None,
         on_cancel: Optional[Callable[[discord.Interaction], Awaitable[None]]] = None,
         page: int = 0,
+        current_values: Sequence[str] = (),
+        relevance_terms: Sequence[str] = (),
+        relevance_scores: Optional[dict[str, float]] = None,
     ) -> None:
-        all_choices = list(choices or [])
+        # Relevance-first: the current value / best match is ordered to
+        # the front, so the picker opens on the page that contains it
+        # (page 1) instead of making the user page through the list.
+        all_choices = order_choices(
+            list(choices or []),
+            current_values=current_values,
+            relevance_terms=relevance_terms,
+            relevance_scores=relevance_scores,
+        )
         pages = chunk_choices(all_choices) or [[]]
         page = max(0, min(int(page), len(pages) - 1))
         base_custom_id = _clip(custom_id, 96) or "dank:picker"
@@ -571,6 +712,9 @@ class DankPagedPickerView(DankPickerView):
             include_cancel=include_cancel,
             on_home=on_home,
             on_cancel=on_cancel,
+            current_values=current_values,
+            relevance_terms=relevance_terms,
+            relevance_scores=relevance_scores,
         )
         self.all_choices = all_choices
         self.page = page
@@ -589,6 +733,9 @@ class DankPagedPickerView(DankPickerView):
             "include_cancel": include_cancel,
             "on_home": on_home,
             "on_cancel": on_cancel,
+            "current_values": tuple(current_values or ()),
+            "relevance_terms": tuple(relevance_terms or ()),
+            "relevance_scores": relevance_scores,
         }
         self._base_custom_id = base_custom_id
         if len(pages) > 1:
@@ -752,6 +899,8 @@ __all__ = [
     "RolePickAction",
     "UserPickAction",
     "chunk_choices",
+    "choice_relevance_score",
     "make_choice",
     "make_home_choice",
+    "order_choices",
 ]

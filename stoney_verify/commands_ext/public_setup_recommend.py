@@ -65,6 +65,22 @@ def _attr_id(cfg: Any, name: str) -> int:
         return 0
 
 
+def _cfg_snowflake(cfg: Any, *names: str) -> int:
+    """First positive snowflake saved under any of ``names``.
+
+    The guided one-item helpers (_guided_configured_role /
+    _guided_configured_channel) call this; it was referenced for a long
+    time without ever being defined in this module, which made every
+    guided "Create for me" press raise NameError.
+    """
+
+    for name in names:
+        parsed = _attr_id(cfg, name)
+        if parsed > 0:
+            return parsed
+    return 0
+
+
 def _saved_choice_text(cfg: Any) -> str:
     label = str(_cfg_value(cfg, "setup_choice_label", "") or "").strip()
     key = str(_cfg_value(cfg, "setup_choice", "") or "").strip()
@@ -3156,6 +3172,37 @@ class _GuidedExistingOpenButton(discord.ui.Button):
                 kwargs["embed"] = parent_embed
             await home_interaction.response.edit_message(**kwargs)
 
+        # Relevance-first: the browser opens with the already-saved item
+        # first, then the items whose names match this step's purpose.
+        spec = _guided_item_spec(requirement_key)
+        from . import public_setup_defaults as _defaults
+
+        relevance_terms = tuple(
+            str(part)
+            for part in (
+                str(spec.get("title", "") or ""),
+                str(
+                    getattr(
+                        _defaults,
+                        str(spec.get("default_name", "")),
+                        "",
+                    )
+                    or ""
+                ),
+            )
+            if str(part).strip()
+        )
+        current_ids: tuple[int, ...] = ()
+        try:
+            cfg_for_browser = await get_guild_config(guild.id, refresh=True)
+            for save_key in tuple(str(key) for key in spec.get("save_keys", ())):
+                saved_id = _attr_id(cfg_for_browser, save_key)
+                if saved_id > 0:
+                    current_ids = (int(saved_id),)
+                    break
+        except Exception:
+            current_ids = ()
+
         if self.kind == "role":
             async def on_pick(pick_interaction: discord.Interaction, role: Any) -> None:
                 await _guided_save_existing_item(pick_interaction, requirement_key, role)
@@ -3170,6 +3217,8 @@ class _GuidedExistingOpenButton(discord.ui.Button):
                 placeholder="Choose one I already have",
                 on_home=on_home,
                 home_label="Back to Setup",
+                current_ids=current_ids,
+                relevance_terms=relevance_terms,
             )
         else:
             async def on_pick(pick_interaction: discord.Interaction, channel: Any) -> None:
@@ -3185,6 +3234,8 @@ class _GuidedExistingOpenButton(discord.ui.Button):
                 placeholder="Choose one I already have",
                 on_home=on_home,
                 home_label="Back to Setup",
+                current_ids=current_ids,
+                relevance_terms=relevance_terms,
             )
         await interaction.response.edit_message(embed=browser.embed(), view=browser)
 

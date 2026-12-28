@@ -15,6 +15,7 @@ from .picker import (
     chunk_choices,
     make_choice,
     make_home_choice,
+    order_choices,
 )
 from .resource_browser import (
     DankGuildResourceBrowserView,
@@ -46,4 +47,5 @@ __all__ = [
     "chunk_choices",
     "make_choice",
     "make_home_choice",
+    "order_choices",
 ]
