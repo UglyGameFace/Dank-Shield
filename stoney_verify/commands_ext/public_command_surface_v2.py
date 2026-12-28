@@ -1176,6 +1176,21 @@ class _CheckFixButton(discord.ui.Button):
         self.feature_key = feature_key
 
     async def callback(self, interaction: discord.Interaction) -> None:
+        # Setup's guided-test routes are actions on the setup flow, not
+        # navigation-registry features: they open the exact panel that
+        # resolves the Check item (the guided test at the first
+        # unconfirmed flow, or the finish step itself). Routing them to
+        # the Setup home instead stranded setup completion (2026-12-28).
+        if self.feature_key == "setup_guided_test":
+            from ..setup_ui import public_setup_recommend as setup_module
+
+            await setup_module._open_test_launch(interaction)
+            return
+        if self.feature_key == "setup_finish":
+            from ..setup_ui import public_setup_recommend as setup_module
+
+            await setup_module._finish_setup(interaction)
+            return
         await _route_feature(interaction, self.feature_key)
 
 

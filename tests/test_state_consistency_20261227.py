@@ -78,7 +78,12 @@ def _stub_home_sources(monkeypatch, cfg, progress) -> None:
 
 
 def _setup_attention(status) -> home_status.AttentionItem:
-    items = [item for item in status.attention if item.feature_key == "setup_center"]
+    # The setup item's route key follows the phase's resolver since
+    # 2026-12-28 (setup_center / setup_guided_test / setup_finish);
+    # match the item by its text, not one historical key.
+    items = [
+        item for item in status.attention if str(item.text).startswith("Setup —")
+    ]
     assert items, f"no setup attention item in {[i.text for i in status.attention]}"
     return items[0]
 
@@ -170,7 +175,9 @@ def test_completed_setup_needs_no_attention_item(monkeypatch) -> None:
 
     status = asyncio.run(home_status.load_home_status(_guild()))
 
-    assert [i for i in status.attention if i.feature_key == "setup_center"] == []
+    assert [
+        i for i in status.attention if str(i.text).startswith("Setup —")
+    ] == []
     assert status.setup_label == "Setup complete"
     assert status.setup_done is True
 

@@ -279,6 +279,7 @@ class GuidedFeatureTestView(discord.ui.View):
             self.state,
             frozenset(set(self.confirmed) | {self.key}),
         )
+        await compact._persist_confirmed(interaction, self.state, checked)
         pending = next_pending_test_key(self.state, checked)
         if pending is None:
             await render_guided_tests(interaction, self.state, checked)
@@ -300,6 +301,15 @@ async def render_guided_tests(
     confirmed: Optional[set[str] | frozenset[str]] = None,
 ) -> None:
     checked = compact._save_test_session(interaction, state, confirmed)
+    # Renders are monotonic: a stale panel can never shrink the record.
+    guild = getattr(interaction, "guild", None)
+    if guild is not None:
+        checked = compact._confirmed(
+            state,
+            checked | await compact._load_persisted_confirmed(guild.id, state),
+        )
+        compact._save_test_session(interaction, state, checked)
+    await compact._persist_confirmed(interaction, state, checked)
     keys = compact.required_test_keys(state)
     pending = next_pending_test_key(state, checked)
     complete = pending is None
@@ -308,12 +318,19 @@ async def render_guided_tests(
         f"{'✅' if key in checked else '⬜'} {compact.TEST_SPECS[key][0]}"
         for key in keys
     ]
+    remaining_labels = [
+        compact.TEST_SPECS[key][0] for key in keys if key not in checked
+    ]
     if state.get("completed"):
         next_text = "Setup is already finished. Use the button to retest any enabled feature."
     elif complete:
         next_text = "All enabled features passed. Press **Finish Setup**."
     else:
-        next_text = f"Next: **{compact.TEST_SPECS[pending][0]}**. Press the green button to continue."
+        next_text = (
+            "Still to confirm: "
+            + ", ".join(remaining_labels)
+            + f". Next: **{compact.TEST_SPECS[pending][0]}** — press the green button to continue."
+        )
 
     embed = discord.Embed(
         title="🧪 Guided Setup Test",
@@ -324,7 +341,7 @@ async def render_guided_tests(
         color=discord.Color.green() if complete else discord.Color.blurple(),
     )
     embed.add_field(
-        name=f"Progress · {len(checked)}/{len(keys)}",
+        name=f"Progress · {len(checked)} of {len(keys)} flows confirmed",
         value="\n".join(lines) or "No enabled features require testing.",
         inline=False,
     )
@@ -352,7 +369,7 @@ async def open_guided_tests(
 
     state = await compact._launch_state(guild)
     if confirmed is None:
-        confirmed = compact._load_test_session(interaction, state)
+        confirmed = await compact._load_all_confirmed(interaction, state)
     await render_guided_tests(interaction, state, confirmed)
 
 
