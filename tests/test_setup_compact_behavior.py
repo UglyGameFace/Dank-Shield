@@ -128,7 +128,11 @@ def test_health_check_hides_passing_wall_and_shows_only_next_problem(
     assert embed.title == "🚫 Configuration Needs Attention"
     assert field_names(embed) == ["Fix next", "Optional later"]
     assert "Already Good" not in field_names(embed)
-    assert "…and 1 more" in str(embed.fields[0].value)
+    # Every blocker is named — the fix-it-here change removed the
+    # "…and N more" truncation that hid actionable items.
+    assert "…and" not in str(embed.fields[0].value)
+    for line in ("Missing role", "Missing channel", "Missing permission", "Another blocker"):
+        assert line in str(embed.fields[0].value)
 
 
 def test_ready_configuration_check_does_not_claim_features_were_tested(

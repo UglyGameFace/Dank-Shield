@@ -607,11 +607,29 @@ async def _contextual_open_health_check(
         )
         embed.color = discord.Color.orange()
         issues = contextual.remaining_issue_lines(access_audit)
-        embed.add_field(
-            name="Access blockers",
-            value=("\n".join(f"• {item}" for item in issues[:4]) or "Access re-check is still unhealthy.")[:1024],
-            inline=False,
-        )
+        from stoney_verify.setup_ui.public_setup_fixlist import chunk_lines
+
+        for index, chunk in enumerate(
+            chunk_lines([f"• {item}" for item in issues]) or ["Access re-check is still unhealthy."]
+        ):
+            embed.add_field(
+                name="Access blockers" if index == 0 else "Access blockers (cont.)",
+                value=chunk,
+                inline=False,
+            )
+
+    # Fix-it-here: every leftover the check names gets its full list entry
+    # plus a button that opens the fix for exactly that item. The compact
+    # health embed's truncated fields are replaced, never hidden behind
+    # "…and N more".
+    fix_leftovers = []
+    try:
+        from stoney_verify.setup_ui import public_setup_fixlist as fixlist
+
+        fix_leftovers = await fixlist.collect_setup_leftovers(guild)
+        fixlist.apply_fixlist_to_health_embed(embed, fix_leftovers)
+    except Exception:
+        fix_leftovers = []
 
     if saved_message:
         embed.add_field(
@@ -621,6 +639,12 @@ async def _contextual_open_health_check(
         )
 
     view = setup.SetupReviewView(ready=ready)
+    if fix_leftovers:
+        from stoney_verify.setup_ui.public_setup_fixlist import SetupFixListButton
+
+        view.add_item(
+            SetupFixListButton(guild_id=int(guild.id), count=len(fix_leftovers))
+        )
     if structure_ready and not access_audit.healthy:
         # The normal "continue setup" action has nowhere useful to go once all
         # saved configuration steps are complete. Remove that misleading route

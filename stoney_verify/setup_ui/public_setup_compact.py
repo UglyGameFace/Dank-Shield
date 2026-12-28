@@ -15,7 +15,7 @@ import discord
 
 from ..guild_config import get_guild_config
 from ..navigation_registry import CATEGORIES
-from ..ui.picker import DankPickerView, chunk_choices, make_choice
+from ..ui.picker import DankPickerView, chunk_choices, make_choice, order_choices
 from ..setup_service_state import (
     SETUP_ACTION_TEST,
     mark_setup_completed,
@@ -120,6 +120,48 @@ def _trim_lines(value: Any, limit: int, fallback: str = "") -> str:
     return "\n".join(kept) or fallback
 
 
+def _all_lines(value: Any) -> list[str]:
+    return [line.strip() for line in str(value or "").splitlines() if line.strip()]
+
+
+def _add_all_lines_field(
+    embed: discord.Embed,
+    name: str,
+    lines: list[str],
+    *,
+    fallback: str = "",
+) -> None:
+    """Add every line, chunking across fields — never "…and N more".
+
+    A named leftover the owner cannot see is a leftover they cannot
+    fix; Discord's 1024-char field limit is handled by continuing into
+    extra fields instead of hiding items.
+    """
+
+    clean = [str(line).strip() for line in lines if str(line).strip()]
+    if not clean:
+        if fallback:
+            embed.add_field(name=name, value=fallback, inline=False)
+        return
+    chunks: list[str] = []
+    current = ""
+    for line in clean:
+        piece = line[:1000]
+        if current and len(current) + 1 + len(piece) > 1000:
+            chunks.append(current)
+            current = piece
+        else:
+            current = f"{current}\n{piece}" if current else piece
+    if current:
+        chunks.append(current)
+    for index, chunk in enumerate(chunks):
+        embed.add_field(
+            name=name if index == 0 else f"{name} (cont.)",
+            value=chunk,
+            inline=False,
+        )
+
+
 async def _require_guild(interaction: discord.Interaction) -> Optional[discord.Guild]:
     if not await setup.solid._require_setup_permission(interaction):
         return None
@@ -168,8 +210,17 @@ class _CompactPickerView(DankPickerView):
         title: str,
         on_home: Any = None,
         page: int = 0,
+        current_values: Any = (),
+        relevance_terms: Any = (),
     ) -> None:
-        all_choices = list(choices or [])
+        # Relevance-first ordering (current value, then purpose match,
+        # then alphabetical) happens before paging, so the best choice
+        # is on the page the picker opens on.
+        all_choices = order_choices(
+            list(choices or []),
+            current_values=tuple(str(value) for value in (current_values or ())),
+            relevance_terms=tuple(str(term) for term in (relevance_terms or ())),
+        )
         pages = chunk_choices(all_choices) or [[]]
         page = max(0, min(int(page), len(pages) - 1))
         super().__init__(
@@ -192,6 +243,12 @@ class _CompactPickerView(DankPickerView):
         self._base_placeholder = placeholder
         self._picker_title = title
         self._picker_on_home = on_home
+        self._picker_current_values = tuple(
+            str(value) for value in (current_values or ())
+        )
+        self._picker_relevance_terms = tuple(
+            str(term) for term in (relevance_terms or ())
+        )
         self.page = page
         self.pages = len(pages)
         if len(pages) > 1:
@@ -207,6 +264,8 @@ class _CompactPickerView(DankPickerView):
             title=self._picker_title,
             on_home=self._picker_on_home,
             page=page,
+            current_values=self._picker_current_values,
+            relevance_terms=self._picker_relevance_terms,
         )
 
 
@@ -470,7 +529,7 @@ async def _main_payload(guild: discord.Guild) -> tuple[discord.Embed, discord.ui
     )
     embed.add_field(name="Next", value=next_text, inline=False)
     if issues:
-        embed.add_field(name="Needs attention", value=_trim_lines(issues, 2), inline=False)
+        _add_all_lines_field(embed, "Needs attention", issues)
     return embed, CompactSetupHomeView(ready=ready, started=started, completed=completed)
 
 
@@ -500,11 +559,16 @@ async def _health_embed(guild: discord.Guild) -> discord.Embed:
             description="Fix this before testing features.",
             color=discord.Color.red(),
         )
-        embed.add_field(name="Fix next", value=_trim_lines(blockers, 3, "Return to guided setup."), inline=False)
+        _add_all_lines_field(
+            embed,
+            "Fix next",
+            _all_lines(blockers),
+            fallback="Return to guided setup.",
+        )
 
     warnings = fields.get("Optional Later", "")
     if warnings and not warnings.lstrip().startswith("✅"):
-        embed.add_field(name="Optional later", value=_trim_lines(warnings, 2), inline=False)
+        _add_all_lines_field(embed, "Optional later", _all_lines(warnings))
     return embed
 
 

@@ -226,6 +226,36 @@ def _has_exact_live_match(
     return False
 
 
+def _soft_relevance_key(
+    resource: Any,
+    *,
+    current_ids: frozenset[int],
+    relevance_terms: Sequence[str],
+) -> tuple[int, str, int]:
+    """Relevance-first ordering key for an unfiltered browser list.
+
+    The saved/current item wins, then the best purpose-keyword match
+    tier (same scoring search uses, but non-matching items are kept at
+    the back instead of being filtered out), then alphabetical.
+    """
+
+    rid = _resource_id(resource)
+    if rid in current_ids:
+        return (0, "", rid)
+    best: Optional[int] = None
+    for term in relevance_terms or ():
+        # Score per word: a purpose phrase like "transcript channel"
+        # should match a channel named "transcripts" on its strongest
+        # word instead of requiring the whole phrase in the name.
+        words = str(term or "").replace("-", " ").replace("_", " ").split()
+        for word in words or [str(term or "")]:
+            score = _search_score(resource, query=word, aliases=())
+            if score is not None and (best is None or score < best):
+                best = score
+    tier = 10 + best if best is not None else 90
+    return (tier, _resource_name(resource).casefold(), rid)
+
+
 def build_resource_candidates(
     guild: discord.Guild,
     *,
@@ -233,11 +263,18 @@ def build_resource_candidates(
     query: str = "",
     predicate: Optional[ResourcePredicate] = None,
     alias_index: Optional[Mapping[str, Sequence[str]]] = None,
+    current_ids: Sequence[int] = (),
+    relevance_terms: Sequence[str] = (),
 ) -> list[DankResourceCandidate]:
     """Build deterministic cache-backed candidates for a guild resource browser.
 
     Search is Search-Safe aware for live styled names. When a bounded naming
     alias index is supplied, previous semantic names participate too.
+
+    With no search query, ``current_ids`` / ``relevance_terms`` order the
+    full list most-relevant-first (current value, then purpose-keyword
+    matches, then alphabetical) without filtering anything out. With no
+    relevance signal at all, the legacy guild order is preserved.
     """
 
     allowed = frozenset(str(kind or "").strip().lower() for kind in resource_kinds)
@@ -247,7 +284,7 @@ def build_resource_candidates(
 
     query_text = str(query or "").strip()
     aliases_by_key = alias_index if isinstance(alias_index, Mapping) else {}
-    rows: list[tuple[int, int, DankResourceCandidate]] = []
+    rows: list[tuple[int, int, DankResourceCandidate, Any]] = []
     seen: set[tuple[str, int]] = set()
     ordinal = 0
 
@@ -283,12 +320,33 @@ def build_resource_candidates(
                     description=_resource_description(resource, kind),
                     emoji=_resource_emoji(kind),
                 ),
+                resource,
             )
         )
         ordinal += 1
 
     if query_text:
         rows.sort(key=lambda row: (row[0], row[1]))
+    elif current_ids or relevance_terms:
+        current_set = frozenset(
+            int(value) for value in (current_ids or ()) if int(value or 0) > 0
+        )
+        terms = tuple(
+            str(term or "")
+            for term in (relevance_terms or ())
+            if str(term or "").strip()
+        )
+        if current_set or terms:
+            rows.sort(
+                key=lambda row: (
+                    _soft_relevance_key(
+                        row[3],
+                        current_ids=current_set,
+                        relevance_terms=terms,
+                    ),
+                    row[1],
+                )
+            )
     return [row[2] for row in rows]
 
 
@@ -417,6 +475,8 @@ class DankGuildResourceBrowserView(DankPickerView):
         cancel_label: str = "Close",
         include_cancel: bool = True,
         empty_message: str = "No matching server items are available.",
+        current_ids: Sequence[int] = (),
+        relevance_terms: Sequence[str] = (),
     ) -> None:
         self.guild = guild
         self.author_id = int(author_id or 0)
@@ -433,6 +493,10 @@ class DankGuildResourceBrowserView(DankPickerView):
         self.browser_cancel_label = cancel_label
         self.browser_include_cancel = bool(include_cancel)
         self.empty_message = str(empty_message or "No matching server items are available.")[:1000]
+        self.current_ids = tuple(int(value or 0) for value in (current_ids or ()))
+        self.relevance_terms = tuple(
+            str(term or "") for term in (relevance_terms or ()) if str(term or "").strip()
+        )
 
         self.candidates = build_resource_candidates(
             guild,
@@ -440,6 +504,8 @@ class DankGuildResourceBrowserView(DankPickerView):
             query=self.query,
             predicate=predicate,
             alias_index=self.alias_index,
+            current_ids=self.current_ids,
+            relevance_terms=self.relevance_terms,
         )
         self.page_count = max(1, int(ceil(len(self.candidates) / _PAGE_SIZE)))
         self.page = max(0, min(int(page), self.page_count - 1))
@@ -505,6 +571,8 @@ class DankGuildResourceBrowserView(DankPickerView):
             cancel_label=self.browser_cancel_label,
             include_cancel=self.browser_include_cancel,
             empty_message=self.empty_message,
+            current_ids=self.current_ids,
+            relevance_terms=self.relevance_terms,
         )
 
     def search_modal(self) -> discord.ui.Modal:

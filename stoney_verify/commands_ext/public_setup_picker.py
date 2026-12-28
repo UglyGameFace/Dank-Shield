@@ -6,7 +6,7 @@ import discord
 from discord import app_commands
 
 from ..ui.current_channel import current_text_channel
-from ..ui.picker import DankPickerView, chunk_choices, make_choice
+from ..ui.picker import DankPickerView, chunk_choices, make_choice, order_choices
 from .common import safe_defer
 from .public_setup_config_writer import apply_public_setup_writer_patch, upsert_guild_config
 from .public_setup_group import (
@@ -161,7 +161,15 @@ class _WizardPickerView(DankPickerView):
         self.label = label
         self.required = bool(required)
         self._raw_choices = list(choices or [])
-        all_choices = list(self._raw_choices)
+        # Relevance-first: the staged/saved value for this field comes
+        # first, then name matches for what is being picked (the field
+        # label), so the right choice is on page 1 instead of page 6.
+        current = getattr(host, "state", {}).get(key) if hasattr(host, "state") else None
+        all_choices = order_choices(
+            list(self._raw_choices),
+            current_values=(str(current),) if current else (),
+            relevance_terms=(str(label or ""),),
+        )
         if not self.required:
             all_choices = [make_choice(
                 "None — clear this choice", "__clear__",
