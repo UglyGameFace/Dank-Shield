@@ -452,6 +452,45 @@ async def _post_provenance_safety_hold(
                     pass
 
 
+def _scheduled_event_update_cancels_event(entry: Any) -> bool:
+    """True only when the audit diff shows the event being cancelled.
+
+    A scheduled-event update is otherwise a non-destructive, fully
+    reversible mutation (the event persists; description/name/times can be
+    edited back). Cancellation is the one update shape that destroys the
+    event for members, so it keeps the fail-closed compromise path.
+    """
+
+    candidates: list[Any] = []
+    after = getattr(entry, "after", None)
+    if after is not None:
+        candidates.append(after)
+    changes = getattr(entry, "changes", None)
+    if changes is not None:
+        candidates.append(changes)
+        after_changes = getattr(changes, "after", None)
+        if after_changes is not None:
+            candidates.append(after_changes)
+    for candidate in candidates:
+        if isinstance(candidate, Mapping):
+            status = candidate.get("status")
+        else:
+            status = getattr(candidate, "status", None)
+        if status is None:
+            continue
+        name = str(getattr(status, "name", "") or "").strip().lower()
+        value = getattr(status, "value", status)
+        if name in {"cancelled", "canceled"} or str(value).strip().lower() in {
+            "4",
+            "cancelled",
+            "canceled",
+            "eventstatus.cancelled",
+            "eventstatus.canceled",
+        }:
+            return True
+    return False
+
+
 def _self_ejection_safety(
     bot: discord.Client,
     guild: Any,
@@ -535,6 +574,20 @@ def _self_ejection_safety(
         blockers.append("external-registration-unconsumed-exact-match")
     elif external_state == "partial":
         blockers.append("external-registration-partial-match")
+
+    # Proportionality (Dec 28, 2026 false ejection): a scheduled-event
+    # update that does not cancel the event destroys nothing — the event
+    # persists and every field is editable back. Self-ejecting over it
+    # harms the server more than the action can, and this exact shape
+    # already ejected the bot once over an owner-directed description
+    # edit made by out-of-process tooling that had not pre-registered.
+    # Hold and alert instead. The destructive siblings stay fail-closed:
+    # scheduled_event_delete is in _STRICT_ACTIONS, and an update whose
+    # diff cancels the event is not covered by this blocker.
+    if action_name == "scheduled_event_update" and not (
+        _scheduled_event_update_cancels_event(entry)
+    ):
+        blockers.append("non-destructive-scheduled-event-update")
 
     return list(dict.fromkeys(blockers)), diagnostics
 
