@@ -440,11 +440,12 @@ async def _build_plain_setup_health_embed(
             "support_channel_id",
         ):
             passing.append(
-                "The ticket-panel channel is chosen."
+                "🎫 The Support Ticket Panel channel is chosen "
+                "(members open support tickets there)."
             )
         else:
             warnings.append(
-                "Choose where the Create Ticket panel should "
+                "Choose where the 🎫 Support Ticket panel should "
                 "be posted before launch."
             )
 
@@ -484,11 +485,29 @@ async def _build_plain_setup_health_embed(
             "verification_channel_id",
         ):
             passing.append(
-                "The verification channel is chosen."
+                "✅ The Verification channel is chosen (its ticket "
+                "button opens a verification ticket, not support)."
             )
         else:
             blockers.append(
                 "Choose where members press Verify."
+            )
+
+        _support_panel_id = _attr_id(cfg, "ticket_panel_channel_id") or _attr_id(
+            cfg, "support_channel_id"
+        )
+        _verify_panel_id = _attr_id(cfg, "verify_channel_id") or _attr_id(
+            cfg, "verification_channel_id"
+        )
+        if (
+            services["tickets"]
+            and _support_panel_id > 0
+            and _support_panel_id == _verify_panel_id
+        ):
+            warnings.append(
+                "🎫/✅ The Support Ticket Panel and the Verification "
+                "channel are the same channel. This can work, but "
+                "separate channels are cleaner."
             )
 
         if _has_role(
@@ -2540,7 +2559,10 @@ _GUIDED_ONE_ITEM_SPECS: dict[str, dict[str, Any]] = {
         "title": "Choose the Verification Channel",
         "description": (
             "Choose where members should press Verify, "
-            "or let Dank Shield create the normal verify channel."
+            "or let Dank Shield create the normal verify channel. "
+            "This panel's ticket button opens a verification ticket "
+            "for staff — it is NOT the 🎫 Support Ticket Panel, and "
+            "the two stay in separate channels."
         ),
         "kind": "text",
         "save_keys": (
@@ -3193,6 +3215,7 @@ class _GuidedExistingOpenButton(discord.ui.Button):
             if str(part).strip()
         )
         current_ids: tuple[int, ...] = ()
+        cfg_for_browser: Any = None
         try:
             cfg_for_browser = await get_guild_config(guild.id, refresh=True)
             for save_key in tuple(str(key) for key in spec.get("save_keys", ())):
@@ -3202,6 +3225,29 @@ class _GuidedExistingOpenButton(discord.ui.Button):
                     break
         except Exception:
             current_ids = ()
+
+        # Ticket entry-point separation: when the slot being picked is
+        # the ✅ Verification channel, detection of where the 🎫 Support
+        # Ticket Panel already lives labels/demotes that channel, and a
+        # pick of it stops for an explicit share confirmation.
+        entry_annotations: dict[int, str] = {}
+        entry_demote_ids: tuple[int, ...] = ()
+        entry_support_id = 0
+        if requirement_key == "verification_channel" and cfg_for_browser is not None:
+            try:
+                from ..setup_ui import ticket_entry_points as entry_points
+
+                signals = entry_points.slot_signals(cfg_for_browser, entry_points.VERIFY_SLOT)
+                entry_annotations = dict(signals.annotations)
+                entry_demote_ids = signals.demote_ids
+                entry_support_id = entry_points.other_slot_channel_id(
+                    cfg_for_browser, entry_points.VERIFY_SLOT
+                )
+                if signals.current_ids:
+                    current_ids = signals.current_ids
+                relevance_terms = relevance_terms + tuple(signals.relevance_terms)
+            except Exception:
+                entry_annotations, entry_demote_ids, entry_support_id = {}, (), 0
 
         if self.kind == "role":
             async def on_pick(pick_interaction: discord.Interaction, role: Any) -> None:
@@ -3222,6 +3268,34 @@ class _GuidedExistingOpenButton(discord.ui.Button):
             )
         else:
             async def on_pick(pick_interaction: discord.Interaction, channel: Any) -> None:
+                if (
+                    requirement_key == "verification_channel"
+                    and entry_support_id > 0
+                    and int(getattr(channel, "id", 0) or 0) == entry_support_id
+                ):
+                    from ..setup_ui import ticket_entry_points as entry_points
+
+                    await solid._safe_defer_update(pick_interaction)
+
+                    async def on_confirm(confirm_interaction: discord.Interaction) -> None:
+                        await _guided_save_existing_item(
+                            confirm_interaction, requirement_key, channel
+                        )
+
+                    async def on_cancel(cancel_interaction: discord.Interaction) -> None:
+                        await _open_guided_one_item(cancel_interaction, requirement_key)
+
+                    await solid._edit_or_followup(
+                        pick_interaction,
+                        embed=entry_points.shared_channel_embed(
+                            slot=entry_points.VERIFY_SLOT, channel=channel
+                        ),
+                        view=entry_points.SharedChannelConfirmView(
+                            on_confirm=on_confirm,
+                            on_cancel=on_cancel,
+                        ),
+                    )
+                    return
                 await _guided_save_existing_item(pick_interaction, requirement_key, channel)
 
             browser = DankGuildResourceBrowserView(
@@ -3236,6 +3310,8 @@ class _GuidedExistingOpenButton(discord.ui.Button):
                 home_label="Back to Setup",
                 current_ids=current_ids,
                 relevance_terms=relevance_terms,
+                annotations=entry_annotations,
+                demote_ids=entry_demote_ids,
             )
         await interaction.response.edit_message(embed=browser.embed(), view=browser)
 
