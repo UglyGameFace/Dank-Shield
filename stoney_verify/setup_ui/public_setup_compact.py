@@ -726,7 +726,7 @@ def _confirmed(
 # Guided-test confirmations are also a durable record, not just a session.
 #
 # The per-message session cache above is a convenience for one panel; on
-# its own it stranded setup completion (2026-12-28, The 420 Lobby): the
+# its own it stranded setup completion (2026-12-28, owner report): the
 # owner marked every enabled flow, pressed Setup Home, and the marks —
 # keyed to that one ephemeral message, in memory, 30-minute TTL — were
 # unreachable from every other panel, and no other panel offered Finish
