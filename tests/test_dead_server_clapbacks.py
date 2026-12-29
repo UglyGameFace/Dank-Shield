@@ -1042,3 +1042,180 @@ def test_status_embed_shows_total_only_when_positive() -> None:
     zero = clapback_status_embed(parse_clapback_config({clap.ENABLED_KEY: True}))
     assert "fired so far" not in str(zero.description or "")
     assert len(with_total.fields) == len(zero.fields)
+
+
+# ---------------------------------------------------------------------------
+# Conversation-context guard: classification + pure helpers
+# ---------------------------------------------------------------------------
+
+
+def test_match_kind_explicit_subjects() -> None:
+    for text in ("server is dead", "chat dead", "ts dead", "dead server",
+                 "this place is dead", "this shit is ded"):
+        assert clap.match_kind(text) == clap.MATCH_EXPLICIT, text
+
+
+def test_match_kind_ambiguous_forms() -> None:
+    for text in ("it's dead", "dead rn", "so fucking dead rn",
+                 "it's so fucking dead rn", "this is so dead"):
+        assert clap.match_kind(text) == clap.MATCH_AMBIGUOUS, text
+
+
+def test_match_kind_none() -> None:
+    for text in ("this dead battery", "hello everyone", "i'm dead af",
+                 "my phone is dead", ""):
+        assert clap.match_kind(text) is None, text
+
+
+def test_establishes_subject_is_topic_free() -> None:
+    assert clap.establishes_subject(
+        "my tomato plant is wilting and the leaves are yellow"
+    )
+    assert clap.establishes_subject("the alternator gave out on the highway")
+    assert not clap.establishes_subject("lol")
+    assert not clap.establishes_subject("yeah")
+    assert not clap.establishes_subject("ok")
+
+
+def test_shared_non_server_topic_needs_two_people_and_no_server_signal() -> None:
+    assert clap.shared_non_server_topic(
+        [(1, "my car won't start"), (2, "sounds like the starter motor")]
+    )
+    assert not clap.shared_non_server_topic([(1, "my car won't start")])
+    assert not clap.shared_non_server_topic(
+        [(1, "my car won't start"), (2, "server is busy tonight")]
+    )
+    assert not clap.shared_non_server_topic([])
+
+
+# ---------------------------------------------------------------------------
+# Conversation-context guard: runtime behaviour
+# ---------------------------------------------------------------------------
+
+
+def _feed(runtime, content: str, author_id: int):
+    message = _message(content, author=_member(author_id))
+    assert asyncio.run(runtime.on_message(message)) is False
+    return message
+
+
+def _reply_trigger(content: str, referenced: str):
+    message = _message(content)
+    message.reference = SimpleNamespace(
+        resolved=SimpleNamespace(content=referenced)
+    )
+    return message
+
+
+def test_context_phone_conversation_suppresses_its_dead() -> None:
+    runtime = _runtime(ENABLED)
+    _feed(runtime, "my phone won't charge at all today", 401)
+    _feed(runtime, "battery is draining fast and the screen keeps flickering", 402)
+    message = _message("it's dead")
+    assert asyncio.run(runtime.on_message(message)) is False
+    message.reply.assert_not_awaited()
+    # Suppression is not a complaint: no count, no cooldown recorded.
+    assert runtime._fallback_counts == {}
+    assert runtime._user_last == {}
+    assert runtime._channel_last == {}
+
+
+def test_context_reply_to_phone_message_suppresses() -> None:
+    runtime = _runtime(ENABLED)
+    message = _reply_trigger(
+        "it's dead", "my phone battery is dying and the charger won't work"
+    )
+    assert asyncio.run(runtime.on_message(message)) is False
+    message.reply.assert_not_awaited()
+
+
+def test_context_reply_to_car_message_suppresses() -> None:
+    runtime = _runtime(ENABLED)
+    message = _reply_trigger(
+        "it's dead", "my car won't start, it just clicks when i turn the key"
+    )
+    assert asyncio.run(runtime.on_message(message)) is False
+    message.reply.assert_not_awaited()
+
+
+def test_context_reply_to_server_message_still_fires() -> None:
+    runtime = _runtime(ENABLED)
+    message = _reply_trigger("it's dead", "is the server back up yet")
+    assert asyncio.run(runtime.on_message(message)) is True
+    message.reply.assert_awaited_once()
+
+
+def test_context_phone_conversation_explicit_subject_still_fires() -> None:
+    runtime = _runtime(ENABLED)
+    _feed(runtime, "my phone won't charge at all today", 401)
+    _feed(runtime, "battery is draining fast and the screen keeps flickering", 402)
+    message = _message("server is dead")
+    assert asyncio.run(runtime.on_message(message)) is True
+
+
+def test_context_no_context_its_dead_still_fires() -> None:
+    runtime = _runtime(ENABLED)
+    message = _message("it's dead")
+    assert asyncio.run(runtime.on_message(message)) is True
+
+
+def test_context_server_conversation_its_dead_still_fires() -> None:
+    runtime = _runtime(ENABLED)
+    _feed(runtime, "anyone hopping in vc for a sesh tonight", 401)
+    _feed(runtime, "server was packed earlier, chat was moving", 402)
+    message = _message("it's dead")
+    assert asyncio.run(runtime.on_message(message)) is True
+
+
+def test_context_same_author_continuation_car() -> None:
+    runtime = _runtime(ENABLED)
+    _feed(runtime, "my truck won't start, think the alternator is gone", USER_ID)
+    message = _message("it's dead")
+    assert asyncio.run(runtime.on_message(message)) is False
+    message.reply.assert_not_awaited()
+
+
+def test_context_same_author_continuation_plant() -> None:
+    runtime = _runtime(ENABLED)
+    _feed(
+        runtime,
+        "my tomato plant is wilting and all the leaves turned yellow",
+        USER_ID,
+    )
+    message = _message("it's dead")
+    assert asyncio.run(runtime.on_message(message)) is False
+    message.reply.assert_not_awaited()
+
+
+def test_context_same_author_server_statement_still_fires() -> None:
+    runtime = _runtime(ENABLED)
+    _feed(runtime, "the server was busy earlier tonight honestly", USER_ID)
+    message = _message("it's dead")
+    assert asyncio.run(runtime.on_message(message)) is True
+
+
+def test_context_same_author_continuation_window_expires() -> None:
+    clock = _Clock()
+    runtime = _runtime(ENABLED, clock=clock)
+    _feed(runtime, "my truck won't start, think the alternator is gone", USER_ID)
+    clock.now += 300.0  # past the 2-minute continuation window
+    message = _message("it's dead")
+    assert asyncio.run(runtime.on_message(message)) is True
+
+
+def test_context_channel_topic_car_conversation() -> None:
+    runtime = _runtime(ENABLED)
+    _feed(runtime, "my car won't start this morning", 401)
+    _feed(runtime, "sounds like the starter motor to me", 402)
+    message = _message("it's dead")
+    assert asyncio.run(runtime.on_message(message)) is False
+    message.reply.assert_not_awaited()
+
+
+def test_context_channel_topic_game_conversation() -> None:
+    runtime = _runtime(ENABLED)
+    _feed(runtime, "this valorant lobby keeps kicking me out", 401)
+    _feed(runtime, "matchmaking in that game is broken today", 402)
+    message = _message("it's dead")
+    assert asyncio.run(runtime.on_message(message)) is False
+    message.reply.assert_not_awaited()

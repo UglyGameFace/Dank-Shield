@@ -85,6 +85,12 @@ CATEGORIES = (
 
 # Receipt windows for the in-memory observations this listener keeps.
 RECENT_TYPERS_WINDOW_SECONDS = 15 * 60
+# Conversation-context window for the ambiguous-match guard.
+RECENT_TEXT_WINDOW_SECONDS = 10 * 60
+SAME_AUTHOR_CONTINUATION_SECONDS = 2 * 60
+_CHANNEL_TOPIC_RECENT_ENTRIES = 6
+_RECENT_TEXTS_PER_CHANNEL_CAP = 20
+_RECENT_TEXT_MAX_CHARS = 500
 DAYS_AWAY_MIN_SECONDS = 2 * 24 * 60 * 60
 _LAST_SEEN_CAP = 2000
 _RECENT_CHANNELS_CAP = 500
@@ -211,7 +217,7 @@ def _safe_bool(value: Any, default: bool = False) -> bool:
 # Matcher
 # ---------------------------------------------------------------------------
 
-_SUBJECT_PATTERNS = (
+_EXPLICIT_SUBJECT_PATTERNS = (
     # "dead server / dead chat / dead vc" (and the "ded" spellings)
     re.compile(r"\b(?:dead|ded)\s+(?:server|chat|vc)\b"),
     # "server dead", "server is dead", "server's dead", "server is so dead",
@@ -229,20 +235,27 @@ _SUBJECT_PATTERNS = (
     re.compile(
         r"\bthis\s+(?:shit|shii)\s+(?:is\s+)?(?:so\s+)?(?:dead|ded)\b"
     ),
-    # Pronoun subjects: "it's so fucking dead rn", "it's dead",
-    # "this is so dead", "that is dead". A copula ('s/is/was) or at
-    # least one intensifier is REQUIRED between the pronoun and
-    # dead|ded, so the attributive sense ("this dead battery",
-    # "that dead plant") never fires -- that member is talking about
-    # a thing, not the server. The trailing lookahead keeps the
-    # intensifier sense ("this is dead serious") from firing.
-    re.compile(
-        r"\b(?:it|this|that)(?:'s|\s+is|\s+was|\s+(?:so|really|super|fucking|fuckin|hella))\s+"
-        r"(?:(?:so|really|super|fucking|fuckin|hella)\s+)*"
-        r"(?:dead|ded)\b"
-        r"(?!\s+(?:serious|tired|ass|wrong|right|set)\b)"
-    ),
 )
+
+# Pronoun subjects: "it's so fucking dead rn", "it's dead",
+# "this is so dead", "that is dead". A copula ('s/is/was) or at
+# least one intensifier is REQUIRED between the pronoun and
+# dead|ded, so the attributive sense ("this dead battery",
+# "that dead plant") never fires -- that member is talking about
+# a thing, not the server. The trailing lookahead keeps the
+# intensifier sense ("this is dead serious") from firing.
+# Kept separate from the explicit-subject patterns above: a pronoun
+# match is AMBIGUOUS (it can refer to anything in the conversation),
+# so the runtime's context guard may suppress it; an explicit
+# server/chat/vc subject always fires.
+_PRONOUN_SUBJECT_PATTERN = re.compile(
+    r"\b(?:it|this|that)(?:'s|\s+is|\s+was|\s+(?:so|really|super|fucking|fuckin|hella))\s+"
+    r"(?:(?:so|really|super|fucking|fuckin|hella)\s+)*"
+    r"(?:dead|ded)\b"
+    r"(?!\s+(?:serious|tired|ass|wrong|right|set)\b)"
+)
+
+_SUBJECT_PATTERNS = _EXPLICIT_SUBJECT_PATTERNS + (_PRONOUN_SUBJECT_PATTERN,)
 
 _STANDALONE_PATTERNS = (
     re.compile(r"\b(?:dead|ded)\s+(?:af|asf|asl)\b"),
@@ -284,16 +297,185 @@ def normalize_message_text(content: Any) -> str:
     return " ".join(text.split())
 
 
-def matches_dead_server_complaint(content: Any) -> bool:
-    """Return True when the text is a "this server/chat is dead" complaint."""
+MATCH_EXPLICIT = "explicit"
+MATCH_AMBIGUOUS = "ambiguous"
+
+
+def match_kind(content: Any) -> Optional[str]:
+    """Classify a dead-server match: ``explicit``, ``ambiguous`` or None.
+
+    EXPLICIT matches name the server/chat/vc/place (or the ts/this-shit
+    slang subjects) in the message itself -- they always fire.
+    AMBIGUOUS matches come only from the pronoun pattern ("it's dead")
+    or the standalone patterns ("dead rn"): they can just as easily be
+    about something else in the conversation, so the runtime's context
+    guard may suppress them. Context-free verdicts are unchanged:
+    ``matches_dead_server_complaint`` is exactly ``match_kind(...) is
+    not None``.
+    """
     text = normalize_message_text(content)
     if not text or ("dead" not in text and "ded" not in text):
-        return False
-    if any(pattern.search(text) for pattern in _SUBJECT_PATTERNS):
-        return True
+        return None
+    if any(pattern.search(text) for pattern in _EXPLICIT_SUBJECT_PATTERNS):
+        return MATCH_EXPLICIT
+    if _PRONOUN_SUBJECT_PATTERN.search(text):
+        return MATCH_AMBIGUOUS
     if _EXCLUSION_PATTERN.search(text):
+        return None
+    if any(pattern.search(text) for pattern in _STANDALONE_PATTERNS):
+        return MATCH_AMBIGUOUS
+    return None
+
+
+def matches_dead_server_complaint(content: Any) -> bool:
+    """Return True when the text is a "this server/chat is dead" complaint."""
+    return match_kind(content) is not None
+
+
+# ---------------------------------------------------------------------------
+# Conversation-context guard (ambiguous matches only)
+# ---------------------------------------------------------------------------
+#
+# The guard is organised by REFERENT, not by topic: the question is
+# never "is this about a phone?" but "does the conversation establish
+# that 'it' points at something other than this server?" The phone in
+# the original report was one example of that general rule, not the
+# rule itself. Three signals, strongest first:
+#
+# 1. REPLY REFERENT -- an ambiguous message that is a reply points at
+#    the referenced message. Suppress unless that message is itself
+#    about the server/chat/vc/community. No topic list involved.
+# 2. SAME-AUTHOR CONTINUATION -- if the author's own immediately
+#    preceding message(s) (short window) are a substantive statement
+#    about a thing/situation that is not the server, their "it's dead"
+#    continues their own thought. "Establishes a subject" is detected
+#    generally (a substantive statement), not by topic vocabulary.
+# 3. CHANNEL TOPIC -- if the last few messages from several people
+#    clearly revolve around one non-server topic, an ambiguous match
+#    most likely belongs to that conversation. The word lists below
+#    are EXAMPLES of topic categories (devices, vehicles, games,
+#    people, pets/plants, appliances, body/health, money, work
+#    objects, weather, food, ...) -- a broad, extensible signal set,
+#    never the definition of what counts as a topic. Rules 1 and 2
+#    need no list at all and carry most of the weight.
+#
+# Empty/unknown context never suppresses, and a server-topic signal
+# anywhere relevant vetoes suppression at every level.
+
+_SERVER_TOPIC_PATTERN = re.compile(
+    r"\b(?:server|chat|vc|sesh|voice|community|discord|channel|members)\b"
+)
+
+_TOPIC_CATEGORY_PATTERNS: dict[str, Any] = {
+    "device": re.compile(
+        r"\b(?:phone|battery|charging|charger|iphone|android|samsung|pixel"
+        r"|screen|laptop|computer|keyboard|mouse|headset|controller|mic"
+        r"|wifi|wi-fi|router|tablet|monitor|printer)\b"
+    ),
+    "vehicle": re.compile(
+        r"\b(?:car|truck|alternator|starter|engine|tire|tyre|brake|brakes"
+        r"|transmission|motorcycle|motorbike|van|suv|jeep)\b"
+    ),
+    "game": re.compile(
+        r"\b(?:game|lobby|matchmaking|ranked|valorant|minecraft|fortnite"
+        r"|xbox|playstation|ps5|steam|boss|raid|quest|level|spawn)\b"
+    ),
+    "pet_or_plant": re.compile(
+        r"\b(?:dog|cat|puppy|kitten|fish|hamster|plant|plants|flower"
+        r"|flowers|garden|leaves|soil|tree|grass|lawn)\b"
+    ),
+    "appliance_or_home": re.compile(
+        r"\b(?:fridge|oven|washer|dryer|dishwasher|heater|furnace|sink"
+        r"|toilet|doorbell|mower|boiler|freezer|stove)\b"
+    ),
+    "body_or_health": re.compile(
+        r"\b(?:headache|stomach|tooth|dentist|doctor|sick|fever|pain"
+        r"|knee|ankle|cold|flu|cough)\b"
+    ),
+    "money": re.compile(
+        r"\b(?:rent|bill|bills|payment|bank|loan|paycheck|price|ticket"
+        r"|taxes|budget|invoice)\b"
+    ),
+    "work": re.compile(
+        r"\b(?:shift|boss|meeting|email|report|deadline|project|client"
+        r"|manager|office|homework|exam|class)\b"
+    ),
+    "weather": re.compile(
+        r"\b(?:rain|snow|storm|heat|wind|thunder|lightning|hurricane"
+        r"|tornado|freezing)\b"
+    ),
+    "food": re.compile(
+        r"\b(?:pizza|burger|cooking|recipe|dinner|lunch|breakfast|coffee"
+        r"|beer|bbq|tacos|sushi)\b"
+    ),
+}
+
+_FILLER_TEXTS = frozenset(
+    {
+        "lol", "lmao", "lmfao", "yeah", "yea", "yes", "no", "ok", "okay",
+        "nice", "damn", "wow", "bruh", "fr", "true", "same", "this",
+        "that", "it", "haha", "hahaha", "gg", "rip", "oof", "hmm",
+    }
+)
+
+
+def message_is_server_topic(content: Any) -> bool:
+    """True when a text is about the server/chat/vc/community itself."""
+    text = normalize_message_text(content)
+    return bool(text and _SERVER_TOPIC_PATTERN.search(text))
+
+
+def establishes_subject(content: Any) -> bool:
+    """True when a text is a substantive statement about something.
+
+    Deliberately topic-free: a real sentence (a few words, some
+    substance, not a filler reaction like "lol" or "yeah") establishes
+    that its author was talking about *something*. Combined with the
+    absence of a server-topic signal, that is enough for the
+    same-author continuation rule.
+    """
+    text = normalize_message_text(content)
+    if not text or text in _FILLER_TEXTS:
         return False
-    return any(pattern.search(text) for pattern in _STANDALONE_PATTERNS)
+    words = [word for word in text.split() if any(ch.isalpha() for ch in word)]
+    if len(words) < 3:
+        return False
+    return sum(ch.isalpha() for ch in text) >= 10
+
+
+def topic_categories(content: Any) -> frozenset:
+    """Example-category signals present in one text (signal set only)."""
+    text = normalize_message_text(content)
+    if not text:
+        return frozenset()
+    return frozenset(
+        name
+        for name, pattern in _TOPIC_CATEGORY_PATTERNS.items()
+        if pattern.search(text)
+    )
+
+
+def shared_non_server_topic(entries: Any) -> bool:
+    """True when (author_id, text) entries revolve around one topic.
+
+    One example-category must appear in at least two entries from at
+    least two different authors, and no entry may carry a server-topic
+    signal. Empty input is False -- unknown context never suppresses.
+    """
+    rows = [(int(author or 0), str(text or "")) for author, text in (entries or ())]
+    if len(rows) < 2:
+        return False
+    if any(message_is_server_topic(text) for _author, text in rows):
+        return False
+    counts: dict[str, int] = {}
+    authors: dict[str, set] = {}
+    for author, text in rows:
+        for category in topic_categories(text):
+            counts[category] = counts.get(category, 0) + 1
+            authors.setdefault(category, set()).add(author)
+    return any(
+        counts[category] >= 2 and len(authors[category]) >= 2 for category in counts
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -721,6 +903,10 @@ class DeadServerClapbackRuntime:
         # Receipt observations (in-memory only; unknown after a restart).
         self._last_seen: dict[tuple[int, int], float] = {}
         self._recent_typers: dict[tuple[int, int], dict[int, float]] = {}
+        # Recent ordinary-message texts per channel, for the
+        # ambiguous-match context guard (in-memory only; unknown
+        # after a restart, and unknown context never suppresses).
+        self._recent_texts: dict[tuple[int, int], list[tuple[float, int, str]]] = {}
         # In-memory complaint counts, used only when durable stats fail.
         self._fallback_counts: dict[tuple[int, int], int] = {}
 
@@ -732,10 +918,30 @@ class DeadServerClapbackRuntime:
     # -- receipts ------------------------------------------------------
 
     def _observe_message(
-        self, *, guild_id: int, channel_id: int, user_id: int
+        self, *, guild_id: int, channel_id: int, user_id: int, text: str = ""
     ) -> None:
         """Remember a NON-complaint message for later receipts."""
         now = float(self._clock())
+        clean_text = normalize_message_text(text)[:_RECENT_TEXT_MAX_CHARS]
+        if clean_text:
+            channel_key = (guild_id, channel_id)
+            entries = self._recent_texts.setdefault(channel_key, [])
+            entries.append((now, int(user_id), clean_text))
+            cutoff = now - RECENT_TEXT_WINDOW_SECONDS
+            entries[:] = [
+                entry for entry in entries if entry[0] >= cutoff
+            ][-_RECENT_TEXTS_PER_CHANNEL_CAP:]
+            if len(self._recent_texts) > _RECENT_CHANNELS_CAP:
+                active = sorted(
+                    self._recent_texts.items(),
+                    key=lambda item: max(
+                        (ts for ts, _uid, _text in item[1]), default=0.0
+                    ),
+                )
+                for stale_key, _ in active[
+                    : len(self._recent_texts) - _RECENT_CHANNELS_CAP
+                ]:
+                    self._recent_texts.pop(stale_key, None)
         key = (guild_id, user_id)
         self._last_seen[key] = now
         if len(self._last_seen) > _LAST_SEEN_CAP:
@@ -783,6 +989,56 @@ class DeadServerClapbackRuntime:
         if len(distinct) >= 3:
             recent_typers = len(distinct)
         return days_away, recent_typers
+
+    # -- conversation-context guard (ambiguous matches only) -----------
+
+    def _context_suppresses(
+        self, message: Any, *, guild_id: int, channel_id: int, author_id: int
+    ) -> bool:
+        """True when the conversation establishes a non-server referent.
+
+        By referent, strongest first (see the guard's design notes):
+        1. reply referent -- the referenced message is what "it"
+           points at; suppress unless it is itself server-topic;
+        2. same-author continuation -- the author's own recent
+           substantive, non-server statement is what "it" continues;
+        3. channel topic -- recent messages from several people
+           revolve around one non-server topic.
+        Only data already on the message objects and this process's
+        in-memory window are used -- no fetches. Empty/unknown
+        context never suppresses.
+        """
+        # 1. Reply referent.
+        reference = getattr(message, "reference", None)
+        resolved = getattr(reference, "resolved", None) if reference is not None else None
+        resolved_content = getattr(resolved, "content", None)
+        if resolved_content and str(resolved_content).strip():
+            return not message_is_server_topic(resolved_content)
+
+        now = float(self._clock())
+        entries = self._recent_texts.get((guild_id, channel_id)) or []
+
+        # 2. Same-author continuation (short window).
+        continuation_cutoff = now - SAME_AUTHOR_CONTINUATION_SECONDS
+        own_recent = [
+            text
+            for seen_at, uid, text in entries
+            if uid == int(author_id) and seen_at >= continuation_cutoff
+        ]
+        if own_recent and not any(
+            message_is_server_topic(text) for text in own_recent
+        ):
+            if any(establishes_subject(text) for text in own_recent):
+                return True
+
+        # 3. Channel topic (wider window, several people).
+        window_cutoff = now - RECENT_TEXT_WINDOW_SECONDS
+        window_entries = [
+            (uid, text)
+            for seen_at, uid, text in entries
+            if seen_at >= window_cutoff
+        ][-_CHANNEL_TOPIC_RECENT_ENTRIES:]
+        return shared_non_server_topic(window_entries)
 
     # -- durable complaint counts --------------------------------------
 
@@ -900,17 +1156,36 @@ class DeadServerClapbackRuntime:
         channel_id = _safe_int(getattr(channel, "id", 0), 0)
 
         content = str(getattr(message, "content", "") or "")
-        if not matches_dead_server_complaint(content):
+        kind = match_kind(content)
+        if kind is None:
             # Ordinary chat: remember it for receipts, nothing more.
             # Complaints never update these maps -- a complainer's
             # "last message" means their last real message.
             if guild_id > 0 and author_id > 0 and channel_id > 0:
                 self._observe_message(
-                    guild_id=guild_id, channel_id=channel_id, user_id=author_id
+                    guild_id=guild_id,
+                    channel_id=channel_id,
+                    user_id=author_id,
+                    text=content,
                 )
             return False
 
         if guild_id <= 0 or author_id <= 0 or channel_id <= 0:
+            return False
+
+        if kind == MATCH_AMBIGUOUS and self._context_suppresses(
+            message, guild_id=guild_id, channel_id=channel_id, author_id=author_id
+        ):
+            # "It's dead" about their phone, not the server: not a
+            # complaint. No fire, no complaint count, no cooldown --
+            # and the message joins the ordinary-chat observations,
+            # because that is what it is.
+            self._observe_message(
+                guild_id=guild_id,
+                channel_id=channel_id,
+                user_id=author_id,
+                text=content,
+            )
             return False
 
         # Exempt the server owner and anyone who can moderate the channel.
@@ -1044,7 +1319,14 @@ __all__ = [
     "eligible_categories",
     "ensure_dead_server_clapback_runtime",
     "is_new_joiner",
+    "MATCH_AMBIGUOUS",
+    "MATCH_EXPLICIT",
+    "establishes_subject",
+    "match_kind",
     "matches_dead_server_complaint",
+    "message_is_server_topic",
+    "shared_non_server_topic",
+    "topic_categories",
     "message_mentions_ping_role",
     "normalize_message_text",
     "parse_clapback_config",
