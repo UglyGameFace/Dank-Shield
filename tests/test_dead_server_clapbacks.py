@@ -75,6 +75,19 @@ POSITIVES = [
     "vc ded rn",
     "ded af",
     "ded in here",
+    # pronoun / bare-rn pack (2026-12-29): "It's so fucking dead rn"
+    # in #stoner-chat matched nothing -- pronoun subject + intensifiers
+    # + bare dead + rn was not covered.
+    "it's so fucking dead rn",
+    "it's dead",
+    "it's so dead rn",
+    "this is so dead",
+    "that is dead",
+    "so fucking dead rn",
+    "dead rn",
+    "ded rn",
+    "fucking dead rn",
+    "so dead rn",
 ]
 
 NEGATIVES = [
@@ -104,6 +117,11 @@ NEGATIVES = [
     "my phone ded",
     "dedicated to the grind",
     "whats dead may never die",
+    # pronoun / bare-rn pack negatives: intensifier sense + laughing sense
+    "this is dead serious",
+    "it's dead serious",
+    "i'm so dead",
+    "that clip got me dead",
 ]
 
 
