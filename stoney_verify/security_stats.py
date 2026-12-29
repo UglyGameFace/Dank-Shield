@@ -695,19 +695,28 @@ def _format_live_count(value: Optional[int], number_style: str = "compact") -> s
 
 
 def _guild_member_count(guild: discord.Guild) -> Optional[int]:
-    """Return Discord's guild member total without trusting a partial member cache."""
+    """Return the guild member total from the most authoritative source held.
+
+    When the guild is chunked, the cached member list is complete, so its
+    length is the truth. ``guild.member_count`` is only maintained
+    incrementally from gateway events and can drift from the real list
+    (e.g. a join/leave landing while the bot is restarting), and neither
+    Repair nor the periodic refresh could ever correct that drift while
+    the counter was sourced from it. When the guild is not chunked the
+    member list may be partial, so ``member_count`` governs there.
+    """
+    try:
+        if bool(getattr(guild, "chunked", False)):
+            return max(0, len(list(getattr(guild, "members", []) or [])))
+    except Exception:
+        pass
+
     try:
         raw = getattr(guild, "member_count", None)
         if raw is not None and not isinstance(raw, bool):
             count = int(raw)
             if count >= 0:
                 return count
-    except Exception:
-        pass
-
-    try:
-        if bool(getattr(guild, "chunked", False)):
-            return max(0, len(list(getattr(guild, "members", []) or [])))
     except Exception:
         pass
     return None
