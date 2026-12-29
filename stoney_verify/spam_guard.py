@@ -7,6 +7,7 @@ import random
 import re
 import secrets
 import time
+import uuid
 from collections import deque
 from datetime import datetime, timedelta, timezone
 from typing import Any, Deque, Dict, List, Optional, Set, Tuple
@@ -2495,6 +2496,144 @@ async def _record_security_behavior_for_incident(
         return {}
 
 
+# ---------------------------------------------------------------------------
+# Duplicate-only burst softening (owner-approved 2026-12-29)
+#
+# A burst whose ONLY evidence is repeated messages — no links, no invites,
+# one channel — is a warning-level offence the first time: delete + warn.
+# The configured punishment applies only on a repeat burst inside the warn
+# window, or immediately when a burst carries links/invites. The warn is
+# recorded in the durable `warns` table (the same table the mod-log member
+# history reads as "Prior warnings"); an in-process memory copy keeps the
+# escalation working if the database write fails.
+# ---------------------------------------------------------------------------
+
+SPAM_GUARD_WARNS_TABLE = "warns"
+DUPLICATE_BURST_WARN_REASON_PREFIX = "Spam guard: duplicate message burst"
+DUPLICATE_BURST_WARN_WINDOW_SECONDS = 24 * 60 * 60
+
+_DUPLICATE_BURST_WARN_MEMORY: Dict[Tuple[int, int], float] = {}
+
+
+def _count_recent_spam_guard_warns_sync(
+    guild_id: int,
+    user_id: int,
+    *,
+    cutoff_iso: str,
+) -> int:
+    """Count this member's SpamGuard duplicate-burst warns since the cutoff.
+
+    Fail-soft: any database problem reads as zero prior warns, which takes
+    the softened path — never a punishment on an unproven repeat.
+    """
+    sb = _sb()
+    if sb is None:
+        return 0
+    try:
+        res = (
+            sb.table(SPAM_GUARD_WARNS_TABLE)
+            .select("reason,created_at")
+            .eq("guild_id", str(int(guild_id)))
+            .eq("user_id", str(int(user_id)))
+            .gte("created_at", str(cutoff_iso))
+            .order("created_at", desc=True)
+            .limit(100)
+            .execute()
+        )
+    except Exception as e:
+        _debug(
+            f"duplicate-burst warn lookup failed guild={guild_id} "
+            f"user={user_id} error={repr(e)}"
+        )
+        return 0
+    count = 0
+    for row in getattr(res, "data", None) or []:
+        if isinstance(row, dict) and str(row.get("reason") or "").startswith(
+            DUPLICATE_BURST_WARN_REASON_PREFIX
+        ):
+            count += 1
+    return count
+
+
+def _insert_spam_guard_warn_sync(
+    *,
+    guild_id: int,
+    user_id: int,
+    username: str,
+    reason: str,
+) -> bool:
+    """Insert one row into the durable `warns` table. Fail-soft."""
+    sb = _sb()
+    if sb is None:
+        return False
+    payload = {
+        "id": str(uuid.uuid4()),
+        "guild_id": str(int(guild_id)),
+        "user_id": str(int(user_id)),
+        "username": str(username or "")[:200],
+        "reason": str(reason or "")[:1000],
+        "source_message": "spam_guard",
+        "created_at": _now_utc().isoformat(),
+    }
+    try:
+        sb.table(SPAM_GUARD_WARNS_TABLE).insert(payload).execute()
+        return True
+    except Exception as e:
+        _debug(
+            f"spam guard warn insert failed guild={guild_id} "
+            f"user={user_id} error={repr(e)}"
+        )
+        return False
+
+
+async def _recent_duplicate_burst_warn(guild_id: int, user_id: int) -> bool:
+    """True when this member already has a duplicate-burst warn in window."""
+    key = (int(guild_id), int(user_id))
+    last_warn_at = float(_DUPLICATE_BURST_WARN_MEMORY.get(key, 0.0) or 0.0)
+    if last_warn_at and (time.time() - last_warn_at) < DUPLICATE_BURST_WARN_WINDOW_SECONDS:
+        return True
+    cutoff_iso = (
+        _now_utc() - timedelta(seconds=DUPLICATE_BURST_WARN_WINDOW_SECONDS)
+    ).isoformat()
+    try:
+        count = await asyncio.to_thread(
+            _count_recent_spam_guard_warns_sync,
+            int(guild_id),
+            int(user_id),
+            cutoff_iso=cutoff_iso,
+        )
+    except Exception:
+        count = 0
+    return count > 0
+
+
+async def _record_spam_guard_warn(
+    *,
+    guild: discord.Guild,
+    member: discord.Member,
+    reason: str,
+) -> None:
+    """Record a SpamGuard warn: memory first (never lost), then durable."""
+    key = (int(guild.id), int(member.id))
+    _DUPLICATE_BURST_WARN_MEMORY[key] = time.time()
+    if len(_DUPLICATE_BURST_WARN_MEMORY) > 4096:
+        cutoff = time.time() - DUPLICATE_BURST_WARN_WINDOW_SECONDS
+        for stale_key in [
+            k for k, ts in _DUPLICATE_BURST_WARN_MEMORY.items() if ts < cutoff
+        ]:
+            _DUPLICATE_BURST_WARN_MEMORY.pop(stale_key, None)
+    try:
+        await asyncio.to_thread(
+            _insert_spam_guard_warn_sync,
+            guild_id=int(guild.id),
+            user_id=int(member.id),
+            username=str(member),
+            reason=reason,
+        )
+    except Exception:
+        pass
+
+
 async def _send_modlog_embed(
     guild: discord.Guild,
     embed: discord.Embed,
@@ -3154,6 +3293,34 @@ async def handle_incoming_spam_message(message: discord.Message) -> bool:
                     recent_member=recently_joined_or_created(member),
                 )
 
+            # Owner-approved softening (2026-12-29): a duplicate-only burst
+            # — repeated messages with zero link/invite evidence in a single
+            # channel — is delete + warn on the first offence. The configured
+            # punishment applies only on a repeat burst inside the 24h warn
+            # window, or immediately when a burst carries links/invites.
+            duplicate_only_burst = (
+                fired_duplicate_rule
+                and not any((
+                    fired_invite_rule, fired_everyone_rule, fired_url_rule,
+                    fired_channel_flood_rule, fired_content_rule,
+                    fired_threat_rule,
+                ))
+                and invite_message_recent_count == 0
+                and total_blocked_invites == 0
+                and url_message_recent_count == 0
+                and channel_count <= 1
+            )
+            softened_duplicate_warn = False
+            if (
+                duplicate_only_burst
+                and _normalize_mode(enforcement_settings.get("mode"))
+                in {"timeout", "quarantine", "kick", "ban"}
+                and not await _recent_duplicate_burst_warn(guild.id, member.id)
+            ):
+                softened_duplicate_warn = True
+                enforcement_settings = dict(enforcement_settings)
+                enforcement_settings["mode"] = "delete_only"
+
             cleanup_refs: List[Dict[str, Any]] = []
             delete_count = 0
 
@@ -3176,16 +3343,35 @@ async def handle_incoming_spam_message(message: discord.Message) -> bool:
                     reason="Spam guard cleanup",
                 )
 
-            action_taken, quarantine_case = await _apply_mode_action(
-                guild=guild,
-                member=member,
-                settings=enforcement_settings,
-                reason=(
-                    "Spam guard: suspicious single promotional message"
-                    if fired_content_rule and not other_rules_fired
-                    else "Spam guard: probable spam burst"
-                ),
-            )
+            if softened_duplicate_warn:
+                action_taken, quarantine_case = "warn", None
+                await _record_spam_guard_warn(
+                    guild=guild,
+                    member=member,
+                    reason=(
+                        f"{DUPLICATE_BURST_WARN_REASON_PREFIX} — first offence "
+                        "inside 24h: burst messages deleted and a warning "
+                        "issued; the configured punishment applies on a "
+                        "repeat burst"
+                    ),
+                )
+                reasons = [
+                    *reasons,
+                    "duplicate-only burst (no links/invites, one channel) — "
+                    "first offence inside 24h, softened to delete + warn; "
+                    "the configured action applies on a repeat burst",
+                ]
+            else:
+                action_taken, quarantine_case = await _apply_mode_action(
+                    guild=guild,
+                    member=member,
+                    settings=enforcement_settings,
+                    reason=(
+                        "Spam guard: suspicious single promotional message"
+                        if fired_content_rule and not other_rules_fired
+                        else "Spam guard: probable spam burst"
+                    ),
+                )
 
             try:
                 from .security_stats import record_spam_guard_action
