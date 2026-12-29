@@ -274,6 +274,33 @@ def test_unavailable_authoritative_live_counts_render_as_na_not_false_zero() -> 
     assert names["closed_tickets"] == "✅ Closed Tickets: N/A"
 
 
+def test_member_count_uses_chunked_member_list_over_drifted_total() -> None:
+    members = [object()] * 216
+    # Chunked guild: the real member list is truth, even when the
+    # incrementally-maintained member_count has drifted below it.
+    assert (
+        security_stats._guild_member_count(
+            SimpleNamespace(member_count=215, chunked=True, members=members)
+        )
+        == 216
+    )
+    # Drift the other way (leave during a restart): the list still wins.
+    # max() of the two would bake this error in instead.
+    assert (
+        security_stats._guild_member_count(
+            SimpleNamespace(member_count=217, chunked=True, members=members)
+        )
+        == 216
+    )
+    # Not chunked: the member list may be partial, so member_count governs.
+    assert (
+        security_stats._guild_member_count(
+            SimpleNamespace(member_count=215, chunked=False, members=members)
+        )
+        == 215
+    )
+
+
 def test_member_count_prefers_discord_total_and_only_uses_complete_cache_fallback() -> None:
     assert security_stats._guild_member_count(SimpleNamespace(member_count=65)) == 65
     assert (
