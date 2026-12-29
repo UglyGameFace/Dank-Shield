@@ -1146,6 +1146,55 @@ def _extract_info_guarded_sync(canonical_url: str) -> Any:
     return info
 
 
+# The pinned Threads extractor's unverified mode: on a /share/ page whose
+# og:url does not identify a post, it falls back to the first video on the
+# page and says so through this warning. That fallback must never reach a
+# member (the page is full of unrelated recommendations), so for Threads
+# /share/ extractions the warning is captured and treated as unresolved.
+_THREADS_SHARE_FALLBACK_WARNING = "Could not determine which post this link points to"
+_THREADS_SHARE_PATH_RE = re.compile(r"^/share/[A-Za-z0-9_-]+/?$", re.IGNORECASE)
+
+
+class _WarningLog:
+    """Minimal yt-dlp logger that only records warnings for later checks."""
+
+    def __init__(self) -> None:
+        self.warnings: list[str] = []
+
+    def debug(self, message: Any, *args: Any, **kwargs: Any) -> None:
+        pass
+
+    def info(self, message: Any, *args: Any, **kwargs: Any) -> None:
+        pass
+
+    def warning(self, message: Any, *args: Any, **kwargs: Any) -> None:
+        self.warnings.append(str(message))
+
+    def error(self, message: Any, *args: Any, **kwargs: Any) -> None:
+        pass
+
+
+def _is_threads_share_url(value: str) -> bool:
+    if provider_for_url(value) != "threads":
+        return False
+    parsed = _parsed_http_url(value)
+    if parsed is None:
+        return False
+    return bool(_THREADS_SHARE_PATH_RE.fullmatch(str(parsed.path or "")))
+
+
+def _threads_share_verdict(info: Any, warnings: list[str]) -> Any:
+    """Reject a Threads /share/ extraction the extractor could not verify.
+
+    With a usable og:url the pinned extractor exact-matches that post and
+    stays silent; without one it warns and guesses. Only the silent,
+    verified result may pass.
+    """
+    if any(_THREADS_SHARE_FALLBACK_WARNING in warning for warning in warnings):
+        return ExtractionFailure("short_share_unresolved")
+    return info
+
+
 def _extract_info_sync(canonical_url: str, provider: str = "") -> Any:
     try:
         import yt_dlp
@@ -1172,6 +1221,13 @@ def _extract_info_sync(canonical_url: str, provider: str = "") -> Any:
     }
     if js_runtime:
         options["js_runtimes"] = {js_runtime: {}}
+    # Threads /share/ extractions carry a warning capture so the unverified
+    # first-video fallback can be rejected after the run (see
+    # _threads_share_verdict). All other extractions keep the default
+    # warning behaviour untouched.
+    warning_log = _WarningLog() if _is_threads_share_url(canonical_url) else None
+    if warning_log is not None:
+        options["logger"] = warning_log
 
     def _run(extra_options: Optional[Mapping[str, Any]] = None) -> Any:
         merged = dict(options)
@@ -1208,9 +1264,12 @@ def _extract_info_sync(canonical_url: str, provider: str = "") -> Any:
             # fail open to a direct attempt so a dead proxy never makes
             # things worse than having no proxy configured at all.
     try:
-        return _run()
+        info = _run()
     except Exception as exc:
         return ExtractionFailure(_classify_extraction_failure(exc))
+    if warning_log is not None:
+        return _threads_share_verdict(info, warning_log.warnings)
+    return info
 
 
 def _health_bucket(provider: str) -> dict[str, Any]:
@@ -1340,6 +1399,26 @@ async def _resolve_extracted(
         # Keep the real provider title with the already-cached resolution.
         # No second extractor request is needed for Discord presentation.
         resolution = replace(resolution, title=title_from_extraction(info))
+        if provider == "threads" and _is_threads_share_url(canonical):
+            # The extractor resolved the opaque /share/ token to a verified
+            # post. Identity and canonical URL must name that post, not the
+            # token, so dedupe/caching match a direct post link.
+            extracted_code = _safe_str(info.get("id")) if isinstance(info, Mapping) else ""
+            updates: dict[str, str] = {}
+            if extracted_code:
+                updates["identity"] = f"threads:{extracted_code}"
+            webpage = canonicalize_media_url(
+                _safe_str(info.get("webpage_url")) if isinstance(info, Mapping) else ""
+            )
+            webpage_parsed = _parsed_http_url(webpage)
+            if (
+                provider_for_url(webpage) == "threads"
+                and webpage_parsed is not None
+                and _THREADS_POST_PATH_RE.fullmatch(str(webpage_parsed.path or ""))
+            ):
+                updates["canonical_url"] = webpage
+            if updates:
+                resolution = replace(resolution, **updates)
         if resolution.source_url != source_url:
             resolution = replace(resolution, source_url=source_url)
 
@@ -1398,14 +1477,18 @@ async def resolve_media_url(value: str, *, max_bytes: int) -> MediaResolution:
         elif provider == "threads" and not re.fullmatch(
             r"/t/[A-Za-z0-9_-]+/?", str(urlsplit(canonical).path or ""), re.IGNORECASE
         ):
-            # /share/ tokens do not identify a post. Without an explicit target,
-            # the extractor could accidentally return an unrelated recommendation.
-            # /t/<code>, however, identifies the exact shortcode and the plugin
-            # enforces that code even when the redirect is unavailable.
-            return MediaResolution(
-                source_url=source, canonical_url=canonical, identity=identity,
-                provider=provider, delivery="link", reason="short_share_unresolved",
-            )
+            # /share/ tokens do not identify a post, so this used to stop here
+            # with short_share_unresolved. The pinned Threads extractor can
+            # identify the post itself: it reads the target from the page's
+            # og:url and exact-matches that post, failing when the target is
+            # absent. Its one unsafe mode — no og:url, where it would fall
+            # back to the first video on the page — is rejected inside
+            # _extract_info_sync, which turns the extractor's own
+            # "could not determine which post" warning into
+            # short_share_unresolved. Let extraction run: an unverified
+            # result can never reach delivery. /t/<code> links need none of
+            # this; the code in the URL is the exact shortcode.
+            pass
 
     if provider == "direct":
         if is_safe_media_download_url(canonical):
