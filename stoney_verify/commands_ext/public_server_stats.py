@@ -28,6 +28,7 @@ from ..security_stats import (
     SECURITY_STATS_NUMBER_STYLE_KEY,
     SECURITY_STATS_PLACEMENT_KEY,
     SECURITY_STATS_VISIBLE_KEYS_KEY,
+    _find_owned_category,
     disable_security_stats_display,
     ensure_security_stats_display,
     refresh_security_stats_display,
@@ -102,16 +103,37 @@ def _tracked_category(guild: discord.Guild, cfg: Any) -> Optional[discord.Catego
     return None
 
 
+def _unlinked_category(guild: discord.Guild, cfg: Any) -> Optional[discord.CategoryChannel]:
+    """A stats display that exists in Discord but is not linked in config.
+
+    Design-styled displays created outside the tracked flow (or whose saved
+    IDs were lost) sit frozen: config says disabled, so nothing refreshes
+    them. Detecting one lets the panel offer adoption instead of pretending
+    the server simply has stats off.
+    """
+
+    if _cfg_bool(cfg, SECURITY_STATS_ENABLED_KEY, False):
+        return None
+    try:
+        found = _find_owned_category(guild, cfg)
+    except Exception:
+        return None
+    return found if isinstance(found, discord.CategoryChannel) else None
+
+
 def _center_embed(guild: discord.Guild, cfg: Any) -> discord.Embed:
     prefs = security_stats_preferences(cfg)
     enabled = _cfg_bool(cfg, SECURITY_STATS_ENABLED_KEY, False)
     category = _tracked_category(guild, cfg)
+    unlinked = None if enabled else _unlinked_category(guild, cfg)
     visible = tuple(prefs["visible_keys"])
     health = (
         f"✅ Active in <#{int(category.id)}>"
         if enabled and category is not None else
         "⚠️ Display missing. Use Repair Display."
         if enabled else
+        f"⚠️ Unlinked display found in <#{int(unlinked.id)}>. Press **Enable Stats** to adopt it — no duplicate will be created."
+        if unlinked is not None else
         "⚪ Disabled"
     )
     embed = discord.Embed(
@@ -121,7 +143,7 @@ def _center_embed(guild: discord.Guild, cfg: Any) -> discord.Embed:
             "Choose what to change below. Counters remain owned by Server Stats; "
             "Server Design only supplies their optional style."
         ),
-        color=discord.Color.green() if enabled and category is not None else discord.Color.gold() if enabled else discord.Color.blurple(),
+        color=discord.Color.green() if enabled and category is not None else discord.Color.gold() if enabled or unlinked is not None else discord.Color.blurple(),
     )
     embed.add_field(
         name="Current display",

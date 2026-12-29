@@ -13,6 +13,7 @@ pattern. Members can see the counters but cannot connect to them.
 
 import asyncio
 import time
+import unicodedata
 from dataclasses import dataclass
 from typing import Any, Dict, Mapping, Optional, Tuple
 
@@ -1062,12 +1063,46 @@ def _stats_counts(cfg: Any) -> Dict[str, int]:
         return dict(DEFAULT_SECURITY_STATS)
 
 
+def _stat_text_fingerprint(value: Any) -> str:
+    """Fold a channel/category name to plain tokens for ownership matching.
+
+    Server Design styling rewrites names with mathematical unicode letters,
+    frames and alternate separators (e.g. "✦──── 🛡️ 𝖽𝖺𝗇𝗄-𝗌𝗁𝗂𝖾𝗅𝖽-𝗌𝗍𝖺𝗍𝗌 ────✦",
+    "🛡️ | 𝗌𝗉𝖺𝗆𝗀𝗎𝖺𝗋𝖽-𝗈𝗇𝗅𝗂𝗇𝖾"). NFKC folding plus decoration stripping maps
+    those back to the same tokens as the plain names, so a design-styled
+    display is recognised as the same display instead of being orphaned.
+    """
+
+    text = unicodedata.normalize("NFKC", str(value or "")).casefold()
+    return " ".join(
+        "".join(char if char.isalnum() else " " for char in text).split()
+    )
+
+
+def _stat_label_fingerprint(key: str) -> str:
+    metric = SECURITY_STATS_METRICS.get(str(key or ""))
+    return _stat_text_fingerprint(metric.label) if metric is not None else ""
+
+
+def _channel_matches_stat_key_fuzzy(name: Any, key: str) -> bool:
+    label = _stat_label_fingerprint(key)
+    if not label:
+        return False
+    fingerprint = _stat_text_fingerprint(name)
+    return fingerprint == label or fingerprint.startswith(label + " ")
+
+
+def _looks_like_stats_category_name(name: Any) -> bool:
+    return "dank shield stats" in _stat_text_fingerprint(name)
+
+
 def _category_has_stats_evidence(
     category: discord.CategoryChannel,
     preferences: Mapping[str, Any],
 ) -> bool:
     try:
-        for channel in list(getattr(category, "voice_channels", []) or []):
+        channels = list(getattr(category, "voice_channels", []) or [])
+        for channel in channels:
             name = str(getattr(channel, "name", "") or "")
             for key, default_prefix in STAT_CHANNEL_PREFIXES.items():
                 prefixes = [
@@ -1077,6 +1112,18 @@ def _category_has_stats_evidence(
                 ]
                 if any(name.startswith(prefix) for prefix in prefixes):
                     return True
+        # Design-styled names defeat the exact prefixes above; require
+        # several distinct counters to match fuzzily before claiming a
+        # category, so a random voice category is never adopted.
+        fuzzy_keys = {
+            key
+            for channel in channels
+            for key in STAT_CHANNEL_PREFIXES
+            if _channel_matches_stat_key_fuzzy(
+                getattr(channel, "name", ""), key
+            )
+        }
+        return len(fuzzy_keys) >= 3
     except Exception:
         return False
     return False
@@ -1131,6 +1178,16 @@ def _find_owned_category(
             and _category_has_stats_evidence(category, preferences)
         ):
             return category
+    # Recovery: a design-styled display (framed/stylised category name and
+    # counter names) matches none of the exact names above. Adopt it when
+    # its folded name still reads as the stats category AND its channels
+    # carry real counter evidence, instead of creating a duplicate display
+    # and leaving the existing one frozen forever.
+    for category in list(getattr(guild, "categories", []) or []):
+        if _looks_like_stats_category_name(
+            getattr(category, "name", "")
+        ) and _category_has_stats_evidence(category, preferences):
+            return category
     return None
 
 
@@ -1166,6 +1223,12 @@ def _find_existing_stat_channel(
     for channel in list(getattr(category, "voice_channels", []) or []):
         name = str(getattr(channel, "name", "") or "")
         if any(name.startswith(prefix) for prefix in prefixes):
+            return channel
+    # Design-styled counter names (e.g. "🛡️ | 𝗌𝗉𝖺𝗆𝗀𝗎𝖺𝗋𝖽-𝗈𝗇𝗅𝗂𝗇𝖾") match no
+    # exact prefix; fall back to the folded label fingerprint so an existing
+    # display's channels are re-used instead of duplicated.
+    for channel in list(getattr(category, "voice_channels", []) or []):
+        if _channel_matches_stat_key_fuzzy(getattr(channel, "name", ""), key):
             return channel
     return None
 
@@ -1759,9 +1822,16 @@ def _looks_like_cached_stats_category(category: Any) -> bool:
     try:
         if str(getattr(category, "name", "") or "") == SECURITY_STATS_CATEGORY_NAME:
             return True
+        if _looks_like_stats_category_name(getattr(category, "name", "")):
+            return True
         for channel in list(getattr(category, "voice_channels", []) or []):
             name = str(getattr(channel, "name", "") or "")
             if any(name.startswith(prefix) for prefix in STAT_CHANNEL_PREFIXES.values()):
+                return True
+            if any(
+                _channel_matches_stat_key_fuzzy(name, key)
+                for key in STAT_CHANNEL_PREFIXES
+            ):
                 return True
     except Exception:
         return False
