@@ -229,12 +229,31 @@ _SUBJECT_PATTERNS = (
     re.compile(
         r"\bthis\s+(?:shit|shii)\s+(?:is\s+)?(?:so\s+)?(?:dead|ded)\b"
     ),
+    # Pronoun subjects: "it's so fucking dead rn", "it's dead",
+    # "this is so dead", "that is dead". The trailing lookahead keeps
+    # the intensifier sense ("this is dead serious") from firing.
+    re.compile(
+        r"\b(?:it|this|that)(?:'s|\s+is|\s+was)?\s+"
+        r"(?:(?:so|really|super|fucking|fuckin|hella)\s+)*"
+        r"(?:dead|ded)\b"
+        r"(?!\s+(?:serious|tired|ass|wrong|right|set)\b)"
+    ),
 )
 
 _STANDALONE_PATTERNS = (
     re.compile(r"\b(?:dead|ded)\s+(?:af|asf|asl)\b"),
     re.compile(r"\b(?:dead|ded)\s+as\s+hell\b"),
     re.compile(r"\b(?:dead|ded)\s+in\s+here\b"),
+    # "dead rn" / "ded rn" -- a bare right-now complaint.
+    re.compile(r"\b(?:dead|ded)\s+rn\b"),
+    # Intensifier-led bare complaints: "so fucking dead rn",
+    # "fucking dead rn", "so dead rn". Same intensifier-sense guard
+    # as the pronoun-subject pattern.
+    re.compile(
+        r"\b(?:so|fucking|fuckin|really|super)(?:\s+(?:so|fucking|fuckin|really|super))*\s+"
+        r"(?:dead|ded)(?:\s+rn)?\b"
+        r"(?!\s+(?:serious|tired|ass|wrong|right|set)\b)"
+    ),
 )
 
 # Slang / unrelated uses that must veto the *standalone* patterns. Subject
