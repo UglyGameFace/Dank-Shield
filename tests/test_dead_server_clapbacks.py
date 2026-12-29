@@ -88,6 +88,11 @@ POSITIVES = [
     "ded rn",
     "fucking dead rn",
     "so dead rn",
+    # attributive-guard pack (2026-12-29): pronoun + intensifier with
+    # no copula still fires -- the guard only blocks the bare
+    # pronoun + dead attributive use (see negatives below).
+    "this so dead",
+    "that fucking dead",
 ]
 
 NEGATIVES = [
@@ -122,6 +127,15 @@ NEGATIVES = [
     "it's dead serious",
     "i'm so dead",
     "that clip got me dead",
+    # attributive-guard pack (2026-12-29): pronoun + dead used as an
+    # adjective on a thing is NOT a server complaint -- never roast it.
+    "this dead battery",
+    "that dead plant",
+    "this dead phone",
+    # a dead thing with a bare-rn standalone shape: vetoed by the
+    # device/thing exclusion, not a server complaint.
+    "my phone is dead rn",
+    "the battery is dead rn",
 ]
 
 

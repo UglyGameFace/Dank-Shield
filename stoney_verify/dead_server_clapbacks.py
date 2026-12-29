@@ -230,10 +230,14 @@ _SUBJECT_PATTERNS = (
         r"\bthis\s+(?:shit|shii)\s+(?:is\s+)?(?:so\s+)?(?:dead|ded)\b"
     ),
     # Pronoun subjects: "it's so fucking dead rn", "it's dead",
-    # "this is so dead", "that is dead". The trailing lookahead keeps
-    # the intensifier sense ("this is dead serious") from firing.
+    # "this is so dead", "that is dead". A copula ('s/is/was) or at
+    # least one intensifier is REQUIRED between the pronoun and
+    # dead|ded, so the attributive sense ("this dead battery",
+    # "that dead plant") never fires -- that member is talking about
+    # a thing, not the server. The trailing lookahead keeps the
+    # intensifier sense ("this is dead serious") from firing.
     re.compile(
-        r"\b(?:it|this|that)(?:'s|\s+is|\s+was)?\s+"
+        r"\b(?:it|this|that)(?:'s|\s+is|\s+was|\s+(?:so|really|super|fucking|fuckin|hella))\s+"
         r"(?:(?:so|really|super|fucking|fuckin|hella)\s+)*"
         r"(?:dead|ded)\b"
         r"(?!\s+(?:serious|tired|ass|wrong|right|set)\b)"
@@ -267,6 +271,11 @@ _EXCLUSION_PATTERN = re.compile(
     r"|\b(?:got|had|has|gets)\s+me\s+(?:dead|ded)\b"
     r"|\bf(?:ell|allen)\s+(?:dead|ded)\b"
     r"|\b(?:dead|ded)\s+(?:af|asf|asl)\s+funny\b"
+    # A dead *thing*, not a dead server: "my phone is dead rn",
+    # "the battery is dead". Vetoes the standalone patterns (e.g.
+    # "dead rn") for device/thing subjects; server/chat/vc subjects
+    # are not in this list, so real complaints are untouched.
+    r"|\b(?:phone|battery|car|plant|laptop|controller|mic|headset|keyboard|mouse)\s+(?:is|'s)\s+(?:so\s+)?(?:dead|ded)\b"
 )
 
 
