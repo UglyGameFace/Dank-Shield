@@ -19,6 +19,7 @@ import discord
 from ..panel_lifecycle import PRIVATE_MENU_TTL_SECONDS
 from ..ui.picker import DankPickerView, DankRoleSelect, make_choice
 from .. import anti_nuke as anti_nuke_service
+from .. import panic_mode_runtime
 
 from ..guild_config import get_guild_config, invalidate_guild_config, upsert_guild_config
 from ..interaction_guard import log_interaction_failure, run_guarded_interaction, safe_send_interaction
@@ -501,7 +502,7 @@ _PROTECTION_SECTION_BUTTONS = {
     "antinuke": (
         "antinuke_toggle", "antinuke_mode", "antinuke_strict_lockdown",
         "antinuke_trusted", "antinuke_thresholds", "antinuke_preset",
-        "antinuke_restore_member",
+        "antinuke_restore_member", "panic_mode",
     ),
     "tools": ("voice_safety", "live_stats"),
 }
@@ -611,6 +612,7 @@ def _protection_embed(
                 f"Enabled: **{'Yes' if antinuke['antinuke_enabled'] else 'No'}**  •  "
                 f"Mode: **{antinuke['antinuke_mode']}**\n"
                 f"Strict Lockdown: **{'On' if _cfg_bool(antinuke, STRICT_LOCKDOWN_KEY, False) else 'Off'}**\n"
+                f"Panic mode: **{'ON — server locked down' if _cfg_bool(cfg, panic_mode_runtime.PANIC_ACTIVE_KEY, False) else 'Off'}**\n"
                 f"Permission health: **{'Ready' if not missing else 'Missing: ' + ', '.join(missing)}**\n"
                 f"Preset: **{anti_nuke_service.antinuke_preset_name(antinuke) or 'Custom'}**\n"
                 f"Window: **{antinuke['antinuke_window_seconds']}s**  •  "
@@ -1018,6 +1020,11 @@ def _decorate_quick_mode_buttons(view: discord.ui.View, cfg: Any, spam: dict[str
             child.label = f"Lockdown: {'ON' if strict_lockdown else 'OFF'}"
             child.style = discord.ButtonStyle.danger if strict_lockdown else discord.ButtonStyle.secondary
             child.emoji = "🔐" if strict_lockdown else "🔓"
+        elif custom_id == "dank_protection:panic_mode":
+            panic_on = _cfg_bool(cfg, panic_mode_runtime.PANIC_ACTIVE_KEY, False)
+            child.label = f"Panic mode: {'ON' if panic_on else 'OFF'}"
+            child.style = discord.ButtonStyle.danger if panic_on else discord.ButtonStyle.secondary
+            child.emoji = "🚨" if panic_on else "⚪"
         elif custom_id == "dank_protection:live_stats":
             live_stats_on = _cfg_bool(cfg, SECURITY_STATS_ENABLED_KEY, False)
             child.label = f"Server Stats: {'ON' if live_stats_on else 'SET UP'}"
@@ -1384,6 +1391,43 @@ async def _toggle_antinuke_strict_lockdown(interaction: discord.Interaction) -> 
             else "✅ Strict Lockdown is now **OFF**. Normal Contain remains active."
         ),
     )
+
+
+async def _toggle_panic_mode(interaction: discord.Interaction) -> None:
+    if not await _require_antinuke_owner(interaction):
+        return
+
+    guild = interaction.guild
+    if guild is None:
+        await _send_ephemeral(interaction, "❌ This must be used inside a server.")
+        return
+
+    state = await panic_mode_runtime.get_panic_state(int(guild.id))
+    if state["active"]:
+        result = await panic_mode_runtime.lift_panic_mode(guild, actor=interaction.user)
+        if result["status"] == "lifted":
+            note = (
+                "✅ Panic mode is now **OFF**. The exact previous @everyone channel "
+                f"permissions were restored in {result['channels_changed']} channel(s) "
+                "and invites are unpaused."
+            )
+        else:
+            note = "Panic mode could not be lifted. Nothing else was changed; press Refresh and try again."
+    else:
+        result = await panic_mode_runtime.engage_panic_mode(guild, actor=interaction.user)
+        if result["status"] == "engaged":
+            note = (
+                "🚨 Panic mode is now **ON**. @everyone can no longer post in channels "
+                "or join/speak in voice, and invites are paused. Press Panic mode again "
+                "to restore the exact previous channel permissions."
+            )
+            if result["failures"]:
+                note += f" ⚠️ {len(result['failures'])} channel(s) could not be updated: {', '.join(result['failures'])}."
+        elif result["status"] == "already_engaged":
+            note = "🚨 Panic mode is already **ON**. The original saved permissions are unchanged."
+        else:
+            note = "Panic mode could not be engaged. Nothing was changed; press Refresh and try again."
+    await _refresh_panel(interaction, content=note)
 
 
 async def _save_antinuke_trust_lists(
@@ -2830,6 +2874,23 @@ class ProtectionCenterView(discord.ui.View):
             "protection.antinuke.open_restore_member",
             action,
             defer=False,
+        )
+
+    # Decorator row is 3 only so the class-level layout fits Discord's
+    # five-per-row limit (row 4 already holds five AntiNuke buttons);
+    # ProtectionCenterView.__init__ re-rows visible items per section.
+    @discord.ui.button(label="Panic mode", emoji="⚪", style=discord.ButtonStyle.secondary, custom_id="dank_protection:panic_mode", row=3)
+    async def panic_mode_button(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
+        _ = button
+
+        async def action() -> None:
+            await _toggle_panic_mode(interaction)
+
+        await _guard_protection_action(
+            interaction,
+            "protection.panic_mode",
+            action,
+            defer=True,
         )
 
     @discord.ui.button(label="Refresh", emoji="🔄", style=discord.ButtonStyle.secondary, custom_id="dank_protection:refresh", row=3)
