@@ -389,6 +389,61 @@
       "retention_class": "member_preference",
       "historical_reuse": "Show long-lived levels, ranks, and leaderboards across restarts without recomputing from message history (which the bot does not store)",
       "review_interval_days": 180
+    },
+    "public.dank_social_follows": {
+      "feature": "Social / stream alerts: creators and feeds a guild follows, with poll schedule and per-feed failure backoff",
+      "owner": "stoney_verify.social_alerts_service",
+      "purpose": "Stores one follow row per (guild, source) so the alert poller knows what to fetch, when it is next due, and which item was newest at the last poll",
+      "stored_fields": [
+        "guild_id",
+        "source_type",
+        "source_key",
+        "feed_url",
+        "display_name",
+        "created_by",
+        "last_seen_item_id",
+        "last_polled_at",
+        "next_poll_after",
+        "consecutive_failures",
+        "last_error",
+        "created_at",
+        "updated_at"
+      ],
+      "contains_message_content": false,
+      "retention_rule": "Retain while the follow exists; the row and its seen-item ledger rows are deleted when a manager removes the follow or the guild's rows are purged on bot removal review",
+      "cleanup_interval_seconds": 86400,
+      "max_candidates_per_cleanup": 100,
+      "expiry_index": "idx_dank_social_follows_due",
+      "preserve_when": "The follow is still active in the guild",
+      "backup_class": "guild_configuration",
+      "migration": "postgres/migrations/202612300002_social_alerts.sql",
+      "retention_class": "guild_configuration",
+      "historical_reuse": "Resume polling exactly where the last poll left off after restarts, without re-posting old items",
+      "review_interval_days": 180
+    },
+    "public.dank_social_seen_items": {
+      "feature": "Social / stream alerts: per-item dedupe ledger (claim-before-post)",
+      "owner": "stoney_verify.social_alerts_service",
+      "purpose": "One row per item ever claimed for a follow; the atomic insert claim is what guarantees a new post or stream is alerted exactly once across re-polls and restarts",
+      "stored_fields": [
+        "guild_id",
+        "source_type",
+        "source_key",
+        "item_id",
+        "delivered",
+        "claimed_at"
+      ],
+      "contains_message_content": false,
+      "retention_rule": "Retain while the follow exists so old items are never re-alerted; rows are deleted with their follow when a manager removes it or the guild's rows are purged on bot removal review",
+      "cleanup_interval_seconds": 86400,
+      "max_candidates_per_cleanup": 100,
+      "expiry_index": "primary key (guild_id, source_type, source_key, item_id)",
+      "preserve_when": "The follow is still active in the guild",
+      "backup_class": "operational_counters",
+      "migration": "postgres/migrations/202612300002_social_alerts.sql",
+      "retention_class": "operational_control",
+      "historical_reuse": "Prove an item was already alerted (or claimed) so it is never posted twice; never used to infer anything about members",
+      "review_interval_days": 180
     }
   }
 }
