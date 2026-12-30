@@ -30,6 +30,48 @@ ANTINUKE_DEFAULTS: dict[str, Any] = {
     "antinuke_trusted_bot_ids": [],
 }
 
+# The six threshold fields a preset controls, in ANTINUKE_DEFAULTS order.
+ANTINUKE_PRESET_KEYS: tuple[str, ...] = (
+    "antinuke_window_seconds",
+    "antinuke_channel_delete_threshold",
+    "antinuke_role_delete_threshold",
+    "antinuke_ban_threshold",
+    "antinuke_kick_threshold",
+    "antinuke_webhook_create_threshold",
+)
+
+# Presets only set the thresholds above, which govern trusted/delegated
+# actors. Untrusted actors are always first-strike (threshold 1) in the
+# engine, under every preset. There is deliberately no stored preset key:
+# the current preset is derived from the saved thresholds, so the flat
+# threshold keys stay the single source of truth.
+ANTINUKE_PRESETS: dict[str, dict[str, int]] = {
+    "Balanced": {
+        "antinuke_window_seconds": 15,
+        "antinuke_channel_delete_threshold": 2,
+        "antinuke_role_delete_threshold": 2,
+        "antinuke_ban_threshold": 3,
+        "antinuke_kick_threshold": 3,
+        "antinuke_webhook_create_threshold": 2,
+    },
+    "Relaxed": {
+        "antinuke_window_seconds": 30,
+        "antinuke_channel_delete_threshold": 5,
+        "antinuke_role_delete_threshold": 5,
+        "antinuke_ban_threshold": 10,
+        "antinuke_kick_threshold": 10,
+        "antinuke_webhook_create_threshold": 5,
+    },
+    "Strict": {
+        "antinuke_window_seconds": 15,
+        "antinuke_channel_delete_threshold": 2,
+        "antinuke_role_delete_threshold": 2,
+        "antinuke_ban_threshold": 2,
+        "antinuke_kick_threshold": 2,
+        "antinuke_webhook_create_threshold": 2,
+    },
+}
+
 DANGEROUS_PERMISSION_NAMES: tuple[str, ...] = (
     "administrator",
     "manage_guild",
@@ -274,6 +316,21 @@ def normalize_antinuke_settings(cfg: Any) -> dict[str, Any]:
             )
         ),
     }
+
+
+def antinuke_preset_name(settings: Any) -> Optional[str]:
+    """Return the preset the settings exactly match, or None for custom.
+
+    Pure equality check against ANTINUKE_PRESETS over the preset keys,
+    after the same normalization applied to saved settings. Nothing is
+    stored: a guild whose thresholds match no preset is simply custom.
+    """
+
+    clean = normalize_antinuke_settings(settings or {})
+    for name, preset in ANTINUKE_PRESETS.items():
+        if all(clean[key] == preset[key] for key in ANTINUKE_PRESET_KEYS):
+            return name
+    return None
 
 
 async def get_antinuke_settings(

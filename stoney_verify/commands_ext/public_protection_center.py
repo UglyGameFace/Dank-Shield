@@ -500,7 +500,8 @@ _PROTECTION_SECTION_BUTTONS = {
     "spam": ("edit_spamguard",),
     "antinuke": (
         "antinuke_toggle", "antinuke_mode", "antinuke_strict_lockdown",
-        "antinuke_trusted", "antinuke_thresholds", "antinuke_restore_member",
+        "antinuke_trusted", "antinuke_thresholds", "antinuke_preset",
+        "antinuke_restore_member",
     ),
     "tools": ("voice_safety", "live_stats"),
 }
@@ -611,10 +612,13 @@ def _protection_embed(
                 f"Mode: **{antinuke['antinuke_mode']}**\n"
                 f"Strict Lockdown: **{'On' if _cfg_bool(antinuke, STRICT_LOCKDOWN_KEY, False) else 'Off'}**\n"
                 f"Permission health: **{'Ready' if not missing else 'Missing: ' + ', '.join(missing)}**\n"
+                f"Preset: **{anti_nuke_service.antinuke_preset_name(antinuke) or 'Custom'}**\n"
                 f"Window: **{antinuke['antinuke_window_seconds']}s**  •  "
                 f"Channel / role deletes: **{antinuke['antinuke_channel_delete_threshold']} / {antinuke['antinuke_role_delete_threshold']}**\n"
                 f"Mass bans / kicks: **{antinuke['antinuke_ban_threshold']} / {antinuke['antinuke_kick_threshold']}**  •  "
                 f"Webhook creates: **{antinuke['antinuke_webhook_create_threshold']}**\n"
+                "Presets set these thresholds for trusted/delegated actors only. "
+                "Untrusted actors are first-strike (threshold 1) under every preset.\n"
                 f"Trusted: **{len(antinuke['antinuke_trusted_user_ids'])} users**, "
                 f"**{len(antinuke['antinuke_trusted_role_ids'])} roles**, "
                 f"**{len(antinuke['antinuke_trusted_bot_ids'])} bots**"
@@ -1004,6 +1008,11 @@ def _decorate_quick_mode_buttons(view: discord.ui.View, cfg: Any, spam: dict[str
                 discord.ButtonStyle.danger
                 if antinuke["antinuke_mode"] == "contain"
                 else discord.ButtonStyle.secondary
+            )
+        elif custom_id == "dank_protection:antinuke_preset":
+            child.label = (
+                "Preset: "
+                f"{anti_nuke_service.antinuke_preset_name(antinuke) or 'Custom'}"
             )
         elif custom_id == "dank_protection:antinuke_strict_lockdown":
             child.label = f"Lockdown: {'ON' if strict_lockdown else 'OFF'}"
@@ -1868,6 +1877,117 @@ async def _open_antinuke_thresholds_modal(interaction: discord.Interaction) -> N
     await interaction.response.send_modal(AntiNukeThresholdsModal(settings))
 
 
+_ANTINUKE_PRESET_DESCRIPTIONS = {
+    "Balanced": "The default thresholds for trusted/delegated actors.",
+    "Relaxed": "Higher thresholds for trusted/delegated actors doing bulk cleanup.",
+    "Strict": "The lowest thresholds for trusted/delegated actors.",
+}
+
+
+async def _apply_antinuke_preset(interaction: discord.Interaction, preset_name: str) -> None:
+    if not await _require_antinuke_owner(interaction):
+        return
+
+    guild = interaction.guild
+    if guild is None:
+        await _send_ephemeral(interaction, "❌ This must be used inside a server.")
+        return
+
+    preset = anti_nuke_service.ANTINUKE_PRESETS.get(str(preset_name or ""))
+    if preset is None:
+        await _send_ephemeral(interaction, "❌ That AntiNuke preset is not available.")
+        return
+
+    # Only the existing flat threshold keys are written; no preset key is
+    # stored, so the thresholds stay the single source of truth.
+    saved = await anti_nuke_service.save_antinuke_settings(
+        int(guild.id),
+        dict(preset),
+    )
+    applied = anti_nuke_service.antinuke_preset_name(saved) or str(preset_name)
+    await _refresh_panel(
+        interaction,
+        content=(
+            f"✅ AntiNuke preset set to **{applied}**. These thresholds govern "
+            "trusted/delegated actors; untrusted actors stay first-strike "
+            "(threshold 1) under every preset."
+        ),
+        section="antinuke",
+    )
+
+
+class AntiNukePresetPickerView(DankPickerView):
+    """House picker for the AntiNuke threshold presets.
+
+    Picking a preset saves only that preset's flat threshold keys through
+    save_antinuke_settings and refreshes the AntiNuke section. Back returns
+    to the AntiNuke section untouched.
+    """
+
+    def __init__(self, *, author_id: int, settings: dict[str, Any]) -> None:
+        self.author_id = int(author_id)
+        current = anti_nuke_service.antinuke_preset_name(settings)
+
+        async def on_pick(interaction: discord.Interaction, value: str) -> None:
+            async def action() -> None:
+                await _apply_antinuke_preset(interaction, value)
+
+            await _guard_protection_action(
+                interaction, "protection.antinuke.preset", action, defer=True,
+            )
+
+        async def on_home(interaction: discord.Interaction) -> None:
+            await _refresh_panel(interaction, section="antinuke")
+
+        super().__init__(
+            author_id=self.author_id,
+            choices=[
+                make_choice(
+                    name,
+                    name,
+                    description=_ANTINUKE_PRESET_DESCRIPTIONS[name],
+                    default=(current == name),
+                )
+                for name in anti_nuke_service.ANTINUKE_PRESETS
+            ],
+            on_pick=on_pick,
+            custom_id="dank_protection:antinuke_preset:v1",
+            placeholder=f"Preset: {current or 'Custom'}",
+            title="AntiNuke Preset",
+            timeout=300,
+            on_home=on_home,
+            on_cancel=on_home,
+            home_label="Back",
+        )
+
+    async def interaction_check(self, interaction: discord.Interaction) -> bool:
+        if int(interaction.user.id) != self.author_id:
+            await safe_send_interaction(interaction, content="Open your own Protection Center with `/dank protection` so settings stay clear.", ephemeral=True, action_name="protection.owner_check")
+            return False
+        return True
+
+
+async def _open_antinuke_preset_picker(interaction: discord.Interaction) -> None:
+    if not await _require_antinuke_owner(interaction):
+        return
+
+    guild = interaction.guild
+    if guild is None:
+        await _send_ephemeral(interaction, "❌ This must be used inside a server.")
+        return
+
+    settings = await anti_nuke_service.get_antinuke_settings(int(guild.id))
+    message = getattr(interaction, "message", None)
+    embeds = getattr(message, "embeds", None) if message is not None else None
+    await interaction.response.edit_message(
+        embed=embeds[0] if embeds else None,
+        view=AntiNukePresetPickerView(
+            author_id=int(interaction.user.id),
+            settings=settings,
+        ),
+    )
+
+
 class SpamGuardSettingsModal(discord.ui.Modal):
     def __init__(self, spam: dict[str, Any]) -> None:
         super().__init__(title="Edit Spam Guard")
@@ -2410,6 +2530,7 @@ class _ProtectionSectionOpenButton(discord.ui.Button):
         )
 
 
+
 class ProtectionCenterView(discord.ui.View):
     def __init__(
         self,
@@ -2439,6 +2560,7 @@ class ProtectionCenterView(discord.ui.View):
             item = existing[f"dank_protection:{name}"]
             item.row = 1 + index // 4
             self.add_item(item)
+
 
         if self.degraded:
             for child in list(self.children):
@@ -2665,6 +2787,23 @@ class ProtectionCenterView(discord.ui.View):
         await _guard_protection_action(
             interaction,
             "protection.antinuke.open_thresholds",
+            action,
+            defer=False,
+        )
+
+    # Decorator row is 1 only so the class-level layout fits Discord's
+    # five-per-row limit (row 4 already holds five AntiNuke buttons);
+    # ProtectionCenterView.__init__ re-rows visible items per section.
+    @discord.ui.button(label="Preset", emoji="🎚️", style=discord.ButtonStyle.secondary, custom_id="dank_protection:antinuke_preset", row=1)
+    async def antinuke_preset_button(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
+        _ = button
+
+        async def action() -> None:
+            await _open_antinuke_preset_picker(interaction)
+
+        await _guard_protection_action(
+            interaction,
+            "protection.antinuke.open_preset",
             action,
             defer=False,
         )
