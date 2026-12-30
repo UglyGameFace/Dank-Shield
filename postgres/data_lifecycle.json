@@ -365,6 +365,30 @@
       "retention_class": "guild_configuration",
       "historical_reuse": "Rebuild a guild's structure after accidental deletion, raid damage or a failed redesign without re-creating channels and roles by hand",
       "review_interval_days": 180
+    },
+    "public.dank_member_levels": {
+      "feature": "Member leveling / XP: per-guild member XP totals, leaderboard, rank cards, and level role rewards",
+      "owner": "stoney_verify.leveling_service",
+      "purpose": "Stores one XP row per (guild, member) so chat activity earns XP under a 60-second anti-farm cooldown, levels and leaderboard ranks can be shown, and members can opt out of leveling",
+      "stored_fields": [
+        "guild_id",
+        "user_id",
+        "xp",
+        "last_award_at",
+        "opted_out",
+        "updated_at"
+      ],
+      "contains_message_content": false,
+      "retention_rule": "Retain while the member is in the guild and leveling history is wanted; a member's row is removed on their opt-out erasure request or the guild's rows are purged on bot removal review. XP totals are kept indefinitely by default because the leaderboard is a long-lived server record",
+      "cleanup_interval_seconds": 86400,
+      "max_candidates_per_cleanup": 100,
+      "expiry_index": "idx_dank_member_levels_guild_xp",
+      "preserve_when": "Member is still in the guild, or the guild keeps leveling enabled/history",
+      "backup_class": "member_engagement_record",
+      "migration": "postgres/migrations/202612300001_leveling.sql",
+      "retention_class": "member_preference",
+      "historical_reuse": "Show long-lived levels, ranks, and leaderboards across restarts without recomputing from message history (which the bot does not store)",
+      "review_interval_days": 180
     }
   }
 }
