@@ -1893,7 +1893,13 @@ def build_provider_result_embed(
             f"The provider check did not pass. Provider: **{provider_name}** · "
             f"Result: **declined** · Over 21: "
             f"{'yes' if over_21 is True else 'no' if over_21 is False else 'not confirmed'}"
-            + (f" · Reason category: `{decline_category}`" if decline_category else "")
+            + (
+                " · Reason: the provider gave no reason for this decline"
+                if decline_category == "provider_no_reason"
+                else f" · Reason category: `{decline_category}`"
+                if decline_category
+                else ""
+            )
             + (f" · {decided_at}" if decided_at else "")
             + (f" · ref `{session_ref}`" if session_ref else "")
             + "\n\n**Retry verification** runs the check again — if the first "

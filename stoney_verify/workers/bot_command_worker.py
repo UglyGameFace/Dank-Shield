@@ -2362,13 +2362,20 @@ async def execute_command(cmd: Dict[str, Any]):
         if ticket_id:
             await insert_ticket_note(
                 ticket_id=ticket_id,
-                staff_id=None,
+                # ticket_notes.staff_id is NOT NULL: a provider result has
+                # no staff author, so use the system provider actor id 0 —
+                # the same convention as _ProviderVerificationActor in
+                # verification_new/service.py (id 0, name system:provider:*).
+                # Passing None here failed every provider-result note with
+                # Postgres 23502 (ticket-0097, 2026-12-30).
+                staff_id="0",
                 staff_name=f"system:provider:{provider or 'unknown'}",
                 content=(
                     "Provider verification result received.\n"
                     f"Provider: {provider or 'unknown'}\n"
                     f"Result: {clean['result'] or 'unknown'}\n"
                     f"Over 21: {clean['over_21']}\n"
+                    f"Decline category: {clean['decline_category'] or 'n/a'}\n"
                     f"Session ref: {session_ref or 'n/a'}\n"
                     "No ID data was sent to staff."
                 ),

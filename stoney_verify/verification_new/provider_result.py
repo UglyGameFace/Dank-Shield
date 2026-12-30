@@ -43,6 +43,9 @@ DECLINE_CATEGORIES = (
     "face_mismatch",
     "liveness_failed",
     "aml_or_other",
+    # The provider declined and sent no reason code at all. Distinct from
+    # "unknown" (a code was sent but does not map to a known category).
+    "provider_no_reason",
     "unknown",
 )
 

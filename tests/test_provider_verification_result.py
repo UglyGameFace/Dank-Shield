@@ -251,3 +251,84 @@ def test_sibling_reuses_approval_core() -> None:
     staff = src.split("async def approve_verification(", 1)[1]
     staff = staff.split("class _ProviderVerificationActor", 1)[0]
     assert "enforce_staff=True" in staff
+
+
+# Regression (2026-12-29, ticket-0097): provider-result ticket note used
+# staff_id=None against a NOT NULL column (Postgres 23502), and declines
+# whose provider sent no reason must stay distinct from unmapped reasons.
+
+def test_provider_no_reason_category_survives_sanitize() -> None:
+    clean = pr.sanitize_provider_result_payload(
+        _payload(result="declined", over_21=False, decline_category="provider_no_reason")
+    )
+    assert clean["decline_category"] == "provider_no_reason"
+    # A garbage category still falls back to unknown.
+    bad = pr.sanitize_provider_result_payload(
+        _payload(result="declined", over_21=False, decline_category="not_a_category")
+    )
+    assert bad["decline_category"] == "unknown"
+
+
+def test_provider_no_reason_embed_says_provider_gave_no_reason() -> None:
+    embed = transcripts.build_provider_result_embed(
+        member_mention="<@333>",
+        provider="didit",
+        result="declined",
+        over_21=False,
+        decline_category="provider_no_reason",
+        decided_at="2026-12-29T00:00:00Z",
+        session_ref="sess_test_123",
+    )
+    blob = repr(embed.to_dict())
+    assert "the provider gave no reason" in blob
+    assert "provider_no_reason" not in blob
+
+
+def test_worker_provider_branch_note_uses_system_actor_id() -> None:
+    src = (ROOT / "stoney_verify" / "workers" / "bot_command_worker.py").read_text()
+    branch = src.split('action == "record_provider_verification_result"', 1)[1]
+    branch = branch.split('action == "repost_verify_ui"', 1)[0]
+    note_at = branch.index("insert_ticket_note(")
+    note_call = branch[note_at:note_at + 1200]
+    assert "staff_id=None" not in note_call.split("content=")[0]
+    # System provider actor convention: id 0 (see _ProviderVerificationActor).
+    assert 'staff_id="0"' in note_call
+
+
+def test_insert_ticket_note_with_system_actor_id_keeps_staff_id() -> None:
+    from stoney_verify.workers import bot_command_worker as worker
+
+    captured: dict = {}
+
+    class _FakeTable:
+        def insert(self, payload):
+            captured.update(payload)
+            return self
+
+        def execute(self):
+            return None
+
+    class _FakeSB:
+        def table(self, name):
+            assert name == "ticket_notes"
+            return _FakeTable()
+
+    async def _fake_run_db_op(_label, fn):
+        return fn()
+
+    orig_sb, orig_op = worker.get_supabase, worker._run_db_op
+    worker.get_supabase = lambda: _FakeSB()
+    worker._run_db_op = _fake_run_db_op
+    try:
+        asyncio.run(
+            worker.insert_ticket_note(
+                ticket_id="ticket-1",
+                staff_id="0",
+                staff_name="system:provider:didit",
+                content="Provider verification result received.",
+            )
+        )
+    finally:
+        worker.get_supabase, worker._run_db_op = orig_sb, orig_op
+    assert captured["staff_id"] == "0"
+    assert captured["staff_name"] == "system:provider:didit"
