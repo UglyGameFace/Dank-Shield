@@ -13,7 +13,7 @@ def test_every_protection_action_remains_in_a_short_section():
     groups = protection._PROTECTION_SECTION_BUTTONS
     mapped = [item for actions in groups.values() for item in actions]
     assert len(mapped) == len(set(mapped))
-    assert len(mapped) == 19
+    assert len(mapped) == 20
     assert {key for key, _, _ in protection._PROTECTION_SECTIONS} == set(groups)
     for section, labels in groups.items():
         view = protection.ProtectionCenterView(author_id=123, cfg={}, spam={}, section=section)
@@ -24,7 +24,9 @@ def test_every_protection_action_remains_in_a_short_section():
             "dank_protection:close",
             *(f"dank_protection:{label}" for label in labels),
         }
-        assert len(view.children) <= 9
+        # AntiNuke gained the preset picker button: 10 children there,
+        # every other section stays at 9 or fewer.
+        assert len(view.children) <= (10 if section == "antinuke" else 9)
         assert all(getattr(item, "row", 0) <= 4 for item in view.children)
         assert len(child_ids) == len(view.children)
 
