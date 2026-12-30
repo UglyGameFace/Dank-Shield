@@ -83,30 +83,31 @@ def _panel_embed(guild: discord.Guild, settings: SocialAlertsSettings, follows: 
         ),
         color=discord.Color.blurple(),
     )
-    embed.add_field(name="Alerts are", value="On ✅" if settings.enabled else "Off — a server manager can turn them on below.", inline=False)
     channel = guild.get_channel(int(settings.channel_id or 0))
-    embed.add_field(
-        name="Alerts go to",
-        value=channel.mention if isinstance(channel, discord.TextChannel) else "No channel set yet. Managers: `/dank alerts channel`",
-        inline=False,
-    )
     if follows is None:
-        embed.add_field(name="Following", value="Alert storage is not ready yet, so follows can't be listed.", inline=False)
+        following = ("Following", "Alert storage is not ready yet, so follows can't be listed.")
     elif follows:
         lines = [f"• {_source_label(follow)}" for follow in follows[:MAX_FOLLOWS_PER_GUILD]]
-        embed.add_field(name=f"Following ({len(follows)}/{MAX_FOLLOWS_PER_GUILD})", value="\n".join(lines), inline=False)
+        following = (f"Following ({len(follows)}/{MAX_FOLLOWS_PER_GUILD})", "\n".join(lines))
     else:
-        embed.add_field(name="Following", value="Nobody yet. Use the Follow button below or `/dank alerts follow`.", inline=False)
-    embed.add_field(
-        name="Twitch",
-        value=(
+        following = ("Following", "Nobody yet. Use the Follow button below or `/dank alerts follow`.")
+    fields = [
+        ("Alerts are", "On ✅" if settings.enabled else "Off — a server manager can turn them on below."),
+        (
+            "Alerts go to",
+            channel.mention if isinstance(channel, discord.TextChannel) else "No channel set yet. Managers: `/dank alerts channel`",
+        ),
+        following,
+        (
+            "Twitch",
             "Connected ✅ — Twitch follows alert when the streamer goes live."
             if twitch_configured() else
             "Not set up yet — Twitch needs its API credentials added to the bot before Twitch follows can alert. "
-            "Feed and YouTube follows work without them."
+            "Feed and YouTube follows work without them.",
         ),
-        inline=False,
-    )
+    ]
+    for name, value in fields:
+        embed.add_field(name=name, value=value, inline=False)
     embed.set_footer(text="Paste a feed link, a YouTube channel link or ID, or twitch:NAME to follow.")
     return embed
 
