@@ -12,7 +12,10 @@ That makes add and remove share one idempotent path:
 * no mapping + count reaches the threshold -> claim, then post once;
 * mapping exists -> EDIT the existing post with the current count;
 * count drops below the threshold after posting -> the post stays
-  (standard behaviour), only its displayed count is updated.
+  (standard behaviour), only its displayed count is updated — unless
+  the server opted in to delete-below-threshold, in which case the
+  saved post and its mapping row are deleted;
+* messages in channels on the server's ignore list never sync.
 
 Every failure is swallowed after a warning: starboard must never
 break other event handling, and missing permissions fail quietly.
@@ -30,6 +33,7 @@ from .starboard_service import (
     claim_post,
     complete_post,
     decide,
+    delete_post_mapping,
     effective_count,
     emoji_matches,
     first_image_url,
@@ -114,12 +118,24 @@ async def sync_starboard(bot: Any, guild: Any, channel: Any, message: Any, setti
         is_starboard_channel=int(getattr(channel, "id", 0) or 0) == int(settings.channel_id),
         source_nsfw=bool(getattr(channel, "nsfw", False)),
         starboard_nsfw=bool(getattr(starboard_channel, "nsfw", False)) if starboard_channel is not None else False,
+        source_channel_id=int(getattr(channel, "id", 0) or 0),
     )
     if decision.action == "skip":
         return "skip"
     if starboard_channel is None:
         logger.warning("starboard channel missing guild=%s channel=%s", guild_id, settings.channel_id)
         return "skip"
+    if decision.action == "delete":
+        try:
+            post = await starboard_channel.fetch_message(int(existing["starboard_message_id"]))
+            await post.delete()
+        except Exception as exc:  # already gone / no permission: still drop the mapping
+            logger.warning("starboard delete failed guild=%s message=%s: %s", guild_id, message.id, type(exc).__name__)
+        try:
+            await delete_post_mapping(guild_id, int(message.id))
+        except StarboardUnavailable:
+            pass
+        return "delete"
     if decision.action == "edit":
         try:
             post = await starboard_channel.fetch_message(int(existing["starboard_message_id"]))
@@ -134,7 +150,10 @@ async def sync_starboard(bot: Any, guild: Any, channel: Any, message: Any, setti
         return "edit"
     # post: claim first so concurrent events can never double-post
     try:
-        if not await claim_post(guild_id, int(message.id), int(getattr(channel, "id", 0) or 0), count):
+        if not await claim_post(
+            guild_id, int(message.id), int(getattr(channel, "id", 0) or 0), count,
+            author_id=int(getattr(message.author, "id", 0) or 0),
+        ):
             return "skip"  # another event claimed it first
     except StarboardUnavailable:
         return "skip"

@@ -106,10 +106,10 @@ class FakeStore:
         row = self.rows.get((guild_id, mid))
         return dict(row) if row else None
 
-    def claim(self, guild_id, mid, channel_id, count):
+    def claim(self, guild_id, mid, channel_id, count, author_id=0):
         if (guild_id, mid) in self.rows:
             return False
-        self.rows[(guild_id, mid)] = {"original_channel_id": channel_id, "starboard_message_id": 0, "star_count": count}
+        self.rows[(guild_id, mid)] = {"original_channel_id": channel_id, "starboard_message_id": 0, "star_count": count, "author_id": author_id}
         return True
 
     def complete(self, guild_id, mid, sid, count):
@@ -127,7 +127,7 @@ class FakeStore:
 def store(monkeypatch):
     fake = FakeStore()
     async def get(g, m): return fake.get(g, m)
-    async def claim(g, m, c, n): return fake.claim(g, m, c, n)
+    async def claim(g, m, c, n, author_id=0): return fake.claim(g, m, c, n, author_id)
     async def complete(g, m, s, n): return fake.complete(g, m, s, n)
     async def update(g, m, n): return fake.update(g, m, n)
     async def release(g, m): return fake.release(g, m)

@@ -67,7 +67,8 @@ HELP_GUIDES: dict[str, HelpGuide] = {
         "Messages that earn enough star reactions are saved to one channel, so the server's best posts are easy to find again.",
         ("Open Starboard to see whether the starboard is on, which channel it posts to, and how many stars a message needs.",
          "Members: react to a message with the star emoji — when it reaches the star count, it is posted to the starboard channel.",
-         "Server managers: turn the starboard on or off in the panel, pick the channel, and set the emoji and star count."),
+         "Server managers: turn the starboard on or off in the panel, pick the channel, set the emoji and star count, ignore channels that should never be starred, and choose whether a post is removed when its stars drop.",
+         "Anyone can press Stats in the panel for the most-starred posts and the members with the most stars, or Random Post to see a saved post again."),
         "One message is posted to the starboard once, when it first reaches the star count — extra stars don't post it again.",
         "The starboard does nothing until a server manager picks a channel for it; the panel says what is missing in plain words."),
     "giveaways": HelpGuide(
