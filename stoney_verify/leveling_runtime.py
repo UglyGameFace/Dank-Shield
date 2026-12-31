@@ -117,6 +117,17 @@ async def _announce_level_up(message: Any, member: Any, settings: Any, result: A
         )
 
 
+def _safe_get_member(guild: Any, user_id: Any) -> Any:
+    """guild.get_member that tolerates guilds without a member cache."""
+    getter = getattr(guild, "get_member", None)
+    if getter is None:
+        return None
+    try:
+        return getter(int(user_id))
+    except Exception:
+        return None
+
+
 async def on_message(message: discord.Message) -> None:
     guild = getattr(message, "guild", None)
     author = getattr(message, "author", None)
@@ -130,7 +141,7 @@ async def on_message(message: discord.Message) -> None:
         settings = settings_from_config(config)
         if not settings.enabled:
             return
-        member = author if isinstance(author, discord.Member) else guild.get_member(int(author.id))
+        member = author if isinstance(author, discord.Member) else _safe_get_member(guild, author.id)
         role_ids = [int(role.id) for role in getattr(member, "roles", None) or ()]
         channel_id = int(getattr(message.channel, "id", 0) or 0)
         if is_no_xp(settings, channel_id=channel_id, role_ids=role_ids):
@@ -144,10 +155,22 @@ async def on_message(message: discord.Message) -> None:
     except Exception as exc:  # never let leveling break message handling
         logger.warning("leveling award failed guild=%s: %s", guild.id, type(exc).__name__)
         return
+    if result.awarded:
+        # Economy (G8) earns HERE and nowhere else: this one award is
+        # the single earning event for both XP and currency, so the
+        # XP cooldown / opt-out / enable switch govern currency too.
+        # credit_for_xp_award itself checks the economy settings and
+        # never raises for economy storage problems.
+        try:
+            from .economy_service import credit_for_xp_award
+
+            await credit_for_xp_award(int(guild.id), int(author.id), config=config)
+        except Exception as exc:  # currency must never break XP
+            logger.warning("economy earn credit failed guild=%s: %s", guild.id, type(exc).__name__)
     if not result.awarded or result.new_level <= result.old_level:
         return
     if member is None:
-        member = author if isinstance(author, discord.Member) else guild.get_member(int(author.id))
+        member = author if isinstance(author, discord.Member) else _safe_get_member(guild, author.id)
     granted: list[str] = []
     if member is not None:
         granted = await _grant_rewards(member, settings, result)
