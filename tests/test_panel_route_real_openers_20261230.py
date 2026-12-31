@@ -1,0 +1,110 @@
+"""Regression tests for the 2026-12-30 "/dank levels did not respond" bug.
+
+Root cause (live logs, 2026-12-31 03:39 UTC): ``_route_feature`` imported
+``panel_command`` from the leveling / social-alerts / analytics modules and
+called it as a plain function — but the group decorator had already wrapped
+it into a discord.py ``Command`` object, which is not callable:
+``TypeError: 'Command' object is not callable`` before any response was
+sent, so Discord showed "The application did not respond".
+
+The discoverability tests that shipped with the routes patched
+``panel_command`` with an AsyncMock, which masked the bug. These tests
+deliberately do NOT patch the panel openers: they invoke the real route ->
+real opener chain the way the /dank levels|alerts|analytics shortcuts do,
+stubbing only the data layer, and assert an initial response is produced.
+"""
+from __future__ import annotations
+
+import asyncio
+import inspect
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, patch
+
+import discord
+from discord import app_commands
+
+from stoney_verify.commands_ext import public_analytics, public_leveling, public_social_alerts
+from stoney_verify.commands_ext import public_command_surface_v2 as surface
+
+
+def _fake_interaction() -> SimpleNamespace:
+    guild = SimpleNamespace(
+        id=1514374173517152418,
+        name="The 420 Lobby",
+        get_role=lambda _role_id: None,
+        get_channel=lambda _channel_id: None,
+        get_member=lambda _user_id: None,
+    )
+    response = SimpleNamespace(
+        is_done=lambda: False,
+        send_message=AsyncMock(),
+    )
+    return SimpleNamespace(
+        guild=guild,
+        user=SimpleNamespace(id=123456789),
+        response=response,
+        followup=SimpleNamespace(send=AsyncMock()),
+    )
+
+
+def test_panel_commands_are_commands_and_openers_are_plain_coroutines():
+    for module, command, opener in (
+        (public_leveling, public_leveling.panel_command, public_leveling.open_levels_panel),
+        (public_social_alerts, public_social_alerts.panel_command, public_social_alerts.open_social_alerts_panel),
+        (public_analytics, public_analytics.panel_command, public_analytics.open_analytics_panel),
+    ):
+        assert isinstance(command, app_commands.Command), module.__name__
+        assert inspect.iscoroutinefunction(opener), module.__name__
+        # The group command's callback is its own thin delegating function,
+        # not the opener itself.
+        assert inspect.iscoroutinefunction(command.callback), module.__name__
+        assert command.callback is not opener, module.__name__
+
+
+def test_levels_route_produces_initial_response_with_leveling_enabled():
+    async def run():
+        interaction = _fake_interaction()
+        config = {"leveling_settings_v1": {"enabled": True, "rewards": {}}}
+        with patch.object(public_leveling, "get_guild_config", new=AsyncMock(return_value=config)):
+            await surface._route_feature(interaction, "levels")
+        interaction.response.send_message.assert_awaited_once()
+        payload = interaction.response.send_message.await_args.kwargs
+        assert payload.get("embed") is not None
+        assert payload.get("view") is not None
+    asyncio.run(run())
+
+
+def test_social_alerts_route_produces_initial_response():
+    async def run():
+        interaction = _fake_interaction()
+        with patch.object(public_social_alerts, "get_guild_config", new=AsyncMock(return_value={})), \
+                patch.object(public_social_alerts, "list_follows", new=AsyncMock(return_value=[])):
+            await surface._route_feature(interaction, "social_alerts")
+        interaction.response.send_message.assert_awaited_once()
+        payload = interaction.response.send_message.await_args.kwargs
+        assert payload.get("embed") is not None
+        assert payload.get("view") is not None
+    asyncio.run(run())
+
+
+def test_analytics_route_produces_initial_response():
+    async def run():
+        interaction = _fake_interaction()
+        with patch.object(public_analytics, "rollup_recent", new=AsyncMock(return_value=None)), \
+                patch.object(public_analytics, "fetch_window", new=AsyncMock(return_value=([], []))):
+            await surface._route_feature(interaction, "analytics")
+        interaction.response.send_message.assert_awaited_once()
+        payload = interaction.response.send_message.await_args.kwargs
+        assert payload.get("embed") is not None
+    asyncio.run(run())
+
+
+def test_shortcut_levels_produces_initial_response():
+    """The exact path the owner pressed: /dank levels shortcut -> route -> panel."""
+    async def run():
+        interaction = _fake_interaction()
+        config = {"leveling_settings_v1": {"enabled": True, "rewards": {}}}
+        with patch.object(public_leveling, "get_guild_config", new=AsyncMock(return_value=config)):
+            await surface._shortcut_callback("levels")(interaction)
+        interaction.response.send_message.assert_awaited_once()
+    asyncio.run(run())

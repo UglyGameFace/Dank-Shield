@@ -22,9 +22,9 @@ from stoney_verify.help_guides import HELP_GUIDES
 from stoney_verify.navigation_registry import feature_by_key, search_features
 
 NEW_FEATURES = {
-    "levels": ("levels", "stoney_verify.commands_ext.public_leveling.panel_command"),
-    "social_alerts": ("alerts", "stoney_verify.commands_ext.public_social_alerts.panel_command"),
-    "analytics": ("analytics", "stoney_verify.commands_ext.public_analytics.panel_command"),
+    "levels": ("levels", "stoney_verify.commands_ext.public_leveling.open_levels_panel"),
+    "social_alerts": ("alerts", "stoney_verify.commands_ext.public_social_alerts.open_social_alerts_panel"),
+    "analytics": ("analytics", "stoney_verify.commands_ext.public_analytics.open_analytics_panel"),
 }
 
 

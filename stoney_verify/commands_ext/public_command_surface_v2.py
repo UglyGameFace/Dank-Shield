@@ -512,15 +512,18 @@ async def _route_feature(interaction: discord.Interaction, feature_key: str) -> 
         return await open_server_backups(interaction)
 
     if key == "levels":
-        from .public_leveling import panel_command as open_levels_panel
+        # Plain coroutine, NOT the group-decorated panel_command (a
+        # discord.py Command object, which is not callable — that was the
+        # 2026-12-30 "/dank levels did not respond" bug).
+        from .public_leveling import open_levels_panel
         return await open_levels_panel(interaction)
 
     if key == "social_alerts":
-        from .public_social_alerts import panel_command as open_social_alerts_panel
+        from .public_social_alerts import open_social_alerts_panel
         return await open_social_alerts_panel(interaction)
 
     if key == "analytics":
-        from .public_analytics import panel_command as open_analytics_panel
+        from .public_analytics import open_analytics_panel
         return await open_analytics_panel(interaction)
 
     if key == "verification":

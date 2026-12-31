@@ -501,6 +501,16 @@ RECENT_UPDATES: tuple[RecentFeatureUpdate, ...] = (
     # Help opens the guides. No destination was added, removed or
     # renamed — every button routes to the same canonical feature owner
     # as before — so no new entry here.
+    # 2026-12-30 (levels/alerts/analytics route fix): public_command_
+    # surface_v2.py changed only in _route_feature — the levels,
+    # social_alerts, and analytics routes now call the modules' plain
+    # open_*_panel coroutines instead of their group-decorated
+    # panel_command objects (discord.py Command objects are not callable;
+    # calling one raised TypeError before any response, so /dank levels,
+    # /dank alerts, and /dank analytics showed "The application did not
+    # respond"). No destination was added, removed or renamed, and no
+    # advertised feature changed — this repairs the already-advertised
+    # panels, so no new entry here.
     # 2026-11-28: unverified reminders, manual reminder sends, and the
     # after-final-reminder kick/ban were silently skipped for every server
     # using ID verification, because all four paths gated on Simple Verify.

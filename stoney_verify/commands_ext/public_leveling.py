@@ -193,8 +193,13 @@ class LevelingPanelView(discord.ui.View):
         )
 
 
-@levels_group.command(name="panel", description="Open the levels panel: leaderboard, rank cards, and settings.")
-async def panel_command(interaction: discord.Interaction) -> None:
+async def open_levels_panel(interaction: discord.Interaction) -> None:
+    """Plain panel opener — callable from other surfaces (e.g. /dank home routes).
+
+    ``panel_command`` below is a discord.py ``Command`` object once the
+    group decorator wraps it, so it is NOT callable as a plain function;
+    anything routing to this panel must call this coroutine instead.
+    """
     if interaction.guild is None:
         return await _reply(interaction, "Open this inside a server.")
     settings = await _load_settings(interaction.guild.id)
@@ -203,6 +208,11 @@ async def panel_command(interaction: discord.Interaction) -> None:
         embed=_panel_embed(interaction.guild, settings),
         view=LevelingPanelView(owner_id=interaction.user.id),
     )
+
+
+@levels_group.command(name="panel", description="Open the levels panel: leaderboard, rank cards, and settings.")
+async def panel_command(interaction: discord.Interaction) -> None:
+    return await open_levels_panel(interaction)
 
 
 @levels_group.command(name="leaderboard", description="Show this server's top members by XP.")
@@ -264,4 +274,4 @@ def register_public_leveling(bot: Any, tree: Any) -> None:
     _REGISTERED = True
 
 
-__all__ = ["levels_group", "register_public_leveling"]
+__all__ = ["levels_group", "open_levels_panel", "register_public_leveling"]
