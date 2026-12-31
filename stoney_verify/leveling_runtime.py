@@ -18,10 +18,19 @@ multiplier chain (channel, then highest role, then server-wide, times an
 active double-XP window). The level-up announcement goes where the
 settings say: the current channel (default), a DM to the member, a chosen
 channel, or nowhere (off) — using the custom message template when set.
+
+Voice sweep (Slice 6): reward roles are kept in sync by ONE function,
+:func:`sync_reward_roles`, used by the message flow, the voice flow,
+and the staff XP tools — stack mode grants every earned reward and
+(optionally, with remove-on-drop on) takes back rewards a drop
+disqualifies; replace mode always keeps only the highest earned
+reward. Every earned award (message or voice) also records its XP
+into the weekly gains table for the weekly leaderboard.
 """
 
 import logging
 import time
+from datetime import datetime, timezone
 from typing import Any
 
 import discord
@@ -32,8 +41,9 @@ from .leveling_service import (
     award_message_xp,
     effective_multiplier,
     is_no_xp,
+    record_weekly_gain,
     render_announce_message,
-    rewards_due,
+    reward_role_changes,
     settings_from_config,
 )
 
@@ -57,9 +67,21 @@ def role_grant_blocker(guild: Any, role: Any) -> str | None:
     return None
 
 
-async def _grant_rewards(member: Any, settings: Any, result: Any) -> list[str]:
+async def sync_reward_roles(member: Any, settings: Any, level: int) -> tuple[list[str], list[str]]:
+    """Bring a member's reward roles in line with their level.
+
+    The single role-sync path for message awards, voice awards, and
+    staff XP changes. Returns (granted role names, removed role
+    names). Grants honour the hierarchy/managed blockers; removals
+    only ever touch roles in the rewards map and only when the mode
+    or the remove-on-drop setting calls for them."""
     granted: list[str] = []
-    for _level, role_id in rewards_due(result.old_level, result.new_level, settings.rewards):
+    removed: list[str] = []
+    if not settings.rewards:
+        return granted, removed
+    held_ids = [int(role.id) for role in getattr(member, "roles", None) or ()]
+    to_add, to_remove = reward_role_changes(held_ids, int(level), settings)
+    for role_id in sorted(to_add):
         role = member.guild.get_role(int(role_id))
         blocker = role_grant_blocker(member.guild, role)
         if blocker is not None:
@@ -68,17 +90,27 @@ async def _grant_rewards(member: Any, settings: Any, result: Any) -> list[str]:
                 member.guild.id, member.id, role_id, blocker,
             )
             continue
-        if role in member.roles:
-            continue
         try:
-            await member.add_roles(role, reason=f"Level {_level} reward")
+            await member.add_roles(role, reason="Level reward")
             granted.append(role.name)
         except (discord.Forbidden, discord.HTTPException) as exc:
             logger.warning(
                 "leveling reward failed guild=%s user=%s role=%s: %s",
                 member.guild.id, member.id, role_id, type(exc).__name__,
             )
-    return granted
+    for role_id in sorted(to_remove):
+        role = member.guild.get_role(int(role_id))
+        if role is None or int(getattr(role, "id", 0)) == int(member.guild.id) or bool(getattr(role, "managed", False)):
+            continue
+        try:
+            await member.remove_roles(role, reason="Level reward no longer earned")
+            removed.append(role.name)
+        except (discord.Forbidden, discord.HTTPException) as exc:
+            logger.warning(
+                "leveling reward removal failed guild=%s user=%s role=%s: %s",
+                member.guild.id, member.id, role_id, type(exc).__name__,
+            )
+    return granted, removed
 
 
 async def _announce_level_up(message: Any, member: Any, settings: Any, result: Any, granted: list[str]) -> None:
@@ -156,6 +188,14 @@ async def on_message(message: discord.Message) -> None:
         logger.warning("leveling award failed guild=%s: %s", guild.id, type(exc).__name__)
         return
     if result.awarded:
+        # Weekly gains: earned XP only (staff corrections never land here).
+        try:
+            await record_weekly_gain(
+                int(guild.id), int(author.id),
+                amount=int(result.amount), day=datetime.now(timezone.utc).date(),
+            )
+        except Exception as exc:  # weekly board must never break XP
+            logger.warning("weekly gain record failed guild=%s: %s", guild.id, type(exc).__name__)
         # Economy (G8) earns HERE and nowhere else: this one award is
         # the single earning event for both XP and currency, so the
         # XP cooldown / opt-out / enable switch govern currency too.
@@ -173,7 +213,7 @@ async def on_message(message: discord.Message) -> None:
         member = author if isinstance(author, discord.Member) else _safe_get_member(guild, author.id)
     granted: list[str] = []
     if member is not None:
-        granted = await _grant_rewards(member, settings, result)
+        granted, _removed = await sync_reward_roles(member, settings, result.new_level)
     await _announce_level_up(message, member, settings, result, granted)
 
 
@@ -188,4 +228,4 @@ def install_leveling_runtime(bot: Any) -> bool:
     return True
 
 
-__all__ = ["install_leveling_runtime", "on_message", "role_grant_blocker"]
+__all__ = ["install_leveling_runtime", "on_message", "role_grant_blocker", "sync_reward_roles"]

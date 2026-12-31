@@ -14,7 +14,11 @@ voice-activity hook in the codebase (voice state is owned by toke
 sessions and live captions — the leveling slice reached the same
 conclusion), so this slice ships message/join/leave aggregates and
 does not bolt a parallel voice tracker onto a session feature.
-(Voice minutes arrive with the deepening voice sweep, Slice 6.)
+Voice minutes DO arrive with the deepening voice sweep (Slice 6):
+the shared voice tracker credits whole minutes into
+``dank_analytics_voice_daily`` (per guild/day/channel/member) via
+:func:`add_voice_minutes`; the message/join/leave aggregates above
+stay exactly as they were.
 
 Deepening Slice 5 (2026-12-31) adds: lookback windows beyond 30 days
 (90 / 365 / all — the aggregates were always kept indefinitely, this
@@ -71,6 +75,7 @@ EVENTS_TABLE = "public.dank_analytics_events"
 DAILY_TABLE = "public.dank_analytics_daily"
 HOURLY_TABLE = "public.dank_analytics_hourly"
 MEMBER_DAILY_TABLE = "public.dank_analytics_member_daily"
+VOICE_DAILY_TABLE = "public.dank_analytics_voice_daily"
 GUILD_CHANNEL = 0  # channel_id of the guild-level daily row (joins/leaves)
 KIND_MESSAGE = "message"
 KIND_JOIN = "join"
@@ -358,7 +363,7 @@ def _validate_guild(guild_id: Any) -> int:
 def analytics_ready_sync() -> bool:
     try:
         with _connect() as db, db.cursor() as cur:
-            for table in (EVENTS_TABLE, DAILY_TABLE, HOURLY_TABLE, MEMBER_DAILY_TABLE):
+            for table in (EVENTS_TABLE, DAILY_TABLE, HOURLY_TABLE, MEMBER_DAILY_TABLE, VOICE_DAILY_TABLE):
                 cur.execute(
                     "select has_table_privilege(current_user, %s, 'SELECT') "
                     "and has_table_privilege(current_user, %s, 'INSERT') "
@@ -521,15 +526,92 @@ async def fetch_member_window(guild_id: int, *, days: int, now: datetime | None 
     return await asyncio.to_thread(_fetch_member_daily_sync, int(guild_id), since)
 
 
+# ---------------------------------------------------------------------------
+# Voice minutes (deepening Slice 6): fed by the shared voice tracker
+# ---------------------------------------------------------------------------
+
+def add_voice_minutes_sync(guild_id: int, day: date, channel_id: int, user_id: int, minutes: int) -> None:
+    """Accumulate whole voice minutes for one member in one channel-day."""
+    if int(minutes) <= 0:
+        return
+    try:
+        with _connect() as db, db.cursor() as cur:
+            cur.execute(
+                f"insert into {VOICE_DAILY_TABLE} (guild_id, day, channel_id, user_id, minutes) "
+                "values (%s, %s, %s, %s, %s) "
+                "on conflict (guild_id, day, channel_id, user_id) "
+                "do update set minutes = " + VOICE_DAILY_TABLE + ".minutes + excluded.minutes, updated_at = now()",
+                (int(guild_id), day, int(channel_id), int(user_id), int(minutes)),
+            )
+    except Exception as exc:
+        raise AnalyticsUnavailable("analytics storage not ready") from exc
+
+
+def _fetch_voice_daily_sync(guild_id: int, since: date) -> list[dict[str, Any]]:
+    try:
+        with _connect() as db, db.cursor() as cur:
+            cur.execute(
+                f"select day, channel_id, user_id, minutes from {VOICE_DAILY_TABLE} "
+                "where guild_id=%s and day>=%s order by day asc, channel_id asc, user_id asc",
+                (int(guild_id), since),
+            )
+            return [
+                {"day": r[0], "channel_id": int(r[1] or 0), "user_id": int(r[2] or 0), "minutes": int(r[3] or 0)}
+                for r in cur.fetchall()
+            ]
+    except Exception as exc:
+        raise AnalyticsUnavailable("analytics storage not ready") from exc
+
+
+def summarize_voice(voice_rows: Iterable[Mapping[str, Any]]) -> dict[str, Any]:
+    """Pure: total voice minutes, busiest voice channel, top member."""
+    total = 0
+    per_channel: dict[int, int] = {}
+    per_member: dict[int, int] = {}
+    for row in voice_rows:
+        minutes = int(row.get("minutes") or 0)
+        if minutes <= 0:
+            continue
+        total += minutes
+        channel_id = int(row.get("channel_id") or 0)
+        user_id = int(row.get("user_id") or 0)
+        if channel_id:
+            per_channel[channel_id] = per_channel.get(channel_id, 0) + minutes
+        if user_id:
+            per_member[user_id] = per_member.get(user_id, 0) + minutes
+    top_channel = max(per_channel.items(), key=lambda item: (item[1], -item[0]), default=None)
+    top_member = max(per_member.items(), key=lambda item: (item[1], -item[0]), default=None)
+    return {
+        "total_minutes": total,
+        "top_channel": top_channel,
+        "top_member": top_member,
+        "active_members": len(per_member),
+    }
+
+
+async def add_voice_minutes(guild_id: int, day: date, channel_id: int, user_id: int, minutes: int) -> None:
+    return await asyncio.to_thread(add_voice_minutes_sync, guild_id, day, channel_id, user_id, minutes)
+
+
+async def fetch_voice_window(guild_id: int, *, days: int, now: datetime | None = None) -> list[dict[str, Any]]:
+    """Per-channel/per-member voice rows for the last ``days`` days."""
+    today = (now or datetime.now(timezone.utc)).astimezone(timezone.utc).date()
+    since = today - timedelta(days=max(1, int(days)) - 1)
+    return await asyncio.to_thread(_fetch_voice_daily_sync, int(guild_id), since)
+
+
 __all__ = [
     "AnalyticsUnavailable", "AnalyticsEvent", "AnalyticsSummary", "Rollup",
     "EVENTS_TABLE", "DAILY_TABLE", "HOURLY_TABLE", "MEMBER_DAILY_TABLE",
+    "VOICE_DAILY_TABLE",
     "EMPTY_STATE_TEXT",
     "KIND_MESSAGE", "KIND_JOIN", "KIND_LEAVE",
-    "aggregate_events", "analytics_ready_sync", "channel_history",
+    "add_voice_minutes", "add_voice_minutes_sync", "aggregate_events",
+    "analytics_ready_sync", "channel_history",
     "daily_csv", "dead_channels",
     "event_from_member", "event_from_message", "fetch_member_window",
-    "fetch_window", "format_hour", "heatmap_grid", "render_heatmap",
+    "fetch_voice_window", "fetch_window", "format_hour", "heatmap_grid",
+    "render_heatmap",
     "record_event", "rollup_day", "rollup_day_sync", "rollup_recent",
-    "summarize", "summarize_members",
+    "summarize", "summarize_members", "summarize_voice",
 ]
