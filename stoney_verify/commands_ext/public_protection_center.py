@@ -665,41 +665,26 @@ def _add_security_depth_fields(embed: discord.Embed, cfg: Any) -> None:
     settings = security_depth_service.settings_from_config(cfg)
     lift = settings.panic_auto_lift_minutes
     embed.add_field(
-        name="Panic automation",
+        name="Panic automation & raid mode",
         value=(
-            f"Auto-trigger on AntiNuke containment: **{'On' if settings.panic_auto_trigger else 'Off'}**\n"
-            f"Auto-lift: **{f'{lift} minutes' if lift > 0 else 'Never — lift by hand'}**\n"
-            "Auto-trigger only fires after a containment that actually "
-            "neutralized the actor. Lifting early by hand always works."
-        ),
-        inline=False,
-    )
-    embed.add_field(
-        name="Acting raid mode",
-        value=(
-            f"Enabled: **{'Yes' if settings.raid_mode_enabled else 'No — RaidGuard only alerts'}**\n"
+            f"Panic auto-trigger on containment: **{'On' if settings.panic_auto_trigger else 'Off'}** "
+            f"• Auto-lift: **{f'{lift} minutes' if lift > 0 else 'Never — lift by hand'}**\n"
+            f"Acting raid mode: **{'On' if settings.raid_mode_enabled else 'Off — RaidGuard only alerts'}**\n"
             f"On a raid alert: invites pause for **{settings.raid_duration_minutes} minutes** "
-            f"and accounts younger than **{settings.raid_min_account_age_days} day(s)** are kicked on join."
+            f"and accounts younger than **{settings.raid_min_account_age_days} day(s)** are kicked on join. "
+            "Auto-trigger only fires after a containment that actually neutralized the actor."
         ),
         inline=False,
     )
     embed.add_field(
-        name="Honeypot channel",
+        name="Honeypot & quarantine",
         value=(
-            f"Channel: **{f'<#{settings.honeypot_channel_id}>' if settings.honeypot_channel_id else 'Not set'}**\n"
-            f"Action: **{'Kick' if settings.honeypot_action == 'kick' else f'Timeout {settings.honeypot_timeout_minutes} minutes'}**\n"
-            "Anyone who is not staff and posts in the trap channel is "
-            "punished and reported to the mod log. Keep the channel "
-            "looking tempting but clearly unused."
-        ),
-        inline=False,
-    )
-    embed.add_field(
-        name="Quarantine records",
-        value=(
-            "When AntiNuke contains someone, the roles they held are "
-            "saved and the incident post carries a **Restore Roles** "
-            "button for staff — no setting needed, it is always on."
+            f"Honeypot channel: **{f'<#{settings.honeypot_channel_id}>' if settings.honeypot_channel_id else 'Not set'}** "
+            f"• Action: **{'Kick' if settings.honeypot_action == 'kick' else f'Timeout {settings.honeypot_timeout_minutes} minutes'}**\n"
+            "Anyone who is not staff and posts in the trap channel is punished "
+            "and reported to the mod log. When AntiNuke contains someone, the "
+            "roles they held are saved and the incident post carries a "
+            "**Restore Roles** button for staff — always on, no setting needed."
         ),
         inline=False,
     )

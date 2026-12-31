@@ -388,7 +388,6 @@ def test_protection_center_raid_section_builds():
         SimpleNamespace(id=GID), cfg, {}, "test", section="raid",
     )
     field_names = [f.name for f in embed.fields]
-    assert "Panic automation" in field_names
-    assert "Acting raid mode" in field_names
-    assert "Honeypot channel" in field_names
-    assert "Quarantine records" in field_names
+    assert "Panic automation & raid mode" in field_names
+    assert "Honeypot & quarantine" in field_names
+    assert len(embed.fields) <= 2  # protection section compactness rule
