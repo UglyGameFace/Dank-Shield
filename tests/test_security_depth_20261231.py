@@ -379,7 +379,8 @@ def test_protection_center_raid_section_builds():
     ids = [str(getattr(c, "custom_id", "") or "") for c in view.children]
     for name in ("panic_auto", "panic_auto_lift", "raid_mode", "raid_settings", "honeypot"):
         assert f"dank_protection:{name}" in ids
-    assert len(view.children) <= 9
+    # R3 added the two join-gate controls to this section: 10 children.
+    assert len(view.children) <= 10
     labels = {str(getattr(c, "custom_id", "")): str(getattr(c, "label", "")) for c in view.children}
     assert labels["dank_protection:panic_auto"].endswith("ON")
     assert labels["dank_protection:raid_mode"].endswith("ON")
@@ -390,4 +391,6 @@ def test_protection_center_raid_section_builds():
     field_names = [f.name for f in embed.fields]
     assert "Panic automation & raid mode" in field_names
     assert "Honeypot & quarantine" in field_names
-    assert len(embed.fields) <= 2  # protection section compactness rule
+    # R3 added the join-gate status as this section's third field.
+    assert "Join gate — acting on the risk score" in field_names
+    assert len(embed.fields) <= 3
