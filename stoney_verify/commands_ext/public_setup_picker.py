@@ -363,6 +363,7 @@ class SetupPickerHome(OwnerOnlyView):
         guild = interaction.guild
         if guild is None:
             return
+        await safe_defer(interaction, ephemeral=True)
         cfg = await get_guild_config(guild.id, refresh=True)
         view = TicketPicker(owner_id=self.owner_id, cfg=cfg)
         await _edit_or_send(interaction, embed=view.embed(guild), view=view)
@@ -372,6 +373,7 @@ class SetupPickerHome(OwnerOnlyView):
         guild = interaction.guild
         if guild is None:
             return
+        await safe_defer(interaction, ephemeral=True)
         cfg = await get_guild_config(guild.id, refresh=True)
         view = VerifyPicker(owner_id=self.owner_id, cfg=cfg)
         await _edit_or_send(interaction, embed=view.embed(guild), view=view)
@@ -381,6 +383,7 @@ class SetupPickerHome(OwnerOnlyView):
         guild = interaction.guild
         if guild is None:
             return
+        await safe_defer(interaction, ephemeral=True)
         cfg = await get_guild_config(guild.id, refresh=True)
         view = VCPicker(owner_id=self.owner_id, cfg=cfg)
         await _edit_or_send(interaction, embed=view.embed(guild), view=view)
@@ -390,6 +393,7 @@ class SetupPickerHome(OwnerOnlyView):
         guild = interaction.guild
         if guild is None:
             return
+        await safe_defer(interaction, ephemeral=True)
         cfg = await get_guild_config(guild.id, refresh=True)
         view = LogPicker(owner_id=self.owner_id, cfg=cfg)
         await _edit_or_send(interaction, embed=view.embed(guild), view=view)
@@ -399,6 +403,7 @@ class SetupPickerHome(OwnerOnlyView):
         guild = interaction.guild
         if guild is None:
             return
+        await safe_defer(interaction, ephemeral=True)
         invalidate_guild_config(guild.id)
         cfg = await get_guild_config(guild.id, refresh=True)
         self.cfg = cfg
@@ -528,6 +533,7 @@ class TicketPicker(OwnerOnlyView):
         guild = interaction.guild
         if guild is None:
             return
+        await safe_defer(interaction, ephemeral=True)
         cfg = await get_guild_config(guild.id, refresh=True)
         view = SetupPickerHome(owner_id=self.owner_id, cfg=cfg)
         await _edit_or_send(interaction, embed=_home_embed(guild, cfg), view=view)
@@ -609,6 +615,7 @@ class VerifyPicker(OwnerOnlyView):
         guild = interaction.guild
         if guild is None:
             return
+        await safe_defer(interaction, ephemeral=True)
         cfg = await get_guild_config(guild.id, refresh=True)
         view = SetupPickerHome(owner_id=self.owner_id, cfg=cfg)
         await _edit_or_send(interaction, embed=_home_embed(guild, cfg), view=view)
@@ -678,6 +685,7 @@ class VCPicker(OwnerOnlyView):
         guild = interaction.guild
         if guild is None:
             return
+        await safe_defer(interaction, ephemeral=True)
         cfg = await get_guild_config(guild.id, refresh=True)
         view = SetupPickerHome(owner_id=self.owner_id, cfg=cfg)
         await _edit_or_send(interaction, embed=_home_embed(guild, cfg), view=view)
@@ -758,6 +766,7 @@ class LogPicker(OwnerOnlyView):
         guild = interaction.guild
         if guild is None:
             return
+        await safe_defer(interaction, ephemeral=True)
         cfg = await get_guild_config(guild.id, refresh=True)
         view = SetupPickerHome(owner_id=self.owner_id, cfg=cfg)
         await _edit_or_send(interaction, embed=_home_embed(guild, cfg), view=view)

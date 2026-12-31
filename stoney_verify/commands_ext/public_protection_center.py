@@ -23,7 +23,7 @@ from .. import anti_nuke as anti_nuke_service
 from .. import panic_mode_runtime
 from ..services import join_gate_service, security_depth_service
 
-from ..guild_config import get_guild_config, invalidate_guild_config, upsert_guild_config
+from ..guild_config import get_cached_guild_config, get_guild_config, invalidate_guild_config, upsert_guild_config
 from ..interaction_guard import log_interaction_failure, run_guarded_interaction, safe_send_interaction
 from ..settings_registry import (
     SPAM_GUARD_PRESETS,
@@ -2971,6 +2971,7 @@ class HoneypotView(discord.ui.View):
             await interaction.response.edit_message(embed=embed, view=self)
 
     async def _on_pick_channel(self, interaction: discord.Interaction, channel: Any) -> None:
+        await _ack_protection_entry(interaction)
         if not await _require_antinuke_owner(interaction):
             return
         await self._save_and_note(
@@ -2982,6 +2983,7 @@ class HoneypotView(discord.ui.View):
     @discord.ui.button(label="Action: Timeout", emoji="🔀", style=discord.ButtonStyle.secondary, custom_id="dank_honeypot:action", row=1)
     async def action_button(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         _ = button
+        await _ack_protection_entry(interaction)
         if not await _require_antinuke_owner(interaction):
             return
         new_action = "kick" if self.settings.honeypot_action == "timeout" else "timeout"
@@ -2999,6 +3001,7 @@ class HoneypotView(discord.ui.View):
     @discord.ui.button(label="Clear Honeypot", emoji="🧹", style=discord.ButtonStyle.danger, custom_id="dank_honeypot:clear", row=1)
     async def clear_button(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         _ = button
+        await _ack_protection_entry(interaction)
         if not await _require_antinuke_owner(interaction):
             return
         await self._save_and_note(
@@ -3021,6 +3024,7 @@ class HoneypotTimeoutModal(discord.ui.Modal):
         self.add_item(self.minutes)
 
     async def on_submit(self, interaction: discord.Interaction) -> None:
+        await _ack_protection_entry(interaction)
         if not await _require_antinuke_owner(interaction):
             return
         raw = str(self.minutes.value or "").strip()
@@ -3077,7 +3081,11 @@ class _SecurityDepthButton(discord.ui.Button):
                 if guild is None:
                     await _send_ephemeral(interaction, "❌ This must be used inside a server.")
                     return
-                cfg = await get_guild_config(int(guild.id), refresh=True)
+                # send_modal is this branch's acknowledgement, and Discord
+                # forbids it after a defer — so seed the modal from the
+                # synchronous config cache (populated when the panel was
+                # opened) instead of a DB-backed refresh before the ack.
+                cfg = get_cached_guild_config(int(guild.id))
                 if name == "join_gate_score":
                     gate = join_gate_service.settings_from_config(cfg)
                     await interaction.response.send_modal(JoinGateScoreModal(gate))
@@ -3092,7 +3100,7 @@ class _SecurityDepthButton(discord.ui.Button):
             interaction,
             f"protection.security_depth.{name}",
             action,
-            defer=name not in {"panic_auto_lift", "raid_settings", "honeypot", "join_gate_score"},
+            defer=name not in {"panic_auto_lift", "raid_settings", "join_gate_score"},
         )
 
 

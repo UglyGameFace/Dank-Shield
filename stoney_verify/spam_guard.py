@@ -935,6 +935,15 @@ async def _reply_ephemeral(interaction: discord.Interaction, content: str) -> No
             pass
 
 
+async def _defer(interaction: discord.Interaction) -> None:
+    """Acknowledge before any settings load/save; idempotent, never double-acks."""
+    try:
+        if not interaction.response.is_done():
+            await interaction.response.defer(ephemeral=True)
+    except Exception as e:
+        _debug(f"early defer failed error={repr(e)}")
+
+
 async def _ensure_staff_panel_access(interaction: discord.Interaction) -> bool:
     member = interaction.user if isinstance(interaction.user, discord.Member) else None
     if not isinstance(member, discord.Member):
@@ -3947,6 +3956,7 @@ class ToggleEnabledButton(discord.ui.Button):
         guild = interaction.guild
         if guild is None:
             return await _reply_ephemeral(interaction, "Invalid context.")
+        await _defer(interaction)
         current = await get_spam_settings(guild.id)
         new_value = not bool(current["enabled"])
         await _save_patch_and_rerender(
@@ -3992,6 +4002,7 @@ class ToggleExternalOnlyButton(discord.ui.Button):
         guild = interaction.guild
         if guild is None:
             return await _reply_ephemeral(interaction, "Invalid context.")
+        await _defer(interaction)
         current = await get_spam_settings(guild.id)
         new_value = not bool(current["block_external_invites_only"])
         await _save_patch_and_rerender(
@@ -4016,6 +4027,7 @@ class ToggleAllowServerInvitesButton(discord.ui.Button):
         guild = interaction.guild
         if guild is None:
             return await _reply_ephemeral(interaction, "Invalid context.")
+        await _defer(interaction)
         current = await get_spam_settings(guild.id)
         new_value = not bool(current["allow_server_invites"])
         await _save_patch_and_rerender(
@@ -4040,6 +4052,7 @@ class ToggleVerifiedUsersButton(discord.ui.Button):
         guild = interaction.guild
         if guild is None:
             return await _reply_ephemeral(interaction, "Invalid context.")
+        await _defer(interaction)
         current = await get_spam_settings(guild.id)
         new_value = not bool(current["apply_to_verified_users"])
         await _save_patch_and_rerender(

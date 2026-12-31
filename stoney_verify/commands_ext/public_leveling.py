@@ -673,6 +673,7 @@ def _rank_card_color_picker(interaction: discord.Interaction, settings: Leveling
     async def _picked(pick_interaction: discord.Interaction, value: str) -> None:
         if not await _require_manager(pick_interaction):
             return
+        await _defer(pick_interaction)
         key = "" if value == "default" else str(value)
         current = await _load_settings(pick_interaction.guild.id)
         updated = replace(current, rank_card_color=key)
@@ -729,6 +730,7 @@ def _remove_noxp_picker(interaction: discord.Interaction, *, kind: str, ids: Any
         picked = {int(v) for v in values if str(v).isdigit()}
         if not picked:
             return await _reply(pick_interaction, "Nothing was picked, so nothing changed.")
+        await _defer(pick_interaction)
         settings = await _load_settings(pick_interaction.guild.id)
         if kind == "channel":
             updated = replace(settings, no_xp_channel_ids=settings.no_xp_channel_ids - picked)
@@ -1003,6 +1005,7 @@ class AnnounceView(_OwnedView):
     async def _set_mode(self, interaction: discord.Interaction, mode: str, message: str) -> None:
         if not await _require_manager(interaction):
             return
+        await _defer(interaction)
         settings = await _load_settings(interaction.guild.id)
         updated = replace(settings, announce_mode=mode)
         await _save_and_confirm(interaction, updated, message)
@@ -1114,6 +1117,7 @@ def _per_level_clear_picker(interaction: discord.Interaction, settings: Leveling
     async def _picked(pick_interaction: discord.Interaction, value: str) -> None:
         if not await _require_manager(pick_interaction):
             return
+        await _defer(pick_interaction)
         current = await _load_settings(pick_interaction.guild.id)
         updated_messages, removed = clear_level_announce_override(
             current.level_announce_messages, level=int(value),
@@ -1203,6 +1207,7 @@ def _announce_pack_picker(interaction: discord.Interaction, settings: LevelingSe
     async def _picked(pick_interaction: discord.Interaction, value: str) -> None:
         if not await _require_manager(pick_interaction):
             return
+        await _defer(pick_interaction)
         current = await _load_settings(pick_interaction.guild.id)
         updated, error = with_announce_pack(current, value)
         if error:
@@ -1661,6 +1666,7 @@ def _statrole_remove_picker(interaction: discord.Interaction, settings: Leveling
     async def _picked(pick_interaction: discord.Interaction, value: str) -> None:
         if not await _require_manager(pick_interaction):
             return
+        await _defer(pick_interaction)
         level_text, _, role_text = value.partition("|")
         current = await _load_settings(pick_interaction.guild.id)
         updated_rules, removed = remove_statrole_rule(

@@ -918,6 +918,15 @@ class ServiceModeView(discord.ui.View):
         _append_native_setup_navigation(self)
 
 
+async def _defer(interaction: discord.Interaction) -> None:
+    """Acknowledge before any state load/save; idempotent, never double-acks."""
+    try:
+        if not interaction.response.is_done():
+            await interaction.response.defer()
+    except Exception:
+        pass
+
+
 class SpamGuardSetupView(discord.ui.View):
     def __init__(self) -> None:
         super().__init__(timeout=900)
@@ -941,16 +950,22 @@ class SpamGuardSetupView(discord.ui.View):
 
     @discord.ui.button(label="External Only", emoji="🌍", style=discord.ButtonStyle.secondary, row=1)
     async def external_only(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
+        if interaction.guild is not None:
+            await _defer(interaction)
         state = await _load_spam_actual_state(interaction.guild.id) if interaction.guild else None
         await _spamguard_update_and_show(interaction, {"block_external_invites_only": not bool(state.external_only if state else True)})
 
     @discord.ui.button(label="Own Invites", emoji="🔗", style=discord.ButtonStyle.secondary, row=1)
     async def allow_own(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
+        if interaction.guild is not None:
+            await _defer(interaction)
         state = await _load_spam_actual_state(interaction.guild.id) if interaction.guild else None
         await _spamguard_update_and_show(interaction, {"allow_server_invites": not bool(state.allow_own_invites if state else True)})
 
     @discord.ui.button(label="Watch Verified", emoji="👀", style=discord.ButtonStyle.secondary, row=2)
     async def watch_verified(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
+        if interaction.guild is not None:
+            await _defer(interaction)
         state = await _load_spam_actual_state(interaction.guild.id) if interaction.guild else None
         await _spamguard_update_and_show(interaction, {"apply_to_verified_users": not bool(state.apply_to_verified if state else True)})
 
