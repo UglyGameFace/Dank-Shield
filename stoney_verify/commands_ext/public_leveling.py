@@ -1,14 +1,30 @@
 from __future__ import annotations
 
-"""Leveling / XP inside /dank levels (G1).
+"""Leveling / XP inside /dank levels (G1 + Leveling Depth I).
 
 Panel path (depth <= 3 from /dank): /dank levels panel -> buttons for
-Leaderboard, My Rank Card, On/Off (server managers), and Rewards.
+Leaderboard, My Rank Card, On/Off (server managers), Rewards, XP Rules
+(server managers) and Manage Member XP (server managers).
 Reward roles are set with /dank levels reward-set (Discord's own role
 picker), which keeps one source of truth: leveling_settings_v1 in the
 canonical guild config.
+
+Depth I adds, all inside that same settings payload: no-XP channel/role
+lists, XP multipliers (server-wide / per-role / per-channel, 0-5x), one
+timed double-XP window, staff XP tools (add / remove / set level / reset
+one member, each written to the server's mod-log channel), and level-up
+announcement routing (current channel / DM / chosen channel / off) with a
+custom message template.
+
+Multiplier precedence (one rule, stated in the panel too): a channel or
+role on the No-XP list means no XP at all. Otherwise the channel
+multiplier wins if set, then the highest matching role multiplier, then
+the server-wide multiplier. An active double-XP window multiplies the
+result of that chain.
 """
 
+import time
+from dataclasses import replace
 from io import BytesIO
 from typing import Any
 
@@ -17,12 +33,19 @@ from discord import app_commands
 
 from .public_owner_authority import interaction_has_manage_guild_authority
 from .public_setup_group import dank_group
-from stoney_verify.guild_config import get_guild_config, upsert_guild_config
+from stoney_verify.guild_config import get_guild_config, get_modlog_channel_id, upsert_guild_config
+from stoney_verify.ui.picker import DankMultiPickerView, make_choice
 from stoney_verify.leveling_runtime import install_leveling_runtime
 from stoney_verify.leveling_service import (
+    ADMIN_MAX_SET_LEVEL,
+    ADMIN_XP_MAX_AMOUNT,
+    MULTIPLIER_MAX,
+    MULTIPLIER_MIN,
     SETTINGS_KEY,
+    DoubleXpWindow,
     LevelingSettings,
     LevelingUnavailable,
+    admin_adjust_xp,
     get_member,
     leaderboard,
     parse_settings,
@@ -34,6 +57,12 @@ from stoney_verify.leveling_service import (
 
 _REGISTERED = False
 levels_group = app_commands.Group(name="levels", description="Member levels, XP, and the server leaderboard.")
+
+_PRECEDENCE_TEXT = (
+    "How XP is worked out: a channel or role on the No-XP list means no XP at all. "
+    "Otherwise a channel multiplier wins first, then the highest role multiplier, "
+    "then the server-wide multiplier. A Double XP event multiplies the result."
+)
 
 
 async def _reply(interaction: discord.Interaction, content: str, **kwargs: Any) -> None:
@@ -61,6 +90,33 @@ async def _save_settings(guild_id: int, settings: LevelingSettings) -> bool:
         return False
 
 
+async def _save_and_confirm(
+    interaction: discord.Interaction, settings: LevelingSettings, message: str, **kwargs: Any,
+) -> None:
+    if interaction.guild is None or not await _save_settings(interaction.guild.id, settings):
+        return await _reply(interaction, "Couldn't save that change. Try again.")
+    await _reply(interaction, message, **kwargs)
+
+
+def _duration_text(seconds: int) -> str:
+    seconds = max(0, int(seconds))
+    days, rem = divmod(seconds, 86400)
+    hours, rem = divmod(rem, 3600)
+    minutes = rem // 60
+    parts = []
+    if days:
+        parts.append(f"{days}d")
+    if hours:
+        parts.append(f"{hours}h")
+    if minutes or not parts:
+        parts.append(f"{minutes}m")
+    return " ".join(parts)
+
+
+def _multiplier_text(value: float) -> str:
+    return f"{float(value):g}x"
+
+
 def _panel_embed(guild: discord.Guild, settings: LevelingSettings) -> discord.Embed:
     embed = discord.Embed(
         title="⭐ Levels & XP",
@@ -80,8 +136,46 @@ def _panel_embed(guild: discord.Guild, settings: LevelingSettings) -> discord.Em
         embed.add_field(name="Level-up role rewards", value="\n".join(lines), inline=False)
     else:
         embed.add_field(name="Level-up role rewards", value="None set. Managers: `/dank levels reward-set`", inline=False)
+    _add_depth1_fields(embed, guild, settings)
     embed.set_footer(text="Use /dank levels rank to see a rank card. Members can opt out any time.")
     return embed
+
+
+def _add_depth1_fields(embed: discord.Embed, guild: discord.Guild, settings: LevelingSettings) -> None:
+    """Depth I summary fields, kept in their own builder section."""
+    rules = [
+        f"No-XP channels: **{len(settings.no_xp_channel_ids)}** · No-XP roles: **{len(settings.no_xp_role_ids)}**",
+        f"Server-wide multiplier: **{_multiplier_text(settings.global_multiplier)}**",
+    ]
+    if settings.channel_multipliers:
+        rules.append(f"Channel multipliers set: **{len(settings.channel_multipliers)}**")
+    if settings.role_multipliers:
+        rules.append(f"Role multipliers set: **{len(settings.role_multipliers)}**")
+    rules.append(_PRECEDENCE_TEXT)
+    embed.add_field(name="XP rules", value="\n".join(rules), inline=False)
+    window = settings.double_xp
+    if window is not None:
+        now_ts = time.time()
+        if window.is_active(now_ts):
+            value = f"🟢 **On now:** {_multiplier_text(window.multiplier)} — {_duration_text(window.seconds_remaining(now_ts))} left."
+        elif window.end_ts <= now_ts:
+            value = "The last Double XP event has ended."
+        else:
+            value = f"Starts in {_duration_text(int(window.start_ts - now_ts))}: {_multiplier_text(window.multiplier)} for {_duration_text(int(window.end_ts - window.start_ts))}."
+        embed.add_field(name="Double XP event", value=value, inline=False)
+    mode_labels = {
+        "channel": "Posted in the channel where the member was chatting",
+        "dm": "Sent to the member in a DM",
+        "custom": "Posted in a chosen channel",
+        "off": "Off — no level-up posts",
+    }
+    announce = mode_labels.get(settings.announce_mode, mode_labels["channel"])
+    if settings.announce_mode == "custom" and settings.announce_channel_id:
+        channel = guild.get_channel(int(settings.announce_channel_id))
+        announce += f" ({channel.mention if channel else 'a deleted channel'})"
+    if settings.announce_message:
+        announce += f"\nCustom message: “{settings.announce_message}”"
+    embed.add_field(name="Level-up messages", value=announce, inline=False)
 
 
 def _leaderboard_embed(guild: discord.Guild, rows: list[dict[str, Any]]) -> discord.Embed:
@@ -142,7 +236,53 @@ async def _show_rank(interaction: discord.Interaction, member: discord.Member) -
     return await _reply(interaction, text)
 
 
-class LevelingPanelView(discord.ui.View):
+async def _log_admin_xp_action(
+    interaction: discord.Interaction, *, action: str, target_name: str, details: str,
+) -> bool:
+    """Write one staff XP change to the server's configured mod-log channel.
+
+    Same pattern as the moderation commands: resolve the mod-log channel
+    from the guild config and post an embed there. Returns False when no
+    mod-log channel is configured or the post fails, so the caller can
+    tell the staff member the action was not logged.
+    """
+    guild = interaction.guild
+    if guild is None:
+        return False
+    try:
+        channel_id = int(await get_modlog_channel_id(guild.id) or 0)
+        if channel_id <= 0:
+            return False
+        channel = guild.get_channel(channel_id)
+        if channel is None:
+            return False
+        embed = discord.Embed(title=f"⭐ Leveling — {action}", color=discord.Color.orange())
+        embed.add_field(name="Member", value=str(target_name)[:1024], inline=False)
+        embed.add_field(name="Staff member", value=f"{interaction.user} ({interaction.user.id})", inline=False)
+        embed.add_field(name="Details", value=str(details)[:1024], inline=False)
+        await channel.send(embed=embed, allowed_mentions=discord.AllowedMentions.none())
+        return True
+    except Exception:
+        return False
+
+
+def _parse_multiplier_input(raw: str) -> float | None:
+    try:
+        value = float(str(raw).strip().rstrip("xX"))
+    except (TypeError, ValueError):
+        return None
+    if value != value or value in (float("inf"), float("-inf")):
+        return None
+    if not MULTIPLIER_MIN <= value <= MULTIPLIER_MAX:
+        return None
+    return value
+
+
+# ---------------------------------------------------------------------------
+# Shared view base: only the member who opened the panel can use it.
+# ---------------------------------------------------------------------------
+
+class _OwnedView(discord.ui.View):
     def __init__(self, *, owner_id: int) -> None:
         super().__init__(timeout=300)
         self.owner_id = int(owner_id)
@@ -153,6 +293,19 @@ class LevelingPanelView(discord.ui.View):
             return False
         return True
 
+
+async def _require_manager(interaction: discord.Interaction) -> bool:
+    if not _manager(interaction):
+        await _reply(interaction, "Only server managers can change leveling settings.")
+        return False
+    return True
+
+
+# ---------------------------------------------------------------------------
+# Main levels panel
+# ---------------------------------------------------------------------------
+
+class LevelingPanelView(_OwnedView):
     @discord.ui.button(label="Leaderboard", emoji="🏆", style=discord.ButtonStyle.primary, row=0)
     async def leaderboard_button(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         try:
@@ -167,10 +320,10 @@ class LevelingPanelView(discord.ui.View):
 
     @discord.ui.button(label="Turn On / Off", emoji="🔁", style=discord.ButtonStyle.secondary, row=1)
     async def toggle_button(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
-        if not _manager(interaction):
-            return await _reply(interaction, "Only server managers can turn leveling on or off.")
+        if not await _require_manager(interaction):
+            return
         settings = await _load_settings(interaction.guild.id)
-        updated = LevelingSettings(enabled=not settings.enabled, rewards=settings.rewards)
+        updated = replace(settings, enabled=not settings.enabled)
         if not await _save_settings(interaction.guild.id, updated):
             return await _reply(interaction, "Couldn't save that change. Try again.")
         await _reply(
@@ -192,6 +345,563 @@ class LevelingPanelView(discord.ui.View):
             "You are now **counted** in leveling again." if opted else "Okay — your messages no longer earn XP and you are off the leaderboard.",
         )
 
+    @discord.ui.button(label="XP Rules", emoji="⚙️", style=discord.ButtonStyle.secondary, row=2)
+    async def rules_button(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
+        if not await _require_manager(interaction):
+            return
+        settings = await _load_settings(interaction.guild.id)
+        await _reply(
+            interaction,
+            "⚙️ **XP Rules** — pick what to change.\n" + _PRECEDENCE_TEXT,
+            view=LevelingRulesView(owner_id=interaction.user.id),
+        )
+
+    @discord.ui.button(label="Manage Member XP", emoji="🛠️", style=discord.ButtonStyle.secondary, row=2)
+    async def admin_button(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
+        if not await _require_manager(interaction):
+            return
+        await _reply(
+            interaction,
+            "🛠️ **Manage Member XP** — pick a member first. Every change is written to the mod-log channel.",
+            view=AdminMemberPickView(owner_id=interaction.user.id),
+        )
+
+
+# ---------------------------------------------------------------------------
+# XP Rules home
+# ---------------------------------------------------------------------------
+
+class LevelingRulesView(_OwnedView):
+    @discord.ui.button(label="No-XP Channels", emoji="🚫", style=discord.ButtonStyle.secondary, row=0)
+    async def noxp_channels_button(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
+        if not await _require_manager(interaction):
+            return
+        settings = await _load_settings(interaction.guild.id)
+        current = _names_for_ids(interaction.guild, settings.no_xp_channel_ids, kind="channel")
+        await _reply(
+            interaction,
+            "🚫 **No-XP Channels** — messages in these channels earn no XP.\n"
+            f"Right now: {current}\nUse the picker to add channels, or the button under it to take channels off the list.",
+            view=NoXpChannelsView(owner_id=interaction.user.id, current_ids=settings.no_xp_channel_ids),
+        )
+
+    @discord.ui.button(label="No-XP Roles", emoji="🚫", style=discord.ButtonStyle.secondary, row=0)
+    async def noxp_roles_button(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
+        if not await _require_manager(interaction):
+            return
+        settings = await _load_settings(interaction.guild.id)
+        current = _names_for_ids(interaction.guild, settings.no_xp_role_ids, kind="role")
+        await _reply(
+            interaction,
+            "🚫 **No-XP Roles** — members holding any of these roles earn no XP.\n"
+            f"Right now: {current}\nUse the picker to add roles, or the button under it to take roles off the list.",
+            view=NoXpRolesView(owner_id=interaction.user.id, current_ids=settings.no_xp_role_ids),
+        )
+
+    @discord.ui.button(label="XP Multipliers", emoji="✖️", style=discord.ButtonStyle.secondary, row=1)
+    async def multipliers_button(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
+        if not await _require_manager(interaction):
+            return
+        settings = await _load_settings(interaction.guild.id)
+        lines = [f"Server-wide: **{_multiplier_text(settings.global_multiplier)}**"]
+        for role_id, value in sorted(settings.role_multipliers.items()):
+            role = interaction.guild.get_role(int(role_id))
+            lines.append(f"Role {role.mention if role else 'a deleted role'}: **{_multiplier_text(value)}**")
+        for channel_id, value in sorted(settings.channel_multipliers.items()):
+            channel = interaction.guild.get_channel(int(channel_id))
+            lines.append(f"Channel {channel.mention if channel else 'a deleted channel'}: **{_multiplier_text(value)}**")
+        lines.append(_PRECEDENCE_TEXT)
+        lines.append(f"Multipliers can be {MULTIPLIER_MIN:g}x to {MULTIPLIER_MAX:g}x. Setting one to 0 makes XP come out as zero there.")
+        await _reply(
+            interaction,
+            "✖️ **XP Multipliers**\n" + "\n".join(lines),
+            view=MultipliersView(owner_id=interaction.user.id),
+        )
+
+    @discord.ui.button(label="Double XP Event", emoji="⏰", style=discord.ButtonStyle.secondary, row=1)
+    async def double_xp_button(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
+        if not await _require_manager(interaction):
+            return
+        settings = await _load_settings(interaction.guild.id)
+        window = settings.double_xp
+        now_ts = time.time()
+        if window is None:
+            status = "No Double XP event is set."
+        elif window.is_active(now_ts):
+            status = f"🟢 On now: **{_multiplier_text(window.multiplier)}**, {_duration_text(window.seconds_remaining(now_ts))} left."
+        elif window.end_ts <= now_ts:
+            status = "The last event has ended."
+        else:
+            status = f"Set to start in {_duration_text(int(window.start_ts - now_ts))} at {_multiplier_text(window.multiplier)}."
+        await _reply(
+            interaction,
+            "⏰ **Double XP Event** — one timed event that multiplies everyone's XP while it runs. "
+            "It starts and ends on its own; nothing else to press.\n" + status,
+            view=DoubleXpView(owner_id=interaction.user.id),
+        )
+
+    @discord.ui.button(label="Level-Up Messages", emoji="📣", style=discord.ButtonStyle.secondary, row=2)
+    async def announce_button(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
+        if not await _require_manager(interaction):
+            return
+        settings = await _load_settings(interaction.guild.id)
+        await _reply(
+            interaction,
+            "📣 **Level-Up Messages** — choose where the level-up post goes and what it says.\n"
+            "The message can use {user}, {level} and {server}.",
+            view=AnnounceView(owner_id=interaction.user.id),
+        )
+
+
+def _names_for_ids(guild: discord.Guild, ids: Any, *, kind: str) -> str:
+    names = []
+    for item_id in sorted(int(i) for i in ids or ()):
+        if kind == "channel":
+            obj = guild.get_channel(item_id)
+            names.append(obj.mention if obj else f"a deleted channel ({item_id})")
+        else:
+            obj = guild.get_role(item_id)
+            names.append(obj.mention if obj else f"a deleted role ({item_id})")
+    return ", ".join(names) if names else "none"
+
+
+# ---------------------------------------------------------------------------
+# No-XP list pickers (add via entity picker, remove via the framework
+# multi-picker — raw Select subclasses are banned by the construction gates)
+# ---------------------------------------------------------------------------
+
+def _remove_noxp_picker(interaction: discord.Interaction, *, kind: str, ids: Any) -> DankMultiPickerView:
+    guild = interaction.guild
+    choices = []
+    for item_id in sorted(int(i) for i in ids or ())[:25]:
+        obj = guild.get_channel(item_id) if kind == "channel" else guild.get_role(item_id)
+        name = str(getattr(obj, "name", "") or f"ID {item_id}")
+        choices.append(make_choice(name, str(item_id)))
+
+    async def _on_pick(pick_interaction: discord.Interaction, values: list[str]) -> None:
+        if not await _require_manager(pick_interaction):
+            return
+        picked = {int(v) for v in values if str(v).isdigit()}
+        if not picked:
+            return await _reply(pick_interaction, "Nothing was picked, so nothing changed.")
+        settings = await _load_settings(pick_interaction.guild.id)
+        if kind == "channel":
+            updated = replace(settings, no_xp_channel_ids=settings.no_xp_channel_ids - picked)
+            label = "channel(s)"
+        else:
+            updated = replace(settings, no_xp_role_ids=settings.no_xp_role_ids - picked)
+            label = "role(s)"
+        await _save_and_confirm(pick_interaction, updated, f"✅ Took {len(picked)} {label} off the No-XP list.")
+
+    return DankMultiPickerView(
+        author_id=interaction.user.id,
+        choices=choices,
+        on_pick=_on_pick,
+        custom_id=f"dank:leveling:remove_noxp_{kind}",
+        placeholder=f"Pick the {kind}s to take off the No-XP list…",
+        title=f"Take {kind}s off the No-XP list",
+        min_values=1,
+    )
+
+
+class NoXpChannelsView(_OwnedView):
+    def __init__(self, *, owner_id: int, current_ids: Any) -> None:
+        super().__init__(owner_id=owner_id)
+        self.current_ids = frozenset(int(i) for i in current_ids or ())
+
+    @discord.ui.select(
+        cls=discord.ui.ChannelSelect, placeholder="Add channels that earn no XP…",
+        min_values=1, max_values=10, channel_types=[discord.ChannelType.text], row=0,
+    )
+    async def add_select(self, interaction: discord.Interaction, select: discord.ui.ChannelSelect) -> None:
+        if not await _require_manager(interaction):
+            return
+        picked = {int(channel.id) for channel in select.values}
+        settings = await _load_settings(interaction.guild.id)
+        updated = replace(settings, no_xp_channel_ids=settings.no_xp_channel_ids | picked)
+        await _save_and_confirm(interaction, updated, f"✅ Added {len(picked)} channel(s) to the No-XP list. Messages there now earn no XP.")
+
+    @discord.ui.button(label="Take Channels Off the List", emoji="↩️", style=discord.ButtonStyle.secondary, row=1)
+    async def remove_button(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
+        if not await _require_manager(interaction):
+            return
+        settings = await _load_settings(interaction.guild.id)
+        if not settings.no_xp_channel_ids:
+            return await _reply(interaction, "The No-XP channel list is already empty.")
+        await _reply(
+            interaction,
+            "Pick the channels to take off the No-XP list. They will earn XP again.",
+            view=_remove_noxp_picker(interaction, kind="channel", ids=settings.no_xp_channel_ids),
+        )
+
+
+class NoXpRolesView(_OwnedView):
+    def __init__(self, *, owner_id: int, current_ids: Any) -> None:
+        super().__init__(owner_id=owner_id)
+        self.current_ids = frozenset(int(i) for i in current_ids or ())
+
+    @discord.ui.select(
+        cls=discord.ui.RoleSelect, placeholder="Add roles that earn no XP…",
+        min_values=1, max_values=10, row=0,
+    )
+    async def add_select(self, interaction: discord.Interaction, select: discord.ui.RoleSelect) -> None:
+        if not await _require_manager(interaction):
+            return
+        picked = {int(role.id) for role in select.values}
+        settings = await _load_settings(interaction.guild.id)
+        updated = replace(settings, no_xp_role_ids=settings.no_xp_role_ids | picked)
+        await _save_and_confirm(interaction, updated, f"✅ Added {len(picked)} role(s) to the No-XP list. Members holding them now earn no XP.")
+
+    @discord.ui.button(label="Take Roles Off the List", emoji="↩️", style=discord.ButtonStyle.secondary, row=1)
+    async def remove_button(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
+        if not await _require_manager(interaction):
+            return
+        settings = await _load_settings(interaction.guild.id)
+        if not settings.no_xp_role_ids:
+            return await _reply(interaction, "The No-XP role list is already empty.")
+        await _reply(
+            interaction,
+            "Pick the roles to take off the No-XP list. Members holding them will earn XP again.",
+            view=_remove_noxp_picker(interaction, kind="role", ids=settings.no_xp_role_ids),
+        )
+
+
+# ---------------------------------------------------------------------------
+# Multipliers
+# ---------------------------------------------------------------------------
+
+class _MultiplierModal(discord.ui.Modal):
+    value_input = discord.ui.TextInput(
+        label="Multiplier (0 to 5, e.g. 2 or 0.5)", placeholder="2",
+        min_length=1, max_length=6, required=True,
+    )
+
+    def __init__(self, *, kind: str, target_id: int = 0, target_label: str = "") -> None:
+        super().__init__(title=f"Set {kind} multiplier"[:45])
+        self.kind = kind
+        self.target_id = int(target_id)
+        self.target_label = target_label
+
+    async def on_submit(self, interaction: discord.Interaction) -> None:
+        if not await _require_manager(interaction):
+            return
+        value = _parse_multiplier_input(str(self.value_input.value))
+        if value is None:
+            return await _reply(interaction, f"That is not a multiplier I can use. Type a number from {MULTIPLIER_MIN:g} to {MULTIPLIER_MAX:g}, like 2 or 0.5.")
+        settings = await _load_settings(interaction.guild.id)
+        if self.kind == "server-wide":
+            updated = replace(settings, global_multiplier=value)
+            message = f"✅ Server-wide XP multiplier is now **{_multiplier_text(value)}**."
+        elif self.kind == "role":
+            mapping = dict(settings.role_multipliers)
+            if value == 1.0:
+                mapping.pop(self.target_id, None)
+                message = f"✅ Cleared the role multiplier for {self.target_label} (back to the normal rules)."
+            else:
+                mapping[self.target_id] = value
+                message = f"✅ Members with {self.target_label} now earn **{_multiplier_text(value)}** XP."
+            updated = replace(settings, role_multipliers=mapping)
+        else:
+            mapping = dict(settings.channel_multipliers)
+            if value == 1.0:
+                mapping.pop(self.target_id, None)
+                message = f"✅ Cleared the channel multiplier for {self.target_label} (back to the normal rules)."
+            else:
+                mapping[self.target_id] = value
+                message = f"✅ Messages in {self.target_label} now earn **{_multiplier_text(value)}** XP."
+            updated = replace(settings, channel_multipliers=mapping)
+        await _save_and_confirm(interaction, updated, message)
+
+
+class _MultiplierRolePickView(_OwnedView):
+    @discord.ui.select(cls=discord.ui.RoleSelect, placeholder="Pick the role…", min_values=1, max_values=1, row=0)
+    async def pick(self, interaction: discord.Interaction, select: discord.ui.RoleSelect) -> None:
+        if not await _require_manager(interaction):
+            return
+        role = select.values[0]
+        await interaction.response.send_modal(
+            _MultiplierModal(kind="role", target_id=int(role.id), target_label=role.mention),
+        )
+
+
+class _MultiplierChannelPickView(_OwnedView):
+    @discord.ui.select(
+        cls=discord.ui.ChannelSelect, placeholder="Pick the channel…",
+        min_values=1, max_values=1, channel_types=[discord.ChannelType.text], row=0,
+    )
+    async def pick(self, interaction: discord.Interaction, select: discord.ui.ChannelSelect) -> None:
+        if not await _require_manager(interaction):
+            return
+        channel = select.values[0]
+        await interaction.response.send_modal(
+            _MultiplierModal(kind="channel", target_id=int(channel.id), target_label=channel.mention),
+        )
+
+
+class MultipliersView(_OwnedView):
+    @discord.ui.button(label="Server-Wide Multiplier", emoji="🌐", style=discord.ButtonStyle.secondary, row=0)
+    async def global_button(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
+        if not await _require_manager(interaction):
+            return
+        await interaction.response.send_modal(_MultiplierModal(kind="server-wide"))
+
+    @discord.ui.button(label="Role Multiplier", emoji="🎭", style=discord.ButtonStyle.secondary, row=0)
+    async def role_button(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
+        if not await _require_manager(interaction):
+            return
+        await _reply(interaction, "Pick the role to set a multiplier for. Tip: typing 1 clears that role's multiplier.", view=_MultiplierRolePickView(owner_id=interaction.user.id))
+
+    @discord.ui.button(label="Channel Multiplier", emoji="💬", style=discord.ButtonStyle.secondary, row=0)
+    async def channel_button(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
+        if not await _require_manager(interaction):
+            return
+        await _reply(interaction, "Pick the channel to set a multiplier for. Tip: typing 1 clears that channel's multiplier.", view=_MultiplierChannelPickView(owner_id=interaction.user.id))
+
+
+# ---------------------------------------------------------------------------
+# Double-XP window
+# ---------------------------------------------------------------------------
+
+class _DoubleXpModal(discord.ui.Modal, title="Start a Double XP event"):
+    multiplier_input = discord.ui.TextInput(
+        label="Multiplier while the event runs (0.5 to 5)", placeholder="2",
+        min_length=1, max_length=6, required=True,
+    )
+    hours_input = discord.ui.TextInput(
+        label="How many hours from now? (1 to 336)", placeholder="24",
+        min_length=1, max_length=4, required=True,
+    )
+
+    async def on_submit(self, interaction: discord.Interaction) -> None:
+        if not await _require_manager(interaction):
+            return
+        multiplier = _parse_multiplier_input(str(self.multiplier_input.value))
+        try:
+            hours = int(str(self.hours_input.value).strip())
+        except (TypeError, ValueError):
+            hours = 0
+        if multiplier is None or multiplier <= 0:
+            return await _reply(interaction, "Type a multiplier above 0 and up to 5, like 2.")
+        if not 1 <= hours <= 336:
+            return await _reply(interaction, "Type a whole number of hours from 1 to 336 (two weeks).")
+        now_ts = time.time()
+        window = DoubleXpWindow(start_ts=now_ts, end_ts=now_ts + hours * 3600, multiplier=multiplier)
+        settings = await _load_settings(interaction.guild.id)
+        updated = replace(settings, double_xp=window)
+        await _save_and_confirm(
+            interaction, updated,
+            f"✅ Double XP is **on now** at **{_multiplier_text(multiplier)}** for the next {_duration_text(hours * 3600)}. It ends on its own.",
+        )
+
+
+class DoubleXpView(_OwnedView):
+    @discord.ui.button(label="Start Double XP", emoji="▶️", style=discord.ButtonStyle.success, row=0)
+    async def start_button(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
+        if not await _require_manager(interaction):
+            return
+        await interaction.response.send_modal(_DoubleXpModal())
+
+    @discord.ui.button(label="End Double XP Now", emoji="⏹️", style=discord.ButtonStyle.danger, row=0)
+    async def end_button(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
+        if not await _require_manager(interaction):
+            return
+        settings = await _load_settings(interaction.guild.id)
+        if settings.double_xp is None:
+            return await _reply(interaction, "There is no Double XP event to end.")
+        updated = replace(settings, double_xp=None)
+        await _save_and_confirm(interaction, updated, "✅ The Double XP event is cleared. XP is back to the normal rules.")
+
+
+# ---------------------------------------------------------------------------
+# Level-up announcements
+# ---------------------------------------------------------------------------
+
+class _AnnounceMessageModal(discord.ui.Modal, title="Level-up message"):
+    message_input = discord.ui.TextInput(
+        label="Message ({user} {level} {server})",
+        placeholder="🎉 {user} reached Level {level} in {server}!",
+        style=discord.TextStyle.paragraph, min_length=1, max_length=500, required=True,
+    )
+
+    async def on_submit(self, interaction: discord.Interaction) -> None:
+        if not await _require_manager(interaction):
+            return
+        text = str(self.message_input.value).strip()
+        if not text:
+            return await _reply(interaction, "The message cannot be empty.")
+        settings = await _load_settings(interaction.guild.id)
+        updated = replace(settings, announce_message=text)
+        await _save_and_confirm(interaction, updated, f"✅ Level-up message saved: “{text}”")
+
+
+class _AnnounceChannelPickView(_OwnedView):
+    @discord.ui.select(
+        cls=discord.ui.ChannelSelect, placeholder="Pick the channel for level-up posts…",
+        min_values=1, max_values=1, channel_types=[discord.ChannelType.text], row=0,
+    )
+    async def pick(self, interaction: discord.Interaction, select: discord.ui.ChannelSelect) -> None:
+        if not await _require_manager(interaction):
+            return
+        channel = select.values[0]
+        settings = await _load_settings(interaction.guild.id)
+        updated = replace(settings, announce_mode="custom", announce_channel_id=int(channel.id))
+        await _save_and_confirm(interaction, updated, f"✅ Level-up posts now go to {channel.mention}.")
+
+
+class AnnounceView(_OwnedView):
+    async def _set_mode(self, interaction: discord.Interaction, mode: str, message: str) -> None:
+        if not await _require_manager(interaction):
+            return
+        settings = await _load_settings(interaction.guild.id)
+        updated = replace(settings, announce_mode=mode)
+        await _save_and_confirm(interaction, updated, message)
+
+    @discord.ui.button(label="Post in the Same Channel", emoji="💬", style=discord.ButtonStyle.secondary, row=0)
+    async def channel_button(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
+        await self._set_mode(interaction, "channel", "✅ Level-up posts now appear in the channel where the member was chatting.")
+
+    @discord.ui.button(label="DM the Member", emoji="✉️", style=discord.ButtonStyle.secondary, row=0)
+    async def dm_button(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
+        await self._set_mode(interaction, "dm", "✅ Level-up messages now go to the member in a DM.")
+
+    @discord.ui.button(label="Pick a Channel", emoji="📣", style=discord.ButtonStyle.secondary, row=1)
+    async def custom_button(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
+        if not await _require_manager(interaction):
+            return
+        await _reply(interaction, "Pick the channel where level-up posts should go.", view=_AnnounceChannelPickView(owner_id=interaction.user.id))
+
+    @discord.ui.button(label="Turn Level-Up Posts Off", emoji="🔕", style=discord.ButtonStyle.secondary, row=1)
+    async def off_button(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
+        await self._set_mode(interaction, "off", "✅ Level-up posts are off. Members still earn XP and roles silently.")
+
+    @discord.ui.button(label="Set the Message Words", emoji="✏️", style=discord.ButtonStyle.secondary, row=2)
+    async def message_button(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
+        if not await _require_manager(interaction):
+            return
+        await interaction.response.send_modal(_AnnounceMessageModal())
+
+
+# ---------------------------------------------------------------------------
+# Staff XP tools: pick a member, then add / remove / set level / reset.
+# ---------------------------------------------------------------------------
+
+class AdminMemberPickView(_OwnedView):
+    @discord.ui.select(cls=discord.ui.UserSelect, placeholder="Pick the member…", min_values=1, max_values=1, row=0)
+    async def pick(self, interaction: discord.Interaction, select: discord.ui.UserSelect) -> None:
+        if not await _require_manager(interaction):
+            return
+        user = select.values[0]
+        try:
+            info = await get_member(interaction.guild.id, int(user.id))
+        except LevelingUnavailable:
+            return await _reply(interaction, "Leveling storage is not ready yet.")
+        current = "no XP yet" if info is None else f"Level **{info['level']}** · {info['xp']} XP"
+        await _reply(
+            interaction,
+            f"🛠️ Managing XP for **{user}** — right now: {current}.\nPick a change below. Every change is written to the mod-log channel.",
+            view=MemberXpActionsView(owner_id=interaction.user.id, member_id=int(user.id), member_name=str(user)),
+        )
+
+
+class _AdminAmountModal(discord.ui.Modal):
+    def __init__(self, *, action: str, member_id: int, member_name: str) -> None:
+        titles = {"add": "Add XP", "remove": "Remove XP", "set_level": "Set level"}
+        super().__init__(title=titles[action])
+        self.action = action
+        self.member_id = int(member_id)
+        self.member_name = member_name
+        label = f"New level (1 to {ADMIN_MAX_SET_LEVEL})" if action == "set_level" else f"XP amount (1 to {ADMIN_XP_MAX_AMOUNT})"
+        self.amount_input = discord.ui.TextInput(label=label, min_length=1, max_length=10, required=True)
+        self.add_item(self.amount_input)
+
+    async def on_submit(self, interaction: discord.Interaction) -> None:
+        if not await _require_manager(interaction):
+            return
+        try:
+            value = int(str(self.amount_input.value).strip())
+        except (TypeError, ValueError):
+            return await _reply(interaction, "Type a whole number, like 250.")
+        await _run_admin_adjust(interaction, action=self.action, member_id=self.member_id, member_name=self.member_name, value=value)
+
+
+async def _run_admin_adjust(
+    interaction: discord.Interaction, *, action: str, member_id: int, member_name: str, value: int = 0,
+) -> None:
+    labels = {"add": "Added XP", "remove": "Removed XP", "set_level": "Set level", "reset": "Reset XP"}
+    try:
+        outcome = await admin_adjust_xp(interaction.guild.id, int(member_id), action=action, value=int(value))
+    except LevelingUnavailable:
+        return await _reply(interaction, "Leveling storage is not ready yet. Nothing was changed.")
+    except ValueError as exc:
+        return await _reply(interaction, f"That change was not made: {exc}")
+    details = (
+        f"XP {outcome['old_xp']} → {outcome['new_xp']} · "
+        f"Level {outcome['old_level']} → {outcome['new_level']}"
+    )
+    logged = await _log_admin_xp_action(
+        interaction, action=labels[action], target_name=f"{member_name} ({member_id})", details=details,
+    )
+    message = f"✅ {labels[action]} for **{member_name}**: {details}."
+    if not logged:
+        message += "\n⚠️ The change was made, but I could not post it to the mod-log channel (none is set up, or I cannot post there)."
+    await _reply(interaction, message)
+
+
+class MemberXpActionsView(_OwnedView):
+    def __init__(self, *, owner_id: int, member_id: int, member_name: str) -> None:
+        super().__init__(owner_id=owner_id)
+        self.member_id = int(member_id)
+        self.member_name = member_name
+
+    @discord.ui.button(label="Add XP", emoji="➕", style=discord.ButtonStyle.success, row=0)
+    async def add_button(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
+        if not await _require_manager(interaction):
+            return
+        await interaction.response.send_modal(_AdminAmountModal(action="add", member_id=self.member_id, member_name=self.member_name))
+
+    @discord.ui.button(label="Remove XP", emoji="➖", style=discord.ButtonStyle.secondary, row=0)
+    async def remove_button(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
+        if not await _require_manager(interaction):
+            return
+        await interaction.response.send_modal(_AdminAmountModal(action="remove", member_id=self.member_id, member_name=self.member_name))
+
+    @discord.ui.button(label="Set Level", emoji="🎚️", style=discord.ButtonStyle.secondary, row=0)
+    async def set_level_button(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
+        if not await _require_manager(interaction):
+            return
+        await interaction.response.send_modal(_AdminAmountModal(action="set_level", member_id=self.member_id, member_name=self.member_name))
+
+    @discord.ui.button(label="Reset XP", emoji="🗑️", style=discord.ButtonStyle.danger, row=1)
+    async def reset_button(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
+        if not await _require_manager(interaction):
+            return
+        await _reply(
+            interaction,
+            f"⚠️ This wipes **{self.member_name}** back to 0 XP and Level 1. This cannot be undone. Are you sure?",
+            view=ResetConfirmView(owner_id=interaction.user.id, member_id=self.member_id, member_name=self.member_name),
+        )
+
+
+class ResetConfirmView(_OwnedView):
+    def __init__(self, *, owner_id: int, member_id: int, member_name: str) -> None:
+        super().__init__(owner_id=owner_id)
+        self.member_id = int(member_id)
+        self.member_name = member_name
+
+    @discord.ui.button(label="Yes, Reset Their XP", emoji="🗑️", style=discord.ButtonStyle.danger, row=0)
+    async def confirm_button(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
+        if not await _require_manager(interaction):
+            return
+        await _run_admin_adjust(interaction, action="reset", member_id=self.member_id, member_name=self.member_name)
+
+    @discord.ui.button(label="Cancel", emoji="↩️", style=discord.ButtonStyle.secondary, row=0)
+    async def cancel_button(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
+        await _reply(interaction, "Okay — nothing was changed.")
+
+
+# ---------------------------------------------------------------------------
+# Panel opener + slash commands
+# ---------------------------------------------------------------------------
 
 async def open_levels_panel(interaction: discord.Interaction) -> None:
     """Plain panel opener — callable from other surfaces (e.g. /dank home routes).
@@ -242,7 +952,7 @@ async def reward_set_command(interaction: discord.Interaction, level: app_comman
     settings = await _load_settings(interaction.guild.id)
     rewards = dict(settings.rewards)
     rewards[int(level)] = int(role.id)
-    if not await _save_settings(interaction.guild.id, LevelingSettings(enabled=settings.enabled, rewards=rewards)):
+    if not await _save_settings(interaction.guild.id, replace(settings, rewards=rewards)):
         return await _reply(interaction, "Couldn't save that reward. Try again.")
     await _reply(interaction, f"✅ Members who reach **Level {int(level)}** now get {role.mention}.", )
 
@@ -257,7 +967,7 @@ async def reward_remove_command(interaction: discord.Interaction, level: app_com
     if int(level) not in rewards:
         return await _reply(interaction, f"There is no reward set for Level {int(level)}.")
     del rewards[int(level)]
-    if not await _save_settings(interaction.guild.id, LevelingSettings(enabled=settings.enabled, rewards=rewards)):
+    if not await _save_settings(interaction.guild.id, replace(settings, rewards=rewards)):
         return await _reply(interaction, "Couldn't save that change. Try again.")
     await _reply(interaction, f"✅ Removed the Level {int(level)} reward.")
 
