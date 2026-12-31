@@ -277,6 +277,13 @@ HELP_GUIDES: dict[str, HelpGuide] = {
          "Members: join the hub and you are moved into your own channel. Its owner can rename it, set its user limit, and lock or unlock it from the panel; if the owner has left, someone still in the channel can claim it."),
         "Temp channels are tracked in the server settings, so a restart cleans up empty leftovers instead of stranding them; channels with people in them are kept.",
         "Only server managers can set the hub. Channel controls belong to each channel's owner (managers can help)."),
+    "ticket_transcripts": HelpGuide(
+        "Closing a ticket can save a transcript of it automatically — an HTML copy and a text copy kept on the bot, plus the files posted in a log channel you pick.",
+        ("Open Ticket Transcripts from /dank home or search to see whether automatic transcripts are on and which log channel is picked.",
+         "Server managers: press Turn On or Off to switch automatic transcripts on or off.",
+         "Press Set Log Channel and pick the text channel transcripts should be posted in. This is the same transcript channel ticket setup uses. Clear Log Channel stops the posting — transcripts are still saved on the bot."),
+        "Transcripts are saved when a ticket closes, using the same generator as the ticket delete flow. Saving is best-effort: a transcript problem never blocks a ticket from closing.",
+        "Only server managers can change these settings. Transcripts hold the ticket's full message history, so pick a log channel only staff can read."),
     "status": HelpGuide(
         "See whether the bot is responding, run read-only health checks, set log destinations, and manage server counters.",
         ("Open Status, Logs & Stats and choose Bot Status to review the service state, runtime information and any warnings.",
