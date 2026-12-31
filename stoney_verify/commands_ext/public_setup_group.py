@@ -8,6 +8,7 @@ import discord
 from discord import app_commands
 
 from .public_owner_authority import interaction_has_manage_guild_authority
+from ..command_surface_contract import PUBLIC_HIDDEN_DANK_CHILDREN
 
 from .common import reply_once, safe_defer
 from ..guild_config import (
@@ -1883,6 +1884,17 @@ def _dank_expose_advanced_children() -> bool:
     return False
 
 
+def _dank_public_child_blocked(name: str) -> bool:
+    """Advanced children the public gate blocks before sync.
+
+    The canonical contract's hidden set is the source of truth; the local
+    denylist predates it and missed names such as setup-defaults and
+    setup-assistant, whose direct-import attaches in tests could push
+    /dank past Discord's 25-child limit once the public surface grew.
+    """
+    return name in _DANK_PUBLIC_ADVANCED_CHILD_DENYLIST or name in PUBLIC_HIDDEN_DANK_CHILDREN
+
+
 def _install_dank_public_child_gate() -> None:
     """Prevent advanced /dank child commands from registering in public mode.
 
@@ -1897,7 +1909,7 @@ def _install_dank_public_child_gate() -> None:
 
         def guarded_command(*args, **kwargs):
             name = kwargs.get("name")
-            if isinstance(name, str) and name in _DANK_PUBLIC_ADVANCED_CHILD_DENYLIST:
+            if isinstance(name, str) and _dank_public_child_blocked(name):
                 def decorator(func):
                     print(f"🧭 Dank Shield skipped advanced /dank {name} in public mode")
                     return func
@@ -1915,7 +1927,7 @@ def _install_dank_public_child_gate() -> None:
 
         def guarded_add_command(command, *args, **kwargs):
             name = getattr(command, "name", None)
-            if isinstance(name, str) and name in _DANK_PUBLIC_ADVANCED_CHILD_DENYLIST:
+            if isinstance(name, str) and _dank_public_child_blocked(name):
                 print(f"🧭 Dank Shield blocked advanced /dank {name} in public mode")
                 return None
             return original_add_command(command, *args, **kwargs)
