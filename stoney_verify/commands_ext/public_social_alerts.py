@@ -198,12 +198,22 @@ class SocialAlertsPanelView(discord.ui.View):
         await _reply(interaction, f"Creator alerts are now **{'on' if updated.enabled else 'off'}** for this server.{note}", embed=embed)
 
 
-@alerts_group.command(name="panel", description="Open the creator alerts panel: follows, on/off, and status.")
-async def panel_command(interaction: discord.Interaction) -> None:
+async def open_social_alerts_panel(interaction: discord.Interaction) -> None:
+    """Plain panel opener — callable from other surfaces (e.g. /dank home routes).
+
+    ``panel_command`` below is a discord.py ``Command`` object once the
+    group decorator wraps it, so it is NOT callable as a plain function;
+    anything routing to this panel must call this coroutine instead.
+    """
     if interaction.guild is None:
         return await _reply(interaction, "Open this inside a server.")
     embed, _settings = await _panel_payload(interaction)
     await _reply(interaction, None, embed=embed, view=SocialAlertsPanelView(owner_id=interaction.user.id))
+
+
+@alerts_group.command(name="panel", description="Open the creator alerts panel: follows, on/off, and status.")
+async def panel_command(interaction: discord.Interaction) -> None:
+    return await open_social_alerts_panel(interaction)
 
 
 @alerts_group.command(name="follow", description="Follow a creator: feed link, YouTube channel, or twitch:NAME (managers).")
@@ -271,4 +281,4 @@ def register_public_social_alerts(bot: Any, tree: Any) -> None:
     _REGISTERED = True
 
 
-__all__ = ["alerts_group", "register_public_social_alerts"]
+__all__ = ["alerts_group", "open_social_alerts_panel", "register_public_social_alerts"]

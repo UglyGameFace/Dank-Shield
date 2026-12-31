@@ -224,8 +224,13 @@ class AnalyticsPanelView(discord.ui.View):
         )
 
 
-@analytics_group.command(name="panel", description="Open server analytics: activity, growth, busiest times, dead channels.")
-async def panel_command(interaction: discord.Interaction) -> None:
+async def open_analytics_panel(interaction: discord.Interaction) -> None:
+    """Plain panel opener — callable from other surfaces (e.g. /dank home routes).
+
+    ``panel_command`` below is a discord.py ``Command`` object once the
+    group decorator wraps it, so it is NOT callable as a plain function;
+    anything routing to this panel must call this coroutine instead.
+    """
     if interaction.guild is None:
         return await _reply(interaction, "Open this inside a server.")
     loaded = await _load(interaction, 30)
@@ -237,6 +242,11 @@ async def panel_command(interaction: discord.Interaction) -> None:
         embed=_overview_embed(interaction.guild, daily, hourly, 30),
         view=AnalyticsPanelView(owner_id=interaction.user.id),
     )
+
+
+@analytics_group.command(name="panel", description="Open server analytics: activity, growth, busiest times, dead channels.")
+async def panel_command(interaction: discord.Interaction) -> None:
+    return await open_analytics_panel(interaction)
 
 
 def register_public_analytics(bot: Any, tree: Any) -> None:
@@ -251,4 +261,4 @@ def register_public_analytics(bot: Any, tree: Any) -> None:
     _REGISTERED = True
 
 
-__all__ = ["analytics_group", "register_public_analytics"]
+__all__ = ["analytics_group", "open_analytics_panel", "register_public_analytics"]
