@@ -35,6 +35,8 @@ PANIC_SNAPSHOT_KEY = "panic_mode_snapshot"
 PANIC_ENGAGED_AT_KEY = "panic_mode_engaged_at"
 PANIC_ENGAGED_BY_KEY = "panic_mode_engaged_by"
 PANIC_LIFTED_AT_KEY = "panic_mode_lifted_at"
+PANIC_MESSAGE_ID_KEY = "panic_mode_message_id"
+PANIC_PRE_PANIC_BACKUP_ID_KEY = "panic_mode_pre_panic_backup_id"
 
 _ENGAGE_REASON = "Dank Shield Panic mode engaged"
 _LIFT_REASON = "Dank Shield Panic mode lifted"
@@ -86,7 +88,62 @@ async def get_panic_state(guild_id: int) -> dict[str, Any]:
         "snapshot": _parse_snapshot(cfg.get(PANIC_SNAPSHOT_KEY)),
         "engaged_at": cfg.get(PANIC_ENGAGED_AT_KEY),
         "engaged_by": cfg.get(PANIC_ENGAGED_BY_KEY),
+        "message_id": _as_int(cfg.get(PANIC_MESSAGE_ID_KEY)),
+        "pre_panic_backup_id": _as_int(cfg.get(PANIC_PRE_PANIC_BACKUP_ID_KEY)),
     }
+
+
+def _as_int(value: Any) -> int:
+    try:
+        if value is None or isinstance(value, bool):
+            return 0
+        return int(str(value).strip())
+    except Exception:
+        return 0
+
+
+def _parse_iso(value: Any) -> datetime | None:
+    if isinstance(value, datetime):
+        parsed = value
+    elif isinstance(value, str) and value.strip():
+        try:
+            parsed = datetime.fromisoformat(value.strip().replace("Z", "+00:00"))
+        except ValueError:
+            return None
+    else:
+        return None
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=timezone.utc)
+    return parsed
+
+
+async def resolve_pre_panic_backup_id(guild_id: int, engaged_at: Any) -> int:
+    """Newest server-structure backup created at or before ``engaged_at``.
+
+    Returns 0 when no backup provably predates the panic start (including
+    when the engage time itself cannot be parsed — a backup taken during
+    an attack must never be offered as the safe restore point). Backup
+    storage failures also read as 0: the caller answers plainly instead
+    of offering anything destructive.
+    """
+
+    cutoff = _parse_iso(engaged_at)
+    if cutoff is None:
+        return 0
+    try:
+        from .services import server_backup_service
+
+        rows = await server_backup_service.list_backups(int(guild_id), limit=25)
+    except Exception:
+        return 0
+    for row in rows or ():
+        if not isinstance(row, Mapping):
+            continue
+        created = _parse_iso(row.get("created_at"))
+        backup_id = _as_int(row.get("backup_id"))
+        if backup_id > 0 and created is not None and created <= cutoff:
+            return backup_id
+    return 0
 
 
 def _deny_flags(channel: Any) -> discord.Permissions:
@@ -126,7 +183,7 @@ async def _set_invites_paused(guild: Any, paused: bool) -> None:
         await guild.edit(invites_paused=bool(paused), reason="Dank Shield Panic mode")
 
 
-async def _log_panic_event(guild: Any, *, engaged: bool, actor: Any, channels_changed: int) -> None:
+async def _log_panic_event(guild: Any, *, engaged: bool, actor: Any, channels_changed: int) -> Any:
     try:
         actor_label = "Unknown"
         if actor is not None:
@@ -153,12 +210,31 @@ async def _log_panic_event(guild: Any, *, engaged: bool, actor: Any, channels_ch
             ),
             inline=False,
         )
+        view = None
+        if engaged:
+            embed.add_field(
+                name="Restore from backup",
+                value=(
+                    "If the attack damaged the server, staff can press "
+                    "**Restore From Backup** below. It opens the usual Server "
+                    "Backups restore flow for the newest backup saved before "
+                    "this panic started — plan preview first, nothing changes "
+                    "until the final confirm."
+                ),
+                inline=False,
+            )
+            try:
+                from .security_depth_runtime import PanicRestoreBackupView
+
+                view = PanicRestoreBackupView(int(guild.id))
+            except Exception:
+                view = None
         embed.set_footer(text="Panic mode • Protection Center")
-        await _post_modlog(guild, embed)
+        return await _post_modlog(guild, embed, view=view)
     except Exception:
         # The lockdown/restore itself already happened; a missing log
         # channel must never make the panel report the action failed.
-        pass
+        return None
 
 
 async def engage_panic_mode(guild: Any, *, actor: Any = None) -> dict[str, Any]:
@@ -191,6 +267,13 @@ async def engage_panic_mode(guild: Any, *, actor: Any = None) -> dict[str, Any]:
         except Exception:
             continue
 
+    engaged_at = _now_iso()
+    # Record, in the same panic state, which server-structure backup is
+    # the pre-panic one (newest backup saved before this moment). The
+    # panic post's Restore From Backup button reads this one source of
+    # truth; 0 means no backup predates the panic.
+    pre_panic_backup_id = await resolve_pre_panic_backup_id(int(guild.id), engaged_at)
+
     # Persist BEFORE mutating anything, so a crash mid-engage still leaves
     # a snapshot the lift path can restore from.
     await upsert_guild_config(
@@ -198,8 +281,10 @@ async def engage_panic_mode(guild: Any, *, actor: Any = None) -> dict[str, Any]:
         {
             PANIC_ACTIVE_KEY: True,
             PANIC_SNAPSHOT_KEY: snapshot,
-            PANIC_ENGAGED_AT_KEY: _now_iso(),
+            PANIC_ENGAGED_AT_KEY: engaged_at,
             PANIC_ENGAGED_BY_KEY: str(int(getattr(actor, "id", 0) or 0)) if actor is not None else "",
+            PANIC_PRE_PANIC_BACKUP_ID_KEY: int(pre_panic_backup_id),
+            PANIC_MESSAGE_ID_KEY: 0,
         },
     )
 
@@ -220,7 +305,15 @@ async def engage_panic_mode(guild: Any, *, actor: Any = None) -> dict[str, Any]:
             failures.append(f"{getattr(channel, 'id', '?')}: {type(exc).__name__}")
 
     await _set_invites_paused(guild, True)
-    await _log_panic_event(guild, engaged=True, actor=actor, channels_changed=changed)
+    message = await _log_panic_event(guild, engaged=True, actor=actor, channels_changed=changed)
+    message_id = _as_int(getattr(message, "id", 0))
+    if message_id > 0:
+        # Persist the panic post id so the security-depth worker can
+        # re-register its Restore From Backup button after a restart.
+        try:
+            await upsert_guild_config(int(guild.id), {PANIC_MESSAGE_ID_KEY: message_id})
+        except Exception:
+            pass
     return {"status": "engaged", "channels_changed": changed, "snapshot": snapshot, "failures": failures}
 
 
@@ -256,6 +349,10 @@ async def lift_panic_mode(guild: Any, *, actor: Any = None) -> dict[str, Any]:
             failures.append(f"{getattr(channel, 'id', '?')}: {type(exc).__name__}")
 
     await _set_invites_paused(guild, False)
+    # PANIC_MESSAGE_ID_KEY / PANIC_PRE_PANIC_BACKUP_ID_KEY are deliberately
+    # kept: the panic post stays in the modlog after the lift, and staff
+    # may still need its Restore From Backup button while assessing
+    # damage. The next engage overwrites both.
     await upsert_guild_config(
         int(guild.id),
         {
@@ -274,7 +371,10 @@ __all__ = [
     "PANIC_ENGAGED_AT_KEY",
     "PANIC_ENGAGED_BY_KEY",
     "PANIC_LIFTED_AT_KEY",
+    "PANIC_MESSAGE_ID_KEY",
+    "PANIC_PRE_PANIC_BACKUP_ID_KEY",
     "engage_panic_mode",
     "get_panic_state",
     "lift_panic_mode",
+    "resolve_pre_panic_backup_id",
 ]
