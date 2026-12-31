@@ -800,6 +800,8 @@ class PublicCreateTicketPanelView(discord.ui.View):
         except Exception:
             pass
 
+        await _defer_ephemeral(interaction)
+
         existing = await _existing_open_ticket(guild, member)
         if existing is not None:
             return await _send_ephemeral(interaction, f"You already have an open ticket: {existing.mention}")

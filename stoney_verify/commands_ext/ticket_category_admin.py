@@ -10,7 +10,7 @@ from discord import app_commands
 
 from ..globals import *  # noqa: F401,F403
 from ..globals import get_supabase, now_utc
-from .common import _staff_check, reply_once
+from .common import _staff_check, reply_once, safe_defer
 
 # ============================================================
 # ticket_category_admin.py
@@ -550,6 +550,7 @@ def register_ticket_category_admin_commands(bot, tree) -> None:
     @tree.command(name="ticket_category_create", description="Create a new dashboard ticket category.")
     @app_commands.describe(name="Display name for the category", slug="URL-style slug, like support or verification-issue", intake_type="Type used by routing logic", description="Optional category description", keywords="Comma-separated match keywords", is_default="Whether this should be the default category", sort_order="Optional sort order")
     async def ticket_category_create(interaction: discord.Interaction, name: str, slug: str, intake_type: str, description: Optional[str] = None, keywords: Optional[str] = None, is_default: Optional[bool] = False, sort_order: Optional[int] = None):
+        await safe_defer(interaction, ephemeral=True)
         if not _staff_check(interaction):
             return await reply_once(interaction, {"content": "❌ Staff only.", "ephemeral": True})
         guild = interaction.guild
@@ -626,6 +627,7 @@ def register_ticket_category_admin_commands(bot, tree) -> None:
     @tree.command(name="ticket_category_delete", description="Delete a dashboard ticket category.")
     @app_commands.describe(slug="Category slug to delete")
     async def ticket_category_delete(interaction: discord.Interaction, slug: str):
+        await safe_defer(interaction, ephemeral=True)
         if not _staff_check(interaction):
             return await reply_once(interaction, {"content": "❌ Staff only.", "ephemeral": True})
         guild = interaction.guild
@@ -656,6 +658,7 @@ def register_ticket_category_admin_commands(bot, tree) -> None:
     @tree.command(name="ticket_category_set_default", description="Set the default dashboard ticket category.")
     @app_commands.describe(slug="Category slug to make default")
     async def ticket_category_set_default(interaction: discord.Interaction, slug: str):
+        await safe_defer(interaction, ephemeral=True)
         if not _staff_check(interaction):
             return await reply_once(interaction, {"content": "❌ Staff only.", "ephemeral": True})
         guild = interaction.guild
@@ -674,6 +677,7 @@ def register_ticket_category_admin_commands(bot, tree) -> None:
     @tree.command(name="ticket_category_reorder", description="Set the sort order for a dashboard ticket category.")
     @app_commands.describe(slug="Category slug to reorder", sort_order="Lower numbers appear first")
     async def ticket_category_reorder(interaction: discord.Interaction, slug: str, sort_order: int):
+        await safe_defer(interaction, ephemeral=True)
         if not _staff_check(interaction):
             return await reply_once(interaction, {"content": "❌ Staff only.", "ephemeral": True})
         guild = interaction.guild
@@ -695,6 +699,7 @@ def register_ticket_category_admin_commands(bot, tree) -> None:
     @tree.command(name="ticket_category_keywords", description="Replace the keyword list for a dashboard ticket category.")
     @app_commands.describe(slug="Category slug to update", keywords="Comma-separated keywords to use for routing")
     async def ticket_category_keywords(interaction: discord.Interaction, slug: str, keywords: str):
+        await safe_defer(interaction, ephemeral=True)
         if not _staff_check(interaction):
             return await reply_once(interaction, {"content": "❌ Staff only.", "ephemeral": True})
         guild = interaction.guild

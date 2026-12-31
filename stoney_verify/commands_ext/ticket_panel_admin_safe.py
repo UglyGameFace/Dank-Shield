@@ -22,7 +22,7 @@ from ..tickets_new.panel_repository import (
     replace_ticket_panel_categories,
     upsert_ticket_panel_rules,
 )
-from .common import _staff_check, reply_once
+from .common import _staff_check, reply_once, safe_defer
 
 
 # ============================================================
@@ -248,6 +248,7 @@ def register_ticket_panel_admin_commands(bot, tree) -> None:
 
     @tree.command(name="ticket_setup_save_discovered", description="Save discovered roles/channels into DB for this server.")
     async def ticket_setup_save_discovered(interaction: discord.Interaction):
+        await safe_defer(interaction, ephemeral=True)
         if not _staff_check(interaction):
             return await reply_once(interaction, {"content": "❌ Staff only.", "ephemeral": True})
         guild = interaction.guild

@@ -6,7 +6,7 @@ import discord
 from discord import app_commands
 
 from ..globals import now_utc
-from .common import _staff_check, reply_once
+from .common import _staff_check, reply_once, safe_defer
 
 try:
     from ..workers.ticket_automation_worker import (
@@ -256,6 +256,7 @@ def register_ticket_automation_admin_commands(bot, tree) -> None:
         description="Show ticket automation worker status and settings.",
     )
     async def ticket_automation_status(interaction: discord.Interaction):
+        await safe_defer(interaction, ephemeral=True)
         if not _staff_check(interaction):
             return await reply_once(interaction, {"content": "❌ Staff only.", "ephemeral": True})
 
@@ -294,6 +295,7 @@ def register_ticket_automation_admin_commands(bot, tree) -> None:
     )
     @app_commands.describe(enabled="Turn automation on or off for this guild")
     async def ticket_automation_enable(interaction: discord.Interaction, enabled: bool):
+        await safe_defer(interaction, ephemeral=True)
         if not _staff_check(interaction):
             return await reply_once(interaction, {"content": "❌ Staff only.", "ephemeral": True})
 
@@ -318,6 +320,7 @@ def register_ticket_automation_admin_commands(bot, tree) -> None:
     )
     @app_commands.describe(enabled="Turn SLA breach alerts on or off")
     async def ticket_automation_sla(interaction: discord.Interaction, enabled: bool):
+        await safe_defer(interaction, ephemeral=True)
         if not _staff_check(interaction):
             return await reply_once(interaction, {"content": "❌ Staff only.", "ephemeral": True})
 
@@ -352,6 +355,7 @@ def register_ticket_automation_admin_commands(bot, tree) -> None:
         enabled: bool,
         minutes: int,
     ):
+        await safe_defer(interaction, ephemeral=True)
         if not _staff_check(interaction):
             return await reply_once(interaction, {"content": "❌ Staff only.", "ephemeral": True})
 
@@ -409,6 +413,7 @@ def register_ticket_automation_admin_commands(bot, tree) -> None:
         enabled: bool,
         minutes: int,
     ):
+        await safe_defer(interaction, ephemeral=True)
         if not _staff_check(interaction):
             return await reply_once(interaction, {"content": "❌ Staff only.", "ephemeral": True})
 

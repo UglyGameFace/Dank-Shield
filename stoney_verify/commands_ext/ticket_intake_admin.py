@@ -11,7 +11,7 @@ from discord import app_commands
 from ..globals import *  # noqa: F401,F403
 from ..globals import get_supabase, now_utc
 
-from .common import _staff_check, reply_once
+from .common import _staff_check, reply_once, safe_defer
 
 try:
     from ..tickets_new.panel import TicketChannelActionsView
@@ -522,6 +522,7 @@ def register_ticket_intake_admin_commands(bot, tree) -> None:
         description="Show the configured dashboard ticket categories for this server.",
     )
     async def ticket_categories(interaction: discord.Interaction):
+        await safe_defer(interaction, ephemeral=True)
         if not _staff_check(interaction):
             return await reply_once(interaction, {"content": "❌ Staff only.", "ephemeral": True})
 
@@ -598,6 +599,7 @@ def register_ticket_intake_admin_commands(bot, tree) -> None:
     )
     @app_commands.describe(reason="Reason text to test against your ticket category routing")
     async def ticket_category_match(interaction: discord.Interaction, reason: str):
+        await safe_defer(interaction, ephemeral=True)
         if not _staff_check(interaction):
             return await reply_once(interaction, {"content": "❌ Staff only.", "ephemeral": True})
 
@@ -661,6 +663,7 @@ def register_ticket_intake_admin_commands(bot, tree) -> None:
         description="Show intake and routing status for this server.",
     )
     async def ticket_intake_status(interaction: discord.Interaction):
+        await safe_defer(interaction, ephemeral=True)
         if not _staff_check(interaction):
             return await reply_once(interaction, {"content": "❌ Staff only.", "ephemeral": True})
 
@@ -747,6 +750,7 @@ def register_ticket_intake_admin_commands(bot, tree) -> None:
     )
     @app_commands.describe(slug="Category slug to inspect")
     async def ticket_category_preview(interaction: discord.Interaction, slug: str):
+        await safe_defer(interaction, ephemeral=True)
         if not _staff_check(interaction):
             return await reply_once(interaction, {"content": "❌ Staff only.", "ephemeral": True})
 

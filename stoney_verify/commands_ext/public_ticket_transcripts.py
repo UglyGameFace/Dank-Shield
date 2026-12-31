@@ -185,6 +185,11 @@ class TicketTranscriptsPanelView(discord.ui.View):
 
     @discord.ui.button(label="Refresh", emoji="📋", style=discord.ButtonStyle.secondary, row=1)
     async def refresh_button(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
+        try:
+            if not interaction.response.is_done():
+                await interaction.response.defer(ephemeral=True)
+        except Exception:
+            pass
         settings = await _load_settings(interaction.guild.id)
         await _reply(interaction, None, embed=_panel_embed(interaction.guild, settings))
 

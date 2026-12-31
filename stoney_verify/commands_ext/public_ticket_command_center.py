@@ -1213,7 +1213,8 @@ async def _save_ticket_staff_alert_channel(
     perms = channel.permissions_for(me) if me else None
     if perms is None or not (perms.view_channel and perms.send_messages):
         return await _private(interaction, "❌ Dank Shield needs View Channel and Send Messages there.")
-    await interaction.response.defer()
+    if not interaction.response.is_done():
+        await interaction.response.defer()
     from ..workers.ticket_automation_worker import upsert_ticket_automation_settings
     if not await upsert_ticket_automation_settings(
         guild.id, {"staff_alert_channel_id": str(channel.id)},
@@ -1354,6 +1355,7 @@ class TicketNotificationSettingsView(_OwnedView):
     @discord.ui.button(label="Use This Channel", emoji="📍", style=discord.ButtonStyle.secondary, row=4)
     async def use_this_channel(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         _ = button
+        await interaction.response.defer()
         channel = current_text_channel(interaction)
         if channel is None:
             return await _private(interaction, "❌ Open Staff Alerts inside a private staff text channel.")
