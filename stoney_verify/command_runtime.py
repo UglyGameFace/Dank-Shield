@@ -353,6 +353,47 @@ class DankCommandTree(app_commands.CommandTree):
             )
         return await super().interaction_check(interaction)
 
+    async def on_error(  # type: ignore[override]
+        self, interaction: discord.Interaction, error: app_commands.AppCommandError
+    ) -> None:
+        # Global slash/context-menu error path for the normal boot path.
+        # discord.py invokes any command-local error handlers before this
+        # tree handler; this codebase registers none, so this is the single
+        # user-facing fallback. It reuses the interaction guard's existing
+        # conventions instead of a parallel scheme: the failure is logged
+        # with a full traceback under a ``DANK-…`` error ID, and the user
+        # gets that same ID in a clean ephemeral error embed.
+        try:
+            from .interaction_guard import log_interaction_failure, safe_send_error
+
+            # CommandInvokeError only wraps the exception the callback
+            # actually raised. Log and report the original so the error ID,
+            # error type and traceback name the real failure.
+            original: BaseException = (
+                error.original
+                if isinstance(error, app_commands.CommandInvokeError)
+                else error
+            )
+            record = log_interaction_failure(
+                interaction,
+                original,
+                stage="app_command_error",
+            )
+            # safe_send_error answers through the followup when the
+            # interaction was already responded to or deferred, and through
+            # the initial response otherwise. A send against an expired
+            # interaction (Discord 10062) fails inside the guard, is logged
+            # as send_failed, and returns False instead of raising here.
+            await safe_send_error(interaction, original, record=record)
+        except Exception as exc:
+            # The global handler must never raise into discord.py's
+            # dispatcher: a second crash here would turn the user's answer
+            # into silence.
+            print(
+                "⚠️ command_runtime tree on_error handler failed "
+                f"error={type(exc).__name__}: {exc}"
+            )
+
     async def sync(self, *, guild: Optional[discord.abc.Snowflake] = None):  # type: ignore[override]
         public_scope = public_command_scope_enabled()
 
