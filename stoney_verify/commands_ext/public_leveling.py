@@ -135,6 +135,13 @@ def _panel_embed(guild: discord.Guild, settings: LevelingSettings) -> discord.Em
         embed.add_field(name="Level-up role rewards", value="\n".join(lines), inline=False)
     else:
         embed.add_field(name="Level-up role rewards", value="None set. Managers: `/dank levels reward-set`", inline=False)
+    _add_depth1_fields(embed, guild, settings)
+    embed.set_footer(text="Use /dank levels rank to see a rank card. Members can opt out any time.")
+    return embed
+
+
+def _add_depth1_fields(embed: discord.Embed, guild: discord.Guild, settings: LevelingSettings) -> None:
+    """Depth I summary fields, kept in their own builder section."""
     rules = [
         f"No-XP channels: **{len(settings.no_xp_channel_ids)}** · No-XP roles: **{len(settings.no_xp_role_ids)}**",
         f"Server-wide multiplier: **{_multiplier_text(settings.global_multiplier)}**",
@@ -168,8 +175,6 @@ def _panel_embed(guild: discord.Guild, settings: LevelingSettings) -> discord.Em
     if settings.announce_message:
         announce += f"\nCustom message: “{settings.announce_message}”"
     embed.add_field(name="Level-up messages", value=announce, inline=False)
-    embed.set_footer(text="Use /dank levels rank to see a rank card. Members can opt out any time.")
-    return embed
 
 
 def _leaderboard_embed(guild: discord.Guild, rows: list[dict[str, Any]]) -> discord.Embed:
