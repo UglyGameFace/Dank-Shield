@@ -1552,6 +1552,7 @@ class AntiNukeTrustedIdsModal(discord.ui.Modal):
         self.add_item(self.trusted_bots)
 
     async def on_submit(self, interaction: discord.Interaction) -> None:
+        await _ack_protection_entry(interaction)
         async def action() -> None:
             if not await _require_antinuke_owner(interaction):
                 return
@@ -1878,6 +1879,7 @@ class AntiNukeThresholdsModal(discord.ui.Modal):
             self.add_item(item)
 
     async def on_submit(self, interaction: discord.Interaction) -> None:
+        await _ack_protection_entry(interaction)
         async def action() -> None:
             if not await _require_antinuke_owner(interaction):
                 return
@@ -2116,6 +2118,7 @@ class SpamGuardSettingsModal(discord.ui.Modal):
             self.add_item(item)
 
     async def on_submit(self, interaction: discord.Interaction) -> None:
+        await _ack_protection_entry(interaction)
         async def action() -> None:
             if not await _require_setup_permission(interaction):
                 return
@@ -2261,6 +2264,7 @@ class SpamGuardActionSettingsModal(discord.ui.Modal, title="Spam Guard Actions")
             self.add_item(item)
 
     async def on_submit(self, interaction: discord.Interaction) -> None:
+        await _ack_protection_entry(interaction)
         async def action() -> None:
             if not await _require_setup_permission(interaction):
                 return
@@ -2416,6 +2420,7 @@ class StarterPackImportModal(discord.ui.Modal, title="Import Starter Filter Pack
     )
 
     async def on_submit(self, interaction: discord.Interaction) -> None:
+        await _ack_protection_entry(interaction)
         async def action() -> None:
             if not await _require_setup_permission(interaction):
                 return
@@ -2476,6 +2481,7 @@ class RestoreMemberModal(discord.ui.Modal, title="Restore Member"):
     )
 
     async def on_submit(self, interaction: discord.Interaction) -> None:
+        await _ack_protection_entry(interaction)
         async def action() -> None:
             guild = interaction.guild
             if guild is None:
@@ -2757,6 +2763,7 @@ class JoinGateScoreModal(discord.ui.Modal):
         self.add_item(self.threshold)
 
     async def on_submit(self, interaction: discord.Interaction) -> None:
+        await _ack_protection_entry(interaction)
         async def action() -> None:
             if not await _require_antinuke_owner(interaction):
                 return
@@ -2833,6 +2840,7 @@ class PanicAutoLiftModal(discord.ui.Modal):
         self.add_item(self.minutes)
 
     async def on_submit(self, interaction: discord.Interaction) -> None:
+        await _ack_protection_entry(interaction)
         async def action() -> None:
             if not await _require_antinuke_owner(interaction):
                 return
@@ -2878,6 +2886,7 @@ class RaidSettingsModal(discord.ui.Modal):
         self.add_item(self.duration)
 
     async def on_submit(self, interaction: discord.Interaction) -> None:
+        await _ack_protection_entry(interaction)
         async def action() -> None:
             if not await _require_antinuke_owner(interaction):
                 return
