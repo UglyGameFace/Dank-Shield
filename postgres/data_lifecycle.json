@@ -352,10 +352,11 @@
         "schema_version",
         "snapshot",
         "snapshot_bytes",
-        "restore_state"
+        "restore_state",
+        "pinned"
       ],
       "contains_message_content": false,
-      "retention_rule": "Retain while the guild keeps the backup; creating a backup beyond the 10-per-guild cap deletes the oldest backup in the same transaction (a backup with a restore in flight is never deleted). All backups are deleted when the owner deletes them or the guild's rows are purged on bot removal review",
+      "retention_rule": "Retain while the guild keeps the backup; creating a backup beyond the 10-per-guild cap deletes the oldest UNPINNED backup in the same transaction (a backup with a restore in flight is never deleted, and since migration 202612310006 a pinned backup is never rotated out and does not count toward the cap). All backups are deleted when the owner deletes them or the guild's rows are purged on bot removal review",
       "cleanup_interval_seconds": 86400,
       "max_candidates_per_cleanup": 100,
       "expiry_index": "idx_dank_server_backups_guild_created",
@@ -761,6 +762,28 @@
       "migration": "postgres/migrations/202612300006_economy.sql",
       "retention_class": "moderation_audit",
       "historical_reuse": "Prove who adjusted, paid, claimed, or bought how much and when, e.g. when a member disputes a balance",
+      "review_interval_days": 180
+    },
+    "public.dank_member_role_snapshots": {
+      "feature": "Member recovery: role ids a member held when they left, for re-apply on rejoin",
+      "owner": "stoney_verify.services.member_role_snapshot_service",
+      "purpose": "Stores one row per (guild, departed member) with the role ids they held at departure, so the recovery runtime can hand those roles back if the same person rejoins and the guild's re-apply toggle is on",
+      "stored_fields": [
+        "guild_id",
+        "user_id",
+        "role_ids",
+        "updated_at"
+      ],
+      "contains_message_content": false,
+      "retention_rule": "Retained until the member rejoins (the row is refreshed on any later departure) or the guild's rows are purged on bot removal review; a member's row is removed on their erasure request",
+      "cleanup_interval_seconds": 86400,
+      "max_candidates_per_cleanup": 100,
+      "expiry_index": "primary key (guild_id, user_id)",
+      "preserve_when": "The guild keeps member recovery available for departed members",
+      "backup_class": "member_engagement_record",
+      "migration": "postgres/migrations/202612310006_backups_depth.sql",
+      "retention_class": "member_preference",
+      "historical_reuse": "Restore a returning member's roles without staff re-assigning them by hand from the roster",
       "review_interval_days": 180
     }
   }

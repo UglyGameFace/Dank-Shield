@@ -287,7 +287,10 @@ def test_recovery_panel_copy_is_honest():
     assert "cannot pull members into a server" in text
     assert "see anyone's IP" in text
     assert "who to invite and what they had" in text
-    assert "cannot re-apply saved roles" in text
+    # Slice 7: role re-apply now exists and defaults OFF — the copy
+    # must say so (the pre-Slice-7 "cannot re-apply" claim is gone).
+    assert "Role re-apply is OFF" in text
+    assert "cannot re-apply" not in text
     assert "**3** member(s)" in text
     assert "**1** of them verified" in text
 
