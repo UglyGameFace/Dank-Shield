@@ -33,8 +33,18 @@ Design choices:
 * When the count grows after posting, the existing starboard post is
   EDITED with the new count — never reposted.
 * If reactions later drop below the threshold, the starboard post is
-  left in place (standard behaviour); its displayed count is updated
-  to the current count on the next reaction event.
+  left in place by default (standard behaviour); its displayed count
+  is updated to the current count on the next reaction event. A
+  server can opt in to ``delete_below_threshold`` instead, which
+  deletes the saved post (and its mapping row) when the count drops
+  below the threshold (deepening Slice 3, 2026-12-31).
+* Channels on the per-guild ignore list never reach the starboard
+  (deepening Slice 3).
+* The mapping row also stores the original message's author id
+  (additive ``author_id`` column, migration 202612310002) so the
+  panel can show most-starred posts and per-member star totals.
+  Rows written before that column existed carry author_id 0 and are
+  simply left out of the per-member totals.
 """
 
 import asyncio
@@ -75,12 +85,34 @@ def clean_emoji(value: Any) -> str:
     return text[:MAX_EMOJI_LENGTH]
 
 
+MAX_IGNORED_CHANNELS = 50
+
+
+def clean_channel_ids(value: Any) -> tuple[int, ...]:
+    """Parse a stored channel-id list: positive ints, deduped, capped."""
+    if not isinstance(value, (list, tuple)):
+        return ()
+    seen: list[int] = []
+    for item in value:
+        try:
+            number = int(item)
+        except (TypeError, ValueError):
+            continue
+        if number > 0 and number not in seen:
+            seen.append(number)
+        if len(seen) >= MAX_IGNORED_CHANNELS:
+            break
+    return tuple(seen)
+
+
 @dataclass(frozen=True)
 class StarboardSettings:
     enabled: bool = False
     channel_id: int = 0
     emoji: str = DEFAULT_EMOJI
     threshold: int = DEFAULT_THRESHOLD
+    ignored_channel_ids: tuple[int, ...] = ()
+    delete_below_threshold: bool = False
 
 
 def parse_settings(raw: Any) -> StarboardSettings:
@@ -95,6 +127,8 @@ def parse_settings(raw: Any) -> StarboardSettings:
         channel_id=channel_id if channel_id > 0 else 0,
         emoji=clean_emoji(raw.get("emoji")),
         threshold=clamp_threshold(raw.get("threshold")),
+        ignored_channel_ids=clean_channel_ids(raw.get("ignored_channel_ids")),
+        delete_below_threshold=raw.get("delete_below_threshold") is True,
     )
 
 
@@ -104,6 +138,8 @@ def settings_payload(settings: StarboardSettings) -> dict[str, Any]:
         "channel_id": int(settings.channel_id),
         "emoji": clean_emoji(settings.emoji),
         "threshold": clamp_threshold(settings.threshold),
+        "ignored_channel_ids": list(clean_channel_ids(settings.ignored_channel_ids)),
+        "delete_below_threshold": bool(settings.delete_below_threshold),
     }
 
 
@@ -131,7 +167,7 @@ def meets_threshold(count: int, threshold: int) -> bool:
 
 @dataclass(frozen=True)
 class StarboardDecision:
-    action: str  # "post" | "edit" | "skip"
+    action: str  # "post" | "edit" | "delete" | "skip"
     reason: str = ""
     count: int = 0
 
@@ -146,6 +182,7 @@ def decide(
     is_starboard_channel: bool = False,
     source_nsfw: bool = False,
     starboard_nsfw: bool = False,
+    source_channel_id: int = 0,
 ) -> StarboardDecision:
     """Pure guard chain + threshold decision for one reaction event."""
     count = max(0, int(count or 0))
@@ -159,9 +196,15 @@ def decide(
         return StarboardDecision("skip", "bot_author", count)
     if is_starboard_channel:
         return StarboardDecision("skip", "starboard_channel", count)
+    if source_channel_id and int(source_channel_id) in settings.ignored_channel_ids:
+        return StarboardDecision("skip", "ignored_channel", count)
     if source_nsfw and not starboard_nsfw:
         return StarboardDecision("skip", "nsfw_leak", count)
     if has_existing_post:
+        if settings.delete_below_threshold and not meets_threshold(count, settings.threshold):
+            # Opt-in behaviour: the saved post is removed once the
+            # count drops back below the threshold.
+            return StarboardDecision("delete", "below_threshold_delete", count)
         # Already posted: edit the count (even if it has since dropped
         # below the threshold — the post itself is left in place).
         return StarboardDecision("edit", "already_posted", count)
@@ -241,7 +284,7 @@ def _get_post_sync(guild_id: int, original_message_id: int) -> Optional[dict[str
     try:
         with _connect() as db, db.cursor() as cur:
             cur.execute(
-                f"select original_channel_id, starboard_message_id, star_count from {TABLE} "
+                f"select original_channel_id, starboard_message_id, star_count, author_id from {TABLE} "
                 "where guild_id=%s and original_message_id=%s",
                 (int(guild_id), int(original_message_id)),
             )
@@ -252,19 +295,20 @@ def _get_post_sync(guild_id: int, original_message_id: int) -> Optional[dict[str
                 "original_channel_id": int(row[0] or 0),
                 "starboard_message_id": int(row[1] or 0),
                 "star_count": int(row[2] or 0),
+                "author_id": int(row[3] or 0),
             }
     except Exception as exc:
         raise StarboardUnavailable("starboard storage not ready") from exc
 
 
-def _claim_post_sync(guild_id: int, original_message_id: int, original_channel_id: int, count: int) -> bool:
+def _claim_post_sync(guild_id: int, original_message_id: int, original_channel_id: int, count: int, author_id: int = 0) -> bool:
     """Atomically claim a message; True only for the claiming caller."""
     try:
         with _connect() as db, db.cursor() as cur:
             cur.execute(
-                f"insert into {TABLE} (guild_id, original_message_id, original_channel_id, starboard_message_id, star_count) "
-                "values (%s, %s, %s, 0, %s) on conflict (guild_id, original_message_id) do nothing",
-                (int(guild_id), int(original_message_id), int(original_channel_id), int(count)),
+                f"insert into {TABLE} (guild_id, original_message_id, original_channel_id, starboard_message_id, star_count, author_id) "
+                "values (%s, %s, %s, 0, %s, %s) on conflict (guild_id, original_message_id) do nothing",
+                (int(guild_id), int(original_message_id), int(original_channel_id), int(count), int(author_id or 0)),
             )
             return int(cur.rowcount or 0) > 0
     except Exception as exc:
@@ -306,13 +350,86 @@ def _release_post_sync(guild_id: int, original_message_id: int) -> None:
         return  # best effort: a stuck uncompleted claim is the accepted trade-off
 
 
+def _delete_post_sync(guild_id: int, original_message_id: int) -> None:
+    """Remove a mapping row outright (delete-below-threshold path)."""
+    try:
+        with _connect() as db, db.cursor() as cur:
+            cur.execute(
+                f"delete from {TABLE} where guild_id=%s and original_message_id=%s",
+                (int(guild_id), int(original_message_id)),
+            )
+    except Exception as exc:
+        raise StarboardUnavailable("starboard storage not ready") from exc
+
+
+def _post_row(row: Any) -> dict[str, Any]:
+    return {
+        "original_message_id": int(row[0] or 0),
+        "original_channel_id": int(row[1] or 0),
+        "starboard_message_id": int(row[2] or 0),
+        "star_count": int(row[3] or 0),
+        "author_id": int(row[4] or 0),
+    }
+
+
+_POST_COLUMNS = "original_message_id, original_channel_id, starboard_message_id, star_count, author_id"
+
+
+def _top_posts_sync(guild_id: int, limit: int) -> list[dict[str, Any]]:
+    try:
+        with _connect() as db, db.cursor() as cur:
+            cur.execute(
+                f"select {_POST_COLUMNS} from {TABLE} "
+                "where guild_id=%s and starboard_message_id > 0 "
+                "order by star_count desc, created_at asc limit %s",
+                (int(guild_id), max(1, min(25, int(limit or 10)))),
+            )
+            return [_post_row(row) for row in cur.fetchall()]
+    except Exception as exc:
+        raise StarboardUnavailable("starboard storage not ready") from exc
+
+
+def _member_stats_sync(guild_id: int, limit: int) -> list[dict[str, Any]]:
+    """Per-member totals over completed posts. Rows written before the
+    author_id column existed carry 0 and are excluded — the panel says
+    so in plain words rather than guessing an author."""
+    try:
+        with _connect() as db, db.cursor() as cur:
+            cur.execute(
+                f"select author_id, count(*), coalesce(sum(star_count), 0) from {TABLE} "
+                "where guild_id=%s and starboard_message_id > 0 and author_id > 0 "
+                "group by author_id order by sum(star_count) desc, count(*) desc limit %s",
+                (int(guild_id), max(1, min(25, int(limit or 10)))),
+            )
+            return [
+                {"author_id": int(row[0] or 0), "posts": int(row[1] or 0), "stars": int(row[2] or 0)}
+                for row in cur.fetchall()
+            ]
+    except Exception as exc:
+        raise StarboardUnavailable("starboard storage not ready") from exc
+
+
+def _random_post_sync(guild_id: int) -> Optional[dict[str, Any]]:
+    try:
+        with _connect() as db, db.cursor() as cur:
+            cur.execute(
+                f"select {_POST_COLUMNS} from {TABLE} "
+                "where guild_id=%s and starboard_message_id > 0 order by random() limit 1",
+                (int(guild_id),),
+            )
+            row = cur.fetchone()
+            return _post_row(row) if row is not None else None
+    except Exception as exc:
+        raise StarboardUnavailable("starboard storage not ready") from exc
+
+
 async def get_post(guild_id: int, original_message_id: int) -> Optional[dict[str, Any]]:
     return await asyncio.to_thread(_get_post_sync, _validate_guild(guild_id), int(original_message_id))
 
 
-async def claim_post(guild_id: int, original_message_id: int, original_channel_id: int, count: int) -> bool:
+async def claim_post(guild_id: int, original_message_id: int, original_channel_id: int, count: int, author_id: int = 0) -> bool:
     return await asyncio.to_thread(
-        _claim_post_sync, _validate_guild(guild_id), int(original_message_id), int(original_channel_id), int(count)
+        _claim_post_sync, _validate_guild(guild_id), int(original_message_id), int(original_channel_id), int(count), int(author_id or 0)
     )
 
 
@@ -330,12 +447,32 @@ async def release_post(guild_id: int, original_message_id: int) -> None:
     await asyncio.to_thread(_release_post_sync, _validate_guild(guild_id), int(original_message_id))
 
 
+async def delete_post_mapping(guild_id: int, original_message_id: int) -> None:
+    await asyncio.to_thread(_delete_post_sync, _validate_guild(guild_id), int(original_message_id))
+
+
+async def top_posts(guild_id: int, limit: int = 10) -> list[dict[str, Any]]:
+    return await asyncio.to_thread(_top_posts_sync, _validate_guild(guild_id), int(limit))
+
+
+async def member_stats(guild_id: int, limit: int = 10) -> list[dict[str, Any]]:
+    return await asyncio.to_thread(_member_stats_sync, _validate_guild(guild_id), int(limit))
+
+
+async def random_post(guild_id: int) -> Optional[dict[str, Any]]:
+    return await asyncio.to_thread(_random_post_sync, _validate_guild(guild_id))
+
+
 __all__ = [
-    "DEFAULT_EMOJI", "DEFAULT_THRESHOLD", "MAX_THRESHOLD", "MIN_THRESHOLD",
+    "DEFAULT_EMOJI", "DEFAULT_THRESHOLD", "MAX_IGNORED_CHANNELS",
+    "MAX_THRESHOLD", "MIN_THRESHOLD",
     "SETTINGS_KEY", "TABLE", "StarboardDecision", "StarboardSettings",
-    "StarboardUnavailable", "claim_post", "clamp_threshold", "clean_emoji",
-    "complete_post", "decide", "effective_count", "emoji_matches",
-    "first_image_url", "get_post", "meets_threshold", "parse_settings",
+    "StarboardUnavailable", "claim_post", "clamp_threshold",
+    "clean_channel_ids", "clean_emoji",
+    "complete_post", "decide", "delete_post_mapping", "effective_count",
+    "emoji_matches",
+    "first_image_url", "get_post", "meets_threshold", "member_stats",
+    "parse_settings", "random_post",
     "release_post", "settings_from_config", "settings_payload",
-    "starboard_ready_sync", "update_count",
+    "starboard_ready_sync", "top_posts", "update_count",
 ]
