@@ -52,6 +52,21 @@ keeps roles in sync by definition). Weekly XP gains are recorded in
 not gains) for the weekly leaderboard; ``dank_leveling_weekly_posts``
 claim-marks each week's winners post so it happens exactly once.
 
+Polish batch (remainders R5, 2026-12-31): the same settings payload
+also carries ``rank_card_color`` — one named accent colour for the
+rank card (guild-level only: the rank-card renderer is fed an empty
+member-preference map, so there is no per-member colour to override;
+empty = today's look) — and ``level_announce_messages``, a
+level -> text map of per-level level-up message overrides. The
+announcement precedence is one rule, honoured by
+:func:`render_announce_message` everywhere it is used: a per-level
+override wins, then the guild custom message, then the default
+template (a future variety pack slots in under the guild custom
+message without changing this precedence). A whole-server XP reset
+(:func:`reset_guild_xp_sync`) deletes only that guild's rows from
+``dank_member_levels`` and returns the affected member ids so the
+caller can re-sync reward roles through the one existing sync path.
+
 Statroles (remainders R2, 2026-12-31): the same settings payload also
 carries ``statroles`` — a list of rules ``{level, role_id}`` meaning
 "a member whose level is at or above ``level`` holds ``role_id``".
@@ -94,6 +109,20 @@ DEFAULT_ANNOUNCE_TEMPLATE = "🎉 {user} reached **Level {level}**!"
 MAX_ANNOUNCE_TEMPLATE_LENGTH = 500
 ADMIN_XP_MAX_AMOUNT = 1_000_000
 ADMIN_MAX_SET_LEVEL = 1000
+# R5: named rank-card accent colours (key -> (label, hex)). No
+# free-form hex: a guild picks one of these, or "" for today's look.
+RANK_CARD_COLORS: dict[str, tuple[str, str]] = {
+    "green": ("Green", "#34C759"),
+    "purple": ("Purple", "#A855F7"),
+    "gold": ("Gold", "#FFD166"),
+    "ocean": ("Ocean Blue", "#00D4FF"),
+    "pink": ("Hot Pink", "#FF3CAC"),
+    "orange": ("Firestorm Orange", "#FF5A36"),
+    "teal": ("Teal", "#20C7B7"),
+    "red": ("Red", "#FF3B30"),
+    "white": ("White", "#F4F4F5"),
+}
+MAX_LEVEL_ANNOUNCE_OVERRIDES = 50
 
 
 class LevelingUnavailable(RuntimeError):
@@ -174,9 +203,28 @@ class LevelingSettings:
     voice_xp_per_minute: int = VOICE_XP_DEFAULT_PER_MINUTE
     reward_mode: str = "stack"  # one of REWARD_MODES
     remove_rewards_on_drop: bool = False
+    # R5 additions (both default to today's behaviour).
+    rank_card_color: str = ""  # a RANK_CARD_COLORS key; "" = today's look
+    level_announce_messages: Mapping[int, str] = None  # level -> override text
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "rewards", dict(self.rewards or {}))
+        color_key = str(self.rank_card_color or "").strip().lower()
+        object.__setattr__(
+            self, "rank_card_color", color_key if color_key in RANK_CARD_COLORS else "",
+        )
+        overrides: dict[int, str] = {}
+        for level, text in dict(self.level_announce_messages or {}).items():
+            try:
+                level_int = int(level)
+            except (TypeError, ValueError):
+                continue
+            clean = str(text or "").strip()[:MAX_ANNOUNCE_TEMPLATE_LENGTH]
+            if 2 <= level_int <= ADMIN_MAX_SET_LEVEL and clean:
+                overrides[level_int] = clean
+            if len(overrides) >= MAX_LEVEL_ANNOUNCE_OVERRIDES:
+                break
+        object.__setattr__(self, "level_announce_messages", overrides)
         rules: list[StatroleRule] = []
         seen: set[tuple[int, int]] = set()
         for rule in self.statroles or ():
@@ -299,6 +347,14 @@ def parse_settings(raw: Any) -> LevelingSettings:
     reward_mode = str(raw.get("reward_mode") or "stack").strip().lower()
     if reward_mode not in REWARD_MODES:
         reward_mode = "stack"
+    level_announce_messages: dict[int, str] = {}
+    raw_overrides = raw.get("level_announce_messages")
+    if isinstance(raw_overrides, Mapping):
+        for key, value in raw_overrides.items():
+            try:
+                level_announce_messages[int(key)] = str(value or "")
+            except (TypeError, ValueError):
+                continue
     return LevelingSettings(
         enabled=raw.get("enabled") is True,
         rewards=rewards,
@@ -315,6 +371,8 @@ def parse_settings(raw: Any) -> LevelingSettings:
         voice_xp_per_minute=voice_rate,
         reward_mode=reward_mode,
         remove_rewards_on_drop=raw.get("remove_rewards_on_drop") is True,
+        rank_card_color=str(raw.get("rank_card_color") or ""),
+        level_announce_messages=level_announce_messages,
     )
 
 
@@ -336,6 +394,11 @@ def settings_payload(settings: LevelingSettings) -> dict[str, Any]:
         "voice_xp_per_minute": int(settings.voice_xp_per_minute),
         "reward_mode": str(settings.reward_mode),
         "remove_rewards_on_drop": bool(settings.remove_rewards_on_drop),
+        "rank_card_color": str(settings.rank_card_color or ""),
+        "level_announce_messages": {
+            str(level): str(text)
+            for level, text in sorted((settings.level_announce_messages or {}).items())
+        },
     }
     if settings.announce_channel_id:
         payload["announce_channel_id"] = int(settings.announce_channel_id)
@@ -516,10 +579,55 @@ def scaled_award_amount(base_amount: int, multiplier: float) -> int:
     return int(round(int(base_amount) * float(multiplier)))
 
 
+def rank_card_color_hex(settings: LevelingSettings) -> str:
+    """The hex for the guild's chosen rank-card accent, or "" for today's look."""
+    entry = RANK_CARD_COLORS.get(str(settings.rank_card_color or ""))
+    return entry[1] if entry else ""
+
+
+def rank_card_color_label(settings: LevelingSettings) -> str:
+    entry = RANK_CARD_COLORS.get(str(settings.rank_card_color or ""))
+    return entry[0] if entry else "Default (today's look)"
+
+
+def set_level_announce_override(
+    messages: Any, *, level: int, text: str,
+) -> tuple[dict[int, str], str]:
+    """Set one per-level announcement override. Returns ``(messages,
+    error)`` where error is "" on success, "cap" at
+    MAX_LEVEL_ANNOUNCE_OVERRIDES, or "invalid" for a bad level/text."""
+    try:
+        level = int(level)
+    except (TypeError, ValueError):
+        return dict(LevelingSettings(level_announce_messages=dict(messages or {})).level_announce_messages), "invalid"
+    clean = str(text or "").strip()
+    current = dict(LevelingSettings(level_announce_messages=dict(messages or {})).level_announce_messages)
+    if not (2 <= level <= ADMIN_MAX_SET_LEVEL and clean):
+        return current, "invalid"
+    if level not in current and len(current) >= MAX_LEVEL_ANNOUNCE_OVERRIDES:
+        return current, "cap"
+    current[level] = clean[:MAX_ANNOUNCE_TEMPLATE_LENGTH]
+    return dict(sorted(current.items())), ""
+
+
+def clear_level_announce_override(messages: Any, *, level: int) -> tuple[dict[int, str], bool]:
+    """Remove one per-level override; returns (messages, removed)."""
+    try:
+        level = int(level)
+    except (TypeError, ValueError):
+        return dict(messages or {}), False
+    current = dict(LevelingSettings(level_announce_messages=dict(messages or {})).level_announce_messages)
+    removed = current.pop(level, None) is not None
+    return current, removed
+
+
 def render_announce_message(
     settings: LevelingSettings, *, user_mention: str, level: int, server_name: str,
 ) -> str:
-    template = settings.announce_message or DEFAULT_ANNOUNCE_TEMPLATE
+    # Precedence (R5): per-level override -> guild custom message ->
+    # pack/default template.
+    override = (settings.level_announce_messages or {}).get(int(level))
+    template = override or settings.announce_message or DEFAULT_ANNOUNCE_TEMPLATE
     return (
         template.replace("{user}", str(user_mention))
         .replace("{level}", str(int(level)))
@@ -744,6 +852,31 @@ def admin_adjust_xp_sync(guild_id: int, user_id: int, *, action: str, value: int
     }
 
 
+def reset_guild_xp_sync(guild_id: int) -> list[int]:
+    """Whole-server XP reset (R5): delete ONLY this guild's rows from
+    ``dank_member_levels`` and return the affected user ids, so the
+    caller can count them, mod-log the reset, and re-sync reward
+    roles through the existing sync path. No other guild is touched:
+    the delete is scoped by ``guild_id`` in the same statement that
+    first reads that guild's member ids."""
+    if type(guild_id) is not int or guild_id <= 0:
+        raise ValueError("Valid guild id required")
+    try:
+        with _connect() as db, db.cursor() as cur:
+            cur.execute(
+                "select user_id from " + TABLE + " where guild_id=%s order by user_id asc",
+                (guild_id,),
+            )
+            user_ids = [int(r[0]) for r in cur.fetchall()]
+            cur.execute(
+                "delete from " + TABLE + " where guild_id=%s",
+                (guild_id,),
+            )
+    except Exception as exc:
+        raise LevelingUnavailable("Leveling storage unavailable") from None
+    return user_ids
+
+
 def get_member_sync(guild_id: int, user_id: int) -> Optional[dict[str, Any]]:
     guild_id, user_id = _validate_ids(guild_id, user_id)
     row = _fetch_row_sync(guild_id, user_id)
@@ -926,14 +1059,19 @@ async def admin_adjust_xp(guild_id: int, user_id: int, **kwargs: Any) -> dict[st
     return await asyncio.to_thread(admin_adjust_xp_sync, guild_id, user_id, **kwargs)
 
 
+async def reset_guild_xp(guild_id: int) -> list[int]:
+    return await asyncio.to_thread(reset_guild_xp_sync, guild_id)
+
+
 async def leveling_ready() -> bool:
     return await asyncio.to_thread(leveling_ready_sync)
 
 
 __all__ = [
     "ADMIN_MAX_SET_LEVEL", "ADMIN_XP_MAX_AMOUNT", "ANNOUNCE_MODES",
-    "COOLDOWN_SECONDS", "DEFAULT_ANNOUNCE_TEMPLATE", "MAX_STATROLES_PER_GUILD",
-    "MULTIPLIER_MAX",
+    "COOLDOWN_SECONDS", "DEFAULT_ANNOUNCE_TEMPLATE",
+    "MAX_LEVEL_ANNOUNCE_OVERRIDES", "MAX_STATROLES_PER_GUILD",
+    "MULTIPLIER_MAX", "RANK_CARD_COLORS",
     "MULTIPLIER_MIN", "REWARD_MODES", "SETTINGS_KEY", "TABLE",
     "VOICE_XP_DEFAULT_PER_MINUTE", "VOICE_XP_MAX_PER_MINUTE",
     "WEEKLY_POSTS_TABLE", "WEEKLY_TABLE", "XP_MAX", "XP_MIN",
@@ -942,11 +1080,15 @@ __all__ = [
     "admin_adjust_xp", "admin_adjust_xp_sync", "apply_award",
     "apply_scaled_award", "award_message_xp", "award_voice_xp",
     "award_voice_xp_sync", "base_multiplier", "claim_weekly_post",
-    "claim_weekly_post_sync", "effective_multiplier", "get_member",
+    "claim_weekly_post_sync", "clear_level_announce_override",
+    "effective_multiplier", "get_member",
     "is_no_xp", "leaderboard",
     "level_for_xp", "level_progress", "leveling_ready", "parse_settings",
-    "rank_of", "record_weekly_gain", "record_weekly_gain_sync",
-    "remove_statrole_rule", "render_announce_message", "reward_role_changes",
+    "rank_card_color_hex", "rank_card_color_label", "rank_of",
+    "record_weekly_gain", "record_weekly_gain_sync",
+    "remove_statrole_rule", "render_announce_message", "reset_guild_xp",
+    "reset_guild_xp_sync", "reward_role_changes",
+    "set_level_announce_override",
     "reward_roles_for_level", "rewards_due", "statrole_roles_for_level",
     "scaled_award_amount", "set_opt_out", "settings_from_config",
     "settings_payload", "sort_leaderboard", "week_start_for",

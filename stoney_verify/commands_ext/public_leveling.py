@@ -23,6 +23,16 @@ role on the No-XP list means no XP at all. Otherwise the channel
 multiplier wins if set, then the highest matching role multiplier, then
 the server-wide multiplier. An active double-XP window multiplies the
 result of that chain.
+
+Polish batch (remainders R5, 2026-12-31), all inside the same
+settings payload: a guild rank-card accent colour (XP Rules -> Rank
+Card Colour; guild-level only — the rank-card renderer takes no
+per-member colour), per-level level-up message overrides (Level-Up
+Messages -> Per-Level Messages; precedence per-level override ->
+guild custom message -> default), and a whole-server XP reset
+(Manage Member XP -> Reset All Server XP) behind two separate
+confirm presses, mod-logged, with reward roles re-synced through the
+one existing sync path.
 """
 
 import time
@@ -41,10 +51,12 @@ from stoney_verify.leveling_runtime import install_leveling_runtime, role_grant_
 from stoney_verify.leveling_service import (
     ADMIN_MAX_SET_LEVEL,
     ADMIN_XP_MAX_AMOUNT,
+    MAX_LEVEL_ANNOUNCE_OVERRIDES,
     MAX_REWARD_LEVEL,
     MAX_STATROLES_PER_GUILD,
     MULTIPLIER_MAX,
     MULTIPLIER_MIN,
+    RANK_CARD_COLORS,
     SETTINGS_KEY,
     DoubleXpWindow,
     LevelingSettings,
@@ -52,11 +64,16 @@ from stoney_verify.leveling_service import (
     StatroleRule,
     add_statrole_rule,
     admin_adjust_xp,
+    clear_level_announce_override,
     get_member,
     leaderboard,
     parse_settings,
+    rank_card_color_hex,
+    rank_card_color_label,
     rank_of,
     remove_statrole_rule,
+    reset_guild_xp,
+    set_level_announce_override,
     set_opt_out,
     settings_from_config,
     settings_payload,
@@ -230,7 +247,22 @@ def _add_depth1_fields(embed: discord.Embed, guild: discord.Guild, settings: Lev
         announce += f" ({channel.mention if channel else 'a deleted channel'})"
     if settings.announce_message:
         announce += f"\nCustom message: “{settings.announce_message}”"
+    if settings.level_announce_messages:
+        announce += (
+            f"\nPer-level messages set for level(s): "
+            + ", ".join(str(level) for level in sorted(settings.level_announce_messages))
+            + " — those win over the custom message for that level."
+        )
     embed.add_field(name="Level-up messages", value=announce, inline=False)
+    embed.add_field(
+        name="Rank card colour",
+        value=(
+            f"**{rank_card_color_label(settings)}** — managers can change it under XP Rules → Rank Card Colour."
+            if settings.rank_card_color else
+            "Default (today's look) — managers can pick a colour under XP Rules → Rank Card Colour."
+        ),
+        inline=False,
+    )
 
 
 def _weekly_embed(guild: discord.Guild, this_week: list[dict[str, Any]], last_week: list[dict[str, Any]]) -> discord.Embed:
@@ -277,9 +309,23 @@ async def _rank_card_file(member: discord.Member, guild_config: Any) -> discord.
         if info is None:
             return None
         from stoney_verify.profile_signature_live_renderer import render_member_profile_signature
-        from stoney_verify.profile_signature_style import effective_profile_style
+        from stoney_verify.profile_signature_style import derive_custom_colors, effective_profile_style
 
         style = effective_profile_style({}, guild_config)
+        # R5: guild rank-card accent colour. Guild-level only — the
+        # renderer above is fed an empty member-preference map, so
+        # there is no per-member colour in this path to override.
+        accent_hex = rank_card_color_hex(settings_from_config(guild_config))
+        if accent_hex:
+            primary, secondary, tertiary, highlight = derive_custom_colors(accent_hex)
+            style = {
+                **style,
+                "color_mode": "custom",
+                "custom_primary": primary,
+                "custom_secondary": secondary,
+                "custom_tertiary": tertiary,
+                "custom_highlight": highlight,
+            }
         image = await render_member_profile_signature(
             member,
             style=style,
@@ -563,6 +609,48 @@ class LevelingRulesView(_OwnedView):
             "(Replace mode always keeps roles in line with the member's level).",
             view=VoiceRewardsView(owner_id=interaction.user.id),
         )
+
+    @discord.ui.button(label="Rank Card Colour", emoji="🎨", style=discord.ButtonStyle.secondary, row=3)
+    async def rank_color_button(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
+        if not await _require_manager(interaction):
+            return
+        settings = await _load_settings(interaction.guild.id)
+        await _reply(
+            interaction,
+            "🎨 **Rank Card Colour** — the accent colour on every member's rank card in this server.\n"
+            f"Right now: **{rank_card_color_label(settings)}**.\n"
+            "Pick a colour below. Picking Default puts the card back to today's look.",
+            view=_rank_card_color_picker(interaction, settings),
+        )
+
+
+def _rank_card_color_picker(interaction: discord.Interaction, settings: LevelingSettings) -> DankPickerView:
+    async def _picked(pick_interaction: discord.Interaction, value: str) -> None:
+        if not await _require_manager(pick_interaction):
+            return
+        key = "" if value == "default" else str(value)
+        current = await _load_settings(pick_interaction.guild.id)
+        updated = replace(current, rank_card_color=key)
+        if not await _save_settings(pick_interaction.guild.id, updated):
+            return await _reply(pick_interaction, "Couldn't save that colour. Try again.")
+        await _reply(
+            pick_interaction,
+            f"✅ Rank cards in this server now use the **{rank_card_color_label(updated)}** accent. "
+            "Use My Rank Card on the levels panel to see it.",
+        )
+
+    choices = [make_choice("Default (today's look)", "default", description="No accent change")]
+    for key, (label, hex_value) in RANK_CARD_COLORS.items():
+        choices.append(make_choice(label, key, description=hex_value))
+    return DankPickerView(
+        author_id=interaction.user.id,
+        choices=choices,
+        on_pick=_picked,
+        custom_id="dank:leveling:rank_card_color",
+        placeholder="Pick the rank card colour…",
+        title="Rank Card Colour",
+        timeout=300,
+    )
 
 
 def _names_for_ids(guild: discord.Guild, ids: Any, *, kind: str) -> str:
@@ -892,6 +980,130 @@ class AnnounceView(_OwnedView):
             return
         await interaction.response.send_modal(_AnnounceMessageModal())
 
+    @discord.ui.button(label="Per-Level Messages", emoji="🎯", style=discord.ButtonStyle.secondary, row=2)
+    async def per_level_button(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
+        if not await _require_manager(interaction):
+            return
+        await open_per_level_announce_panel(interaction)
+
+
+# ---------------------------------------------------------------------------
+# Per-level level-up message overrides (R5). Precedence, honoured by
+# render_announce_message: per-level override -> guild custom message
+# -> pack/default template.
+# ---------------------------------------------------------------------------
+
+def _per_level_announce_text(settings: LevelingSettings) -> str:
+    lines = [
+        "🎯 **Per-Level Messages** — a message set for one level is used for that "
+        "level-up instead of the server's custom message. It can use {user}, {level} and {server}.",
+    ]
+    if settings.level_announce_messages:
+        lines.append("Set so far:")
+        for level in sorted(settings.level_announce_messages):
+            lines.append(f"• Level {level}: “{settings.level_announce_messages[level]}”")
+    else:
+        lines.append("None set yet — every level uses the server's message.")
+    lines.append(f"A server can set up to {MAX_LEVEL_ANNOUNCE_OVERRIDES} per-level messages.")
+    return "\n".join(lines)
+
+
+async def open_per_level_announce_panel(interaction: discord.Interaction) -> None:
+    """Plain opener for the per-level messages view (manager-gated by callers)."""
+    if interaction.guild is None:
+        return await _reply(interaction, "Open this inside a server.")
+    settings = await _load_settings(interaction.guild.id)
+    await _reply(
+        interaction, _per_level_announce_text(settings),
+        view=PerLevelAnnounceView(owner_id=interaction.user.id),
+    )
+
+
+class _LevelAnnounceModal(discord.ui.Modal, title="Per-level level-up message"):
+    level_input = discord.ui.TextInput(
+        label="Level (2 to 1000)", placeholder="10",
+        min_length=1, max_length=4, required=True,
+    )
+    message_input = discord.ui.TextInput(
+        label="Message for that level ({user} {level} {server})",
+        placeholder="🎉 {user} just hit Level {level} in {server}!",
+        style=discord.TextStyle.paragraph, min_length=1, max_length=500, required=True,
+    )
+
+    async def on_submit(self, interaction: discord.Interaction) -> None:
+        if not await _require_manager(interaction):
+            return
+        try:
+            level = int(str(self.level_input.value).strip())
+        except (TypeError, ValueError):
+            return await _reply(interaction, "Type a whole number for the level, like 10.")
+        text = str(self.message_input.value).strip()
+        settings = await _load_settings(interaction.guild.id)
+        updated_messages, error = set_level_announce_override(
+            settings.level_announce_messages, level=level, text=text,
+        )
+        if error == "cap":
+            return await _reply(interaction, f"This server already has the maximum of {MAX_LEVEL_ANNOUNCE_OVERRIDES} per-level messages. Clear one before adding another.")
+        if error:
+            return await _reply(interaction, "That message was not saved. The level must be 2 to 1000 and the message cannot be empty.")
+        updated = replace(settings, level_announce_messages=updated_messages)
+        await _save_and_confirm(
+            interaction, updated,
+            f"✅ Level {level} level-ups now say: “{updated_messages[level]}”",
+        )
+
+
+def _per_level_clear_picker(interaction: discord.Interaction, settings: LevelingSettings) -> DankPickerView:
+    async def _picked(pick_interaction: discord.Interaction, value: str) -> None:
+        if not await _require_manager(pick_interaction):
+            return
+        current = await _load_settings(pick_interaction.guild.id)
+        updated_messages, removed = clear_level_announce_override(
+            current.level_announce_messages, level=int(value),
+        )
+        if not removed:
+            return await _reply(pick_interaction, "That per-level message is already gone.")
+        updated = replace(current, level_announce_messages=updated_messages)
+        await _save_and_confirm(
+            pick_interaction, updated,
+            f"✅ Cleared the Level {value} message. Level {value} level-ups use the server's message again.",
+        )
+
+    choices = [
+        make_choice(f"Level {level}", str(level), description=str(text)[:100])
+        for level, text in sorted((settings.level_announce_messages or {}).items())[:25]
+    ]
+    return DankPickerView(
+        author_id=interaction.user.id,
+        choices=choices,
+        on_pick=_picked,
+        custom_id="dank:leveling:per_level_clear",
+        placeholder="Pick the level whose message to clear…",
+        title="Per-Level Messages",
+        timeout=300,
+    )
+
+
+class PerLevelAnnounceView(_OwnedView):
+    @discord.ui.button(label="Set a Level Message", emoji="✏️", style=discord.ButtonStyle.primary, row=0)
+    async def set_button(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
+        if not await _require_manager(interaction):
+            return
+        await interaction.response.send_modal(_LevelAnnounceModal())
+
+    @discord.ui.button(label="Clear a Level Message", emoji="↩️", style=discord.ButtonStyle.secondary, row=0)
+    async def clear_button(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
+        if not await _require_manager(interaction):
+            return
+        settings = await _load_settings(interaction.guild.id)
+        if not settings.level_announce_messages:
+            return await _reply(interaction, "There are no per-level messages to clear yet.")
+        await _reply(
+            interaction,
+            "Pick the level whose own message should be cleared:",
+            view=_per_level_clear_picker(interaction, settings),
+        )
+
 
 # ---------------------------------------------------------------------------
 # Staff XP tools: pick a member, then add / remove / set level / reset.
@@ -978,6 +1190,101 @@ class AdminMemberPickView(_OwnedView):
             f"🛠️ Managing XP for **{user}** — right now: {current}.\nPick a change below. Every change is written to the mod-log channel.",
             view=MemberXpActionsView(owner_id=interaction.user.id, member_id=int(user.id), member_name=str(user)),
         )
+
+    @discord.ui.button(label="Reset All Server XP", emoji="🗑️", style=discord.ButtonStyle.danger, row=1)
+    async def reset_all_button(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
+        if not await _require_manager(interaction):
+            return
+        await _reply(
+            interaction,
+            "⚠️ **Reset ALL server XP** — this is for the whole server, not one member. "
+            "Nothing happens yet. Press the next button only if you mean to start the reset.",
+            view=ServerResetFirstConfirmView(owner_id=interaction.user.id),
+        )
+
+
+# ---------------------------------------------------------------------------
+# Whole-server XP reset (R5): two separate confirm presses. The first
+# press changes nothing; only the second — which says plainly it
+# cannot be undone — runs the reset.
+# ---------------------------------------------------------------------------
+
+class ServerResetFirstConfirmView(_OwnedView):
+    @discord.ui.button(label="Yes, I Want to Reset Everyone's XP", emoji="⚠️", style=discord.ButtonStyle.danger, row=0)
+    async def first_confirm_button(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
+        if not await _require_manager(interaction):
+            return
+        # First press only: nothing has been changed.
+        await _reply(
+            interaction,
+            "⚠️ **Last check.** The next press wipes **every member's XP and levels in this server only**, "
+            "back to 0 XP and Level 1. Other servers are not touched. **This cannot be undone.**",
+            view=ServerResetFinalConfirmView(owner_id=interaction.user.id),
+        )
+
+    @discord.ui.button(label="Cancel", emoji="↩️", style=discord.ButtonStyle.secondary, row=0)
+    async def cancel_button(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
+        await _reply(interaction, "Okay — nothing was changed.")
+
+
+class ServerResetFinalConfirmView(_OwnedView):
+    @discord.ui.button(label="Yes, Wipe All XP — This Cannot Be Undone", emoji="🗑️", style=discord.ButtonStyle.danger, row=0)
+    async def final_confirm_button(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
+        if not await _require_manager(interaction):
+            return
+        await _run_server_xp_reset(interaction)
+
+    @discord.ui.button(label="Cancel", emoji="↩️", style=discord.ButtonStyle.secondary, row=0)
+    async def cancel_button(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
+        await _reply(interaction, "Okay — nothing was changed.")
+
+
+async def _run_server_xp_reset(interaction: discord.Interaction) -> None:
+    guild = interaction.guild
+    try:
+        affected_ids = await reset_guild_xp(int(guild.id))
+    except LevelingUnavailable:
+        return await _reply(interaction, "Leveling storage is not ready yet. Nothing was changed.")
+    count = len(affected_ids)
+    # Reward-role resync through the ONE existing sync path, at
+    # Level 1 (post-reset): replace mode / take-back-on-drop take
+    # roles back here; in stack mode with take-back off, members keep
+    # their reward roles — the final message says which happened.
+    removed_count = 0
+    resynced = 0
+    try:
+        from stoney_verify.leveling_runtime import sync_reward_roles
+
+        settings = await _load_settings(guild.id)
+        if settings.rewards or settings.statroles:
+            for user_id in affected_ids:
+                member = guild.get_member(int(user_id)) if hasattr(guild, "get_member") else None
+                if member is None:
+                    continue
+                _granted, removed = await sync_reward_roles(member, settings, 1)
+                resynced += 1
+                removed_count += len(removed)
+    except Exception:
+        removed_count = 0
+        resynced = 0
+    logged = await _log_admin_xp_action(
+        interaction, action="Reset all server XP",
+        target_name=f"{guild.name} ({guild.id})",
+        details=f"{count} member(s) reset to 0 XP / Level 1 by {interaction.user}",
+    )
+    if removed_count:
+        role_note = f" The role sync took back {removed_count} reward role(s) members no longer qualify for."
+    elif resynced:
+        role_note = " No reward roles were taken back — under this server's reward settings, members keep the roles they already hold."
+    else:
+        role_note = " Reward roles follow the server's normal reward settings the next time each member's level is synced."
+    message = (
+        f"✅ **Server XP reset done.** {count} member(s) in this server were reset to 0 XP and Level 1."
+        f"{role_note}"
+    )
+    if not logged:
+        message += "\n⚠️ The reset was done, but I could not post it to the mod-log channel (none is set up, or I cannot post there)."
+    await _reply(interaction, message)
 
 
 class _AdminAmountModal(discord.ui.Modal):
@@ -1362,4 +1669,7 @@ def register_public_leveling(bot: Any, tree: Any) -> None:
     _REGISTERED = True
 
 
-__all__ = ["levels_group", "open_levels_panel", "open_statroles_panel", "register_public_leveling"]
+__all__ = [
+    "levels_group", "open_levels_panel", "open_per_level_announce_panel",
+    "open_statroles_panel", "register_public_leveling",
+]
