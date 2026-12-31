@@ -14,10 +14,15 @@ Contracts pinned here:
   session) and persists setup_completed.
 - The Guided Test panel states progress in plain words and names the
   flows still unconfirmed.
-- Home Check's setup item names the remaining flows and its button
-  opens the guided test; once every flow is confirmed the same item
-  offers Finish Setup.
 - After finishing, home Check and the phase derivation agree: complete.
+
+Superseded 2026-12-31 (owner order, setup-nag fix): the two home-Check
+contracts that routed the nag — "names the remaining flows / offers
+Finish Setup" — are gone. Completion now derives from verified
+configuration, so a fully configured server shows NO setup item on
+home no matter how many flows were ever confirmed. The guided test
+remains an optional walkthrough inside Setup; its persistence and
+finish contracts above still hold.
 """
 
 from __future__ import annotations
@@ -168,49 +173,30 @@ def test_guided_panel_progress_is_plain_and_names_remaining(
         assert label in text, text
 
 
-# --- home Check: setup item names remaining flows, routes to the resolver ----
+# --- home Check: a configured server is never nagged about the test ---------
 
 
-def _ready_phase() -> Any:
+def _configured_phase() -> Any:
+    # The Lobby's real derivation: every required item verified
+    # present, the guided-test finish never pressed.
     return setup_phase(started=True, done=10, total=10, completed=False)
 
 
-def _setup_item(status: Any) -> Any:
-    items = [
-        item for item in status.attention if str(item.text).startswith("Setup —")
-    ]
-    assert items, [i.text for i in status.attention]
-    return items[0]
-
-
-def test_home_check_names_remaining_flows_and_routes_to_guided_test() -> None:
+def test_home_check_never_nags_a_configured_server_about_the_guided_test() -> None:
+    # Zero, some, or all flows confirmed — home shows no setup item
+    # for a fully configured server either way (2026-12-31).
     status = home_status.HomeStatus(
         guild_name="The 420 Lobby",
-        setup=_ready_phase(),
-        setup_flows_total=4,
-        setup_flows_confirmed_count=1,
-        setup_remaining_flow_labels=("ID / Web Verify", "SpamGuard", "Logs"),
+        setup=_configured_phase(),
     )
-    item = _setup_item(status)
-    assert item.feature_key == "setup_guided_test", item
-    assert item.button_label == "Start Guided Test", item
-    assert "1 of 4" in item.text, item.text
-    assert "Still to confirm" in item.text, item.text
-    assert "Logs" in item.text, item.text
-
-
-def test_home_check_offers_finish_setup_when_all_flows_confirmed() -> None:
-    status = home_status.HomeStatus(
-        guild_name="The 420 Lobby",
-        setup=_ready_phase(),
-        setup_flows_total=4,
-        setup_flows_confirmed_count=4,
-        setup_remaining_flow_labels=(),
-    )
-    item = _setup_item(status)
-    assert item.feature_key == "setup_finish", item
-    assert item.button_label == "Finish Setup", item
-    assert "Finish Setup" in item.text, item.text
+    assert _configured_phase().is_complete is True
+    assert status.setup_done is True
+    assert [
+        item
+        for item in status.attention
+        if str(item.text).startswith("Setup —")
+    ] == []
+    assert status.headline == "Everything looks good"
 
 
 def test_after_finish_both_check_surfaces_agree() -> None:
@@ -218,9 +204,6 @@ def test_after_finish_both_check_surfaces_agree() -> None:
     status = home_status.HomeStatus(
         guild_name="The 420 Lobby",
         setup=complete,
-        setup_flows_total=4,
-        setup_flows_confirmed_count=4,
-        setup_remaining_flow_labels=(),
     )
     assert complete.is_complete is True
     assert status.setup_done is True

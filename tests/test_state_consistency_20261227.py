@@ -119,15 +119,20 @@ def test_home_check_and_setup_panel_agree_for_lobby_state(monkeypatch) -> None:
 
     status, setup_status, setup_next = asyncio.run(run())
 
-    # The Setup panel's own words for the Lobby's real state.
-    assert setup_status == "Ready for real testing"
-    item = _setup_attention(status)
-    # Check/home must name the SAME state and give the SAME next step.
-    assert setup_status in item.text, item.text
-    assert setup_next in item.text, item.text
-    assert "isn't finished" not in item.text
-    # The staff home's Setup field uses the same status label too.
+    # The Setup panel's own words for the Lobby's real state: every
+    # required item is configured, so the setup IS complete — the
+    # never-marked guided-test checklist (setup_completed=False in
+    # LOBBY_CFG) no longer demotes it (owner order 2026-12-31).
+    assert setup_status == "Setup complete"
+    assert setup_next == "Choose a section below whenever you need to change something."
+    # Home agrees by having nothing to nag about: no setup attention
+    # item at all, and the staff home's Setup field uses the same
+    # status label as the Setup panel.
+    assert [
+        i for i in status.attention if str(i.text).startswith("Setup —")
+    ] == []
     assert status.setup_label == setup_status
+    assert status.setup_done is True
 
 
 # --- B: the route button names a control that exists on the destination ------
@@ -144,11 +149,9 @@ _PHASE_SCENARIOS = {
         ("", 4, 10, "Pick the staff role."),
         dict(ready=False, started=True, completed=False),
     ),
-    "ready_for_testing": (
-        LOBBY_CFG,
-        ("", 10, 10, "unused"),
-        dict(ready=True, started=True, completed=False),
-    ),
+    # The fully configured state (formerly "ready_for_testing") is no
+    # longer a nagging phase, so it has no route button to check; it is
+    # covered by test_fully_configured_setup_needs_no_attention_item.
 }
 
 
@@ -172,6 +175,21 @@ def test_check_route_label_names_a_real_setup_home_control(monkeypatch) -> None:
 def test_completed_setup_needs_no_attention_item(monkeypatch) -> None:
     cfg = dict(LOBBY_CFG, setup_completed=True)
     _stub_home_sources(monkeypatch, cfg, ("", 10, 10, "unused"))
+
+    status = asyncio.run(home_status.load_home_status(_guild()))
+
+    assert [
+        i for i in status.attention if str(i.text).startswith("Setup —")
+    ] == []
+    assert status.setup_label == "Setup complete"
+    assert status.setup_done is True
+
+
+def test_fully_configured_setup_needs_no_attention_item(monkeypatch) -> None:
+    # LOBBY_CFG itself: every required item configured, the guided
+    # test never finished (setup_completed=False). Since 2026-12-31
+    # that is simply a completed setup — home must not nag about it.
+    _stub_home_sources(monkeypatch, LOBBY_CFG, ("", 10, 10, "unused"))
 
     status = asyncio.run(home_status.load_home_status(_guild()))
 
@@ -272,9 +290,13 @@ def test_setup_phase_vocabulary_is_single_and_complete() -> None:
     assert in_progress.status_label == "6 required items left"
     assert in_progress.primary_action_label == "Continue Setup"
     assert in_progress.next_step == "Pick the staff role."
-    assert ready.status_label == "Ready for real testing"
-    assert ready.next_step == "Test each enabled feature in Discord, then finish setup."
-    assert ready.primary_action_label == "Start Guided Test"
+    # All required items verified present = complete, with or without
+    # the guided-test finish record (2026-12-31 configuration truth).
+    assert ready.phase == complete.phase
+    assert ready.status_label == "Setup complete"
+    assert ready.next_step == "Choose a section below whenever you need to change something."
+    assert ready.primary_action_label == "View Setup Summary"
+    assert ready.is_complete is True
     assert complete.status_label == "Setup complete"
     assert complete.primary_action_label == "View Setup Summary"
 
