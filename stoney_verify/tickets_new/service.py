@@ -2547,6 +2547,20 @@ async def mark_ticket_closed(
             except Exception as e:
                 print(f"⚠️ Failed logging ticket_closed for {channel.id}: {repr(e)}")
 
+            # G13 ticket transcript automation: best-effort only. The
+            # close has already succeeded at this point; the runner
+            # never raises, and this extra guard means a transcript
+            # problem can never change the close result.
+            try:
+                from ..ticket_transcripts_service import run_close_transcript
+
+                await asyncio.wait_for(
+                    run_close_transcript(channel, closed_by=closed_by, reason=reason),
+                    timeout=60.0,
+                )
+            except Exception as e:
+                print(f"⚠️ Ticket transcript on close failed for {channel.id}: {repr(e)}")
+
             print(
                 f"✅ Ticket marked closed → #{channel.name} ({channel.id}) "
                 f"[repo_close_ok={repo_close_ok} final_status={final_status} archive={moved_to_archive}]"

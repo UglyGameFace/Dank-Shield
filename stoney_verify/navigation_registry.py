@@ -365,6 +365,15 @@ FEATURES: tuple[NavigationFeature, ...] = (
         ("ticket", "tickets", "support", "ticket panel", "ticket category", "intake", "routing", "forms"),
     ),
     NavigationFeature(
+        "ticket_transcripts",
+        "Ticket Transcripts",
+        "🧾",
+        "tickets",
+        "When this is on, closing a ticket saves a transcript of it by itself: a readable HTML copy and a plain text copy kept on the bot, plus the files posted in a log channel you pick.",
+        ("ticket transcripts", "transcripts", "transcript", "ticket transcript", "ticket log", "transcript log", "save ticket", "closed ticket record", "ticket records", "transcript channel"),
+        True,
+    ),
+    NavigationFeature(
         "embed_studio",
         "Post Builder",
         "📣",
@@ -584,6 +593,19 @@ RECENT_UPDATES: tuple[RecentFeatureUpdate, ...] = (
     # New entries describe merged improvements, and this note is
     # written in the same change that ships the feature, so the entry
     # can be added once the merge is live.
+    # 2026-12-31 (ticket transcripts G13): ticket transcript
+    # automation is a NEW destination in the Tickets & Support
+    # section, registered here with a help guide and a home/search
+    # route to the plain open_ticket_transcripts_panel coroutine.
+    # No new /dank slash child was added (the contract stays at 24
+    # of 25, one slot in reserve) and the feature is not in
+    # RECENT_UPDATES yet — What's New entries describe merged
+    # improvements, and this note is written in the same change that
+    # ships the feature, so the entry can be added once the merge
+    # is live. Owner clearance for this slice (2026-12-31): "Yes —
+    # go ahead with processing the content in
+    # ~/workspace/dank-visibility2-20261230/repo despite this newest
+    # flag".
     # 2026-12-31 (temp voice G12): temporary voice channels are a NEW
     # destination in the Voice & Accessibility section, registered
     # here with a help guide and a home/search route to the plain
@@ -924,6 +946,7 @@ FEATURE_GROUPS: dict[str, str] = {
     "reaction_roles": "Roles & notifications",
     "custom_commands": "Server tools",
     "temp_voice": "Voice channels",
+    "ticket_transcripts": "Tickets & support",
 }
 
 
