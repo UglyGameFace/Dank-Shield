@@ -42,6 +42,13 @@ HELP_GUIDES: dict[str, HelpGuide] = {
          "Run the safety check, then confirm. Extra items that are not in the backup are kept unless you separately arm their deletion on the confirm screen."),
         "A fresh safety backup of the server as it is right now is saved before the first change, and a stopped restore can be resumed from the backup list.",
         "Restores change real channels and roles. Deletions are permanent and cannot be rolled back, and a backup holds structure only — never messages or member-specific permissions."),
+    "economy": HelpGuide(
+        "Members earn server currency while they chat, claim a daily bonus, pay each other, and buy items from the server store.",
+        ("Open Economy & Store to see your balance, today's daily bonus, and what's for sale.",
+         "Members: press Claim Daily once a day, Pay a Member to send currency, and Buy an Item to spend it in the store.",
+         "Server managers: turn the economy on in the panel, set the currency name and amounts in Settings, manage store items in Store Manager, and use Adjust Balance when a balance needs fixing — every adjust is recorded."),
+        "Chatting earns currency on the very same award that earns XP — same once-a-minute limit — so there is no separate way to farm it.",
+        "The economy is off until a server manager turns it on for the server. A store buy whose role can't be given charges nothing."),
     "levels": HelpGuide(
         "Members earn XP for chatting, climb levels, and appear on the server leaderboard.",
         ("Open Levels & XP to see whether leveling is on, the leaderboard, and any level-up role rewards.",

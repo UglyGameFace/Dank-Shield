@@ -89,6 +89,18 @@ async def on_message(message: discord.Message) -> None:
     except Exception as exc:  # never let leveling break message handling
         logger.warning("leveling award failed guild=%s: %s", guild.id, type(exc).__name__)
         return
+    if result.awarded:
+        # Economy (G8) earns HERE and nowhere else: this one award is
+        # the single earning event for both XP and currency, so the
+        # XP cooldown / opt-out / enable switch govern currency too.
+        # credit_for_xp_award itself checks the economy settings and
+        # never raises for economy storage problems.
+        try:
+            from .economy_service import credit_for_xp_award
+
+            await credit_for_xp_award(int(guild.id), int(author.id), config=config)
+        except Exception as exc:  # currency must never break XP
+            logger.warning("economy earn credit failed guild=%s: %s", guild.id, type(exc).__name__)
     if not result.awarded or result.new_level <= result.old_level:
         return
     member = author if isinstance(author, discord.Member) else guild.get_member(int(author.id))

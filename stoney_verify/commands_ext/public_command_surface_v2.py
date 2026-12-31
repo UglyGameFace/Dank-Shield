@@ -350,6 +350,7 @@ _FEATURE_ROUTE_KEYS = frozenset(
         "levels",
         "social_alerts",
         "analytics",
+        "economy",
         "verification",
         "action_reminder_center",
         "welcome",
@@ -525,6 +526,12 @@ async def _route_feature(interaction: discord.Interaction, feature_key: str) -> 
     if key == "analytics":
         from .public_analytics import open_analytics_panel
         return await open_analytics_panel(interaction)
+
+    if key == "economy":
+        # Plain coroutine, NOT the group-decorated panel_command (a
+        # discord.py Command object, which is not callable — see #1019).
+        from .public_economy import open_economy_panel
+        return await open_economy_panel(interaction)
 
     if key == "verification":
         from .public_verify_command_center import open_verify_command_center
@@ -1924,6 +1931,7 @@ DANK_SHORTCUTS: tuple[tuple[str, str, str, str | None], ...] = (
     ("community", "Open the community hub, LFG and activities.", "community_hub", None),
     ("design", "Open channel naming and server design settings.", "server_design", None),
     ("levels", "Open member levels, XP and the leaderboard.", "levels", None),
+    ("economy", "Open the economy and store: balance, daily bonus, pay, and store items.", "economy", None),
     ("diagnostics", "Check setup, startup and operational health.", "status", "diagnostics"),
     ("help", "See the Dank Shield feature guide and navigation.", "help", None),
     ("logs", "Configure logging destinations and activity tracking.", "status", "logs"),
