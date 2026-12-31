@@ -54,6 +54,7 @@ COMMAND_MODULES: List[CommandModuleSpec] = [
     ("public_giveaways", "register_public_giveaways", "core: giveaways with one-press entry and timed draws"),
     ("public_economy", "register_public_economy", "core: economy and store: earn with XP, daily, pay, store items"),
     ("public_reaction_roles", "register_public_reaction_roles", "core: reaction roles: emoji on a chosen message grants/removes a role (registry route only, no slash child)"),
+    ("public_custom_commands", "register_public_custom_commands", "core: custom commands + autoresponders: staff-saved text replies triggered by chat (registry route only, no slash child)"),
     ("public_design_group", "register_public_design_group_commands", "core: /dank design studio for safe channel/category name styling"),
     ("public_mod_group", "register_public_mod_group_commands", "core: grouped /mod moderation commands"),
     ("public_prison_group", "register_public_prison_group_commands", "core: /mod prison + release segregation commands"),

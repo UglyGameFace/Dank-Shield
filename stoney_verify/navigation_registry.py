@@ -463,6 +463,15 @@ FEATURES: tuple[NavigationFeature, ...] = (
         ("profile tags", "cosmetics", "pronouns", "identity", "interests"),
     ),
     NavigationFeature(
+        "custom_commands",
+        "Custom Commands",
+        "💬",
+        "utilities",
+        "Staff save fixed replies members trigger by chatting: post !name for a command, or set an auto-reply that answers when a message contains a saved word or phrase. Replies can use {user}, {server} and {count} and can never ping anyone.",
+        ("custom commands", "custom command", "autoresponder", "autoresponders", "auto reply", "auto-reply", "trigger words", "text commands", "chat commands"),
+        True,
+    ),
+    NavigationFeature(
         "help",
         "Help",
         "❓",
@@ -555,6 +564,17 @@ RECENT_UPDATES: tuple[RecentFeatureUpdate, ...] = (
     # describe merged improvements, and this note is written in the
     # same change that ships the feature, so the entry can be added
     # once the merge is live.
+    # 2026-12-31 (custom commands G10): custom commands + autoresponders
+    # are a NEW destination in the Utilities & Help section (the
+    # Community category is already at its 10-feature mobile cap, the
+    # same cap that placed reaction roles outside Community in G9),
+    # registered here with a help guide and a home/search route to the
+    # plain open_custom_commands_panel coroutine. No new /dank slash
+    # child was added (the contract stays at 24 of 25, one slot in
+    # reserve) and the feature is not in RECENT_UPDATES yet — What's
+    # New entries describe merged improvements, and this note is
+    # written in the same change that ships the feature, so the entry
+    # can be added once the merge is live.
     # 2026-12-31 (starboard/giveaways visibility): the starboard (G6) and
     # giveaways (G7) panels already shipped as /dank groups but had no
     # navigation-registry feature, help guide, or home/search route, so
@@ -884,6 +904,7 @@ FEATURE_GROUPS: dict[str, str] = {
     "starboard": "Starboard & giveaways",
     "giveaways": "Starboard & giveaways",
     "reaction_roles": "Roles & notifications",
+    "custom_commands": "Server tools",
 }
 
 

@@ -354,6 +354,7 @@ _FEATURE_ROUTE_KEYS = frozenset(
         "starboard",
         "giveaways",
         "reaction_roles",
+        "custom_commands",
         "verification",
         "action_reminder_center",
         "welcome",
@@ -554,6 +555,13 @@ async def _route_feature(interaction: discord.Interaction, feature_key: str) -> 
         # only way in, keeping the /dank contract at 24 of 25.
         from .public_reaction_roles import open_reaction_roles_panel
         return await open_reaction_roles_panel(interaction)
+
+    if key == "custom_commands":
+        # Plain coroutine (see #1019). Custom commands have no slash
+        # command of their own by design — this registry route is the
+        # only way in, keeping the /dank contract at 24 of 25.
+        from .public_custom_commands import open_custom_commands_panel
+        return await open_custom_commands_panel(interaction)
 
     if key == "verification":
         from .public_verify_command_center import open_verify_command_center
