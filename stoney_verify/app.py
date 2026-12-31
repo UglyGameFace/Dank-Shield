@@ -1156,6 +1156,13 @@ async def _start_workers_once() -> None:
         print("⚠️ Analytics worker could not start:", type(e).__name__)
 
     try:
+        from .giveaway_runtime import start_giveaway_worker
+        start_giveaway_worker(bot)
+        print("🎉 Giveaway worker started (timed draws + startup reconcile, 30s)")
+    except Exception as e:
+        print("⚠️ Giveaway worker could not start:", type(e).__name__)
+
+    try:
         from .somewhere_420_runtime import start_somewhere_420_worker
         start_somewhere_420_worker(bot)
         print("🌍 Opt-in 4:20 delivery worker started (indexed due queue)")

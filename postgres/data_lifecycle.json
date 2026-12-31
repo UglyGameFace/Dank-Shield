@@ -542,6 +542,59 @@
       "retention_class": "operational_control",
       "historical_reuse": "Prove a message was already posted to the starboard so it is never posted twice, and find its post to edit the count",
       "review_interval_days": 180
+    },
+    "public.dank_giveaways": {
+      "feature": "Giveaways: one row per giveaway (prize, entry-post ids, host, winner count, optional required role, end time, status, drawn winners)",
+      "owner": "stoney_verify.giveaway_service",
+      "purpose": "Stores each giveaway so its timed draw survives restarts and a giveaway whose end time passed while the bot was down is drawn on startup reconcile, never lost",
+      "stored_fields": [
+        "giveaway_id",
+        "guild_id",
+        "channel_id",
+        "message_id",
+        "host_id",
+        "prize",
+        "winner_count",
+        "required_role_id",
+        "ends_at",
+        "status",
+        "winners",
+        "created_at",
+        "ended_at"
+      ],
+      "contains_message_content": false,
+      "retention_rule": "Retain while the giveaway record is shown in the panel's finished list; rows are purged with the guild's rows on bot removal review. The prize text is the host's own giveaway title; no member message content is stored",
+      "cleanup_interval_seconds": 86400,
+      "max_candidates_per_cleanup": 100,
+      "expiry_index": "index (status, ends_at)",
+      "preserve_when": "The giveaway is active or shown as a recent finished result",
+      "backup_class": "operational_counters",
+      "migration": "postgres/migrations/202612300005_giveaways.sql",
+      "retention_class": "operational_control",
+      "historical_reuse": "Prove a giveaway's winners and end state, drive the startup reconcile for overdue draws, and list active/finished giveaways in the panel",
+      "review_interval_days": 180
+    },
+    "public.dank_giveaway_entries": {
+      "feature": "Giveaways: one row per member entry in a giveaway",
+      "owner": "stoney_verify.giveaway_service",
+      "purpose": "Stores one entry per member per giveaway; the primary key (giveaway_id, user_id) makes a second entry by the same member impossible, and the draw picks winners only from these rows",
+      "stored_fields": [
+        "giveaway_id",
+        "guild_id",
+        "user_id",
+        "entered_at"
+      ],
+      "contains_message_content": false,
+      "retention_rule": "Retain while the parent giveaway row is retained; rows are deleted with the parent giveaway (ON DELETE CASCADE) or purged with the guild's rows on bot removal review. Only member ids are stored, no message content",
+      "cleanup_interval_seconds": 86400,
+      "max_candidates_per_cleanup": 100,
+      "expiry_index": "primary key (giveaway_id, user_id)",
+      "preserve_when": "The parent giveaway still exists",
+      "backup_class": "operational_counters",
+      "migration": "postgres/migrations/202612300005_giveaways.sql",
+      "retention_class": "operational_control",
+      "historical_reuse": "Prove who entered a giveaway and draw winners only from real entries, including rerolls",
+      "review_interval_days": 180
     }
   }
 }
