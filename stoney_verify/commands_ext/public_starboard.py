@@ -111,6 +111,18 @@ def _panel_embed(guild: discord.Guild, settings: StarboardSettings) -> discord.E
         inline=False,
     )
     embed.add_field(name="Star emoji · Stars needed", value=f"{settings.emoji} · {settings.threshold}", inline=False)
+    _add_depth_fields(embed, guild, settings)
+    missing = _missing(settings)
+    if missing:
+        embed.add_field(name="Still needed", value=" • ".join(missing), inline=False)
+    embed.set_footer(text="Messages from NSFW channels are only saved to an NSFW starboard channel.")
+    return embed
+
+
+def _add_depth_fields(embed: discord.Embed, guild: discord.Guild, settings: StarboardSettings) -> None:
+    """Deepening Slice 3 fields, kept in their own builder section so
+    the core panel embed stays within the mobile field cap (the same
+    split Slice 1 used for leveling)."""
     embed.add_field(name="Ignored channels", value=_ignored_text(guild, settings), inline=False)
     embed.add_field(
         name="When stars drop below the count",
@@ -121,11 +133,6 @@ def _panel_embed(guild: discord.Guild, settings: StarboardSettings) -> discord.E
         ),
         inline=False,
     )
-    missing = _missing(settings)
-    if missing:
-        embed.add_field(name="Still needed", value=" • ".join(missing), inline=False)
-    embed.set_footer(text="Messages from NSFW channels are only saved to an NSFW starboard channel.")
-    return embed
 
 
 def _stats_embed(guild: discord.Guild, settings: StarboardSettings, posts: list[dict[str, Any]], members: list[dict[str, Any]]) -> discord.Embed:
