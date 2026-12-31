@@ -42,7 +42,8 @@ break other voice handling.
 import asyncio
 import logging
 import time
-from typing import Any, Optional
+from dataclasses import replace
+from typing import Any, Mapping, Optional
 
 import discord
 
@@ -72,9 +73,67 @@ _DEAD_SINCE: dict[int, int] = {}
 # (guild_id, member_id) -> {"since": epoch, "channel_id": int, "nudged": bool}
 _ALONE_SITTINGS: dict[tuple[int, int], dict[str, Any]] = {}
 
+# ---------------------------------------------------------------------------
+# Draw serialization (concurrency fix, 2026-12-31).
+#
+# A callout's bags live inside the settings payload, so a fire is
+# load -> draw -> save of the whole payload. Two fires landing in
+# the same moment used to start from the same snapshot: both drew
+# the same message and each save overwrote the other's advance
+# (stress test S5: 10 concurrent fires -> 3 distinct messages, the
+# stored bag advanced by 2). Fires for one guild now serialize on
+# a per-guild lock and re-read the settings fresh inside it —
+# never the shared cache snapshot — while fires in different
+# guilds never block each other. If a save fails, the fired state
+# is remembered in-process (_PENDING_FIRE) and laid over the next
+# read, so a failed save can never hand the same message out
+# twice — or re-arm a cooldown — within this process.
+# ---------------------------------------------------------------------------
+
+_DRAW_LOCKS: dict[int, asyncio.Lock] = {}
+# guild_id -> the newest settings this process fired with but has
+# not confirmed saved.
+_PENDING_FIRE: dict[int, VcCalloutSettings] = {}
+
+
+def _draw_lock_for(guild_id: int) -> asyncio.Lock:
+    lock = _DRAW_LOCKS.get(int(guild_id))
+    if lock is None:
+        lock = _DRAW_LOCKS[int(guild_id)] = asyncio.Lock()
+    return lock
+
+
+def _fire_fields(settings: VcCalloutSettings) -> tuple:
+    """The fields one fire mutates: both bags and both cooldowns."""
+    return (
+        tuple(settings.bag), int(settings.bag_last),
+        tuple(settings.alone_bag), int(settings.alone_bag_last),
+        int(settings.last_dead_post_at), tuple(settings.last_alone_post_at),
+    )
+
+
+def _apply_pending_fire(guild_id: int, settings: VcCalloutSettings) -> VcCalloutSettings:
+    """Lay this process's newest unsaved fire state over a fresh
+    read. No pending record — or a store that has caught up —
+    returns the read untouched."""
+    pending = _PENDING_FIRE.get(int(guild_id))
+    if pending is None:
+        return settings
+    if _fire_fields(settings) == _fire_fields(pending):
+        _PENDING_FIRE.pop(int(guild_id), None)  # the store caught up
+        return settings
+    return replace(
+        settings,
+        bag=tuple(pending.bag), bag_last=int(pending.bag_last),
+        alone_bag=tuple(pending.alone_bag), alone_bag_last=int(pending.alone_bag_last),
+        last_dead_post_at=int(pending.last_dead_post_at),
+        last_alone_post_at=tuple(pending.last_alone_post_at),
+    )
+
 
 async def _load_settings(guild_id: int) -> VcCalloutSettings:
-    return settings_from_config(await get_guild_config(int(guild_id)))
+    settings = settings_from_config(await get_guild_config(int(guild_id)))
+    return _apply_pending_fire(guild_id, settings)
 
 
 async def _save_settings(guild_id: int, settings: VcCalloutSettings) -> None:
@@ -118,37 +177,53 @@ async def fire_callout(
     guild_id = int(getattr(guild, "id", 0) or 0)
     if not guild_id:
         return "send_failed"
-    try:
-        settings = await _load_settings(guild_id)
-    except Exception:
-        return "send_failed"
-    channel = await resolve_callout_channel(guild, settings)
-    if channel is None:
-        return "no_channel"
-    template, updated = draw_callout(settings, alone=(kind == "alone"))
-    text = render_callout(
-        template,
-        server_name=str(getattr(guild, "name", "") or "this server"),
-        channel_mention=getattr(voice_channel, "mention", None),
-        member_mention=getattr(member, "mention", None),
-    )
-    if updated.ping_role_id:
-        text = f"<@&{int(updated.ping_role_id)}> {text}"
-    try:
-        await channel.send(text, allowed_mentions=allowed_mentions_for(updated))
-    except Exception as exc:
-        logger.warning("vc callout send failed guild=%s: %s", guild_id, type(exc).__name__)
-        return "send_failed"
-    stamp = int(now if now is not None else time.time())
-    if kind == "dead":
-        updated = record_dead_post(updated, now=stamp)
-    elif kind == "alone" and member is not None:
-        updated = record_alone_post(updated, member_id=int(getattr(member, "id", 0) or 0), now=stamp)
-    try:
-        await _save_settings(guild_id, updated)
-    except Exception as exc:
-        logger.warning("vc callout save failed guild=%s: %s", guild_id, type(exc).__name__)
-    return "posted"
+    # The whole load -> draw -> send -> record -> save sequence is
+    # serialized per guild (see the note at _DRAW_LOCKS): inside the
+    # lock the settings are re-read fresh, so two fires in the same
+    # moment each draw the NEXT message in the rotation.
+    async with _draw_lock_for(guild_id):
+        try:
+            config = await get_guild_config(guild_id, force_refresh=True)
+        except Exception:
+            return "send_failed"
+        # A read that returns no stored payload is not a safe base
+        # for a whole-payload save; the fire still posts from it,
+        # but the advance is then kept in-process only.
+        authoritative = isinstance(config, Mapping) and isinstance(
+            config.get(SETTINGS_KEY), Mapping,
+        )
+        settings = _apply_pending_fire(guild_id, settings_from_config(config))
+        channel = await resolve_callout_channel(guild, settings)
+        if channel is None:
+            return "no_channel"
+        template, updated = draw_callout(settings, alone=(kind == "alone"))
+        text = render_callout(
+            template,
+            server_name=str(getattr(guild, "name", "") or "this server"),
+            channel_mention=getattr(voice_channel, "mention", None),
+            member_mention=getattr(member, "mention", None),
+        )
+        if updated.ping_role_id:
+            text = f"<@&{int(updated.ping_role_id)}> {text}"
+        try:
+            await channel.send(text, allowed_mentions=allowed_mentions_for(updated))
+        except Exception as exc:
+            logger.warning("vc callout send failed guild=%s: %s", guild_id, type(exc).__name__)
+            return "send_failed"
+        stamp = int(now if now is not None else time.time())
+        if kind == "dead":
+            updated = record_dead_post(updated, now=stamp)
+        elif kind == "alone" and member is not None:
+            updated = record_alone_post(updated, member_id=int(getattr(member, "id", 0) or 0), now=stamp)
+        _PENDING_FIRE[guild_id] = updated
+        if authoritative:
+            try:
+                await _save_settings(guild_id, updated)
+            except Exception as exc:
+                logger.warning("vc callout save failed guild=%s: %s", guild_id, type(exc).__name__)
+            else:
+                _PENDING_FIRE.pop(guild_id, None)
+        return "posted"
 
 
 def _human_members(channel: Any) -> list[Any]:

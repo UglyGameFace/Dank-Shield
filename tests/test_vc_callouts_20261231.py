@@ -94,7 +94,7 @@ class FakeGuild:
 def _config_store(config=None, *, modlog=0):
     store = {"config": dict(config or {}), "modlog": modlog}
 
-    async def fake_get(guild_id):
+    async def fake_get(guild_id, **kwargs):
         return store["config"]
 
     async def fake_upsert(guild_id, payload):

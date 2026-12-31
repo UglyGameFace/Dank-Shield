@@ -65,7 +65,7 @@ def _fake_interaction(*, channel=None):
 def _config_store(config):
     store = {"config": config}
 
-    async def fake_get(guild_id):
+    async def fake_get(guild_id, **kwargs):
         return store["config"]
 
     async def fake_upsert(guild_id, payload):
@@ -281,7 +281,13 @@ def test_message_announce_persists_advanced_bag():
         result = SimpleNamespace(new_level=5)
         settings = svc.LevelingSettings()
         upsert = AsyncMock()
-        with patch.object(leveling_runtime, "upsert_guild_config", new=upsert):
+        store_config = {"leveling_settings_v1": svc.settings_payload(settings)}
+
+        async def fake_get(guild_id, **kwargs):
+            return store_config
+
+        with patch.object(leveling_runtime, "upsert_guild_config", new=upsert), \
+                patch.object(leveling_runtime, "get_guild_config", new=fake_get):
             await leveling_runtime._announce_level_up(message, None, settings, result, [])
         channel.send.assert_awaited_once()
         text = channel.send.await_args.args[0]
@@ -303,7 +309,13 @@ def test_message_announce_with_custom_message_draws_nothing():
         result = SimpleNamespace(new_level=5)
         settings = svc.LevelingSettings(announce_message="Yo {user}, level {level}!")
         upsert = AsyncMock()
-        with patch.object(leveling_runtime, "upsert_guild_config", new=upsert):
+        store_config = {"leveling_settings_v1": svc.settings_payload(settings)}
+
+        async def fake_get(guild_id, **kwargs):
+            return store_config
+
+        with patch.object(leveling_runtime, "upsert_guild_config", new=upsert), \
+                patch.object(leveling_runtime, "get_guild_config", new=fake_get):
             await leveling_runtime._announce_level_up(message, None, settings, result, [])
         assert channel.send.await_args.args[0] == "Yo <@42>, level 5!"
         upsert.assert_not_awaited()
