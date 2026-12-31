@@ -295,9 +295,10 @@ def test_recovery_panel_copy_is_honest():
         str(getattr(child, "label", "") or "")
         for child in ui.ServerBackupsView([]).children
     }
-    assert {"Backup + Messages", "Export History", "Member Recovery"} <= labels
+    assert {"Backup + Messages", "Member Recovery"} <= labels
     recovery_labels = {
         str(getattr(child, "label", "") or "")
-        for child in ui.MemberRecoveryView([]).children
+        for child in ui.MemberRecoveryView([], selected_backup_id=5).children
     }
     assert "Download Roster (CSV)" in recovery_labels
+    assert "Export Backup History" in recovery_labels

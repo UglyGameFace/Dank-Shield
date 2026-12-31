@@ -880,7 +880,6 @@ class ServerBackupsView(discord.ui.View):
         selected = self._selected_row()
         self.restore.disabled = selected is None
         self.delete_backup.disabled = selected is None
-        self.export_history.disabled = selected is None
         if selected is None or not _is_resumable(selected):
             self.remove_item(self.resume)
         if self.locked:
@@ -1014,46 +1013,6 @@ class ServerBackupsView(discord.ui.View):
         await open_config_history(interaction)
 
     @discord.ui.button(
-        label="Export History",
-        emoji="📤",
-        style=discord.ButtonStyle.secondary,
-        custom_id="dank_server_backups:export_history",
-        row=2,
-    )
-    async def export_history(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
-        _ = button
-        if not await _require_setup_permission(interaction):
-            return
-        row = self._selected_row()
-        if row is None:
-            return await _private(interaction, "Choose a backup first.")
-        guild = interaction.guild
-        if guild is None:
-            return
-        full = await backup_service.get_backup(
-            int(guild.id), _safe_int(row.get("backup_id"))
-        )
-        data = recovery_service.history_export_bytes(
-            full.get("snapshot") if isinstance(full, Mapping) else None
-        )
-        if data is None:
-            return await _private(
-                interaction,
-                "That backup has no saved message history. Use "
-                "**Backup + Messages** when creating a backup to include it.",
-            )
-        await _private(
-            interaction,
-            "Here is the saved message history from that backup. It is "
-            "plain saved data for viewing only — it cannot be re-posted "
-            "as the original authors.",
-            file=discord.File(
-                BytesIO(data),
-                filename=f"dank-backup-{_safe_int(row.get('backup_id'))}-history.json",
-            ),
-        )
-
-    @discord.ui.button(
         label="Member Recovery",
         emoji="🧑‍🤝‍🧑",
         style=discord.ButtonStyle.secondary,
@@ -1064,7 +1023,7 @@ class ServerBackupsView(discord.ui.View):
         _ = button
         if not await _require_setup_permission(interaction):
             return
-        await _open_member_recovery(interaction)
+        await _open_member_recovery(interaction, selected_id=self.selected_id)
 
     @discord.ui.button(
         label="Close",
@@ -1107,14 +1066,18 @@ def _recovery_embed(roster: list[Mapping[str, Any]]) -> discord.Embed:
             f"**{len(roster)}** member(s) are on this server now, "
             f"**{verified_count}** of them verified. Download the roster "
             "as a file: it lists each person's user id, name, roles and "
-            "whether they were verified."
+            "whether they were verified. If you picked a backup on the "
+            "previous screen, **Export Backup History** below downloads "
+            "the message history saved in it."
         ),
         inline=False,
     )
     return embed
 
 
-async def _open_member_recovery(interaction: discord.Interaction) -> None:
+async def _open_member_recovery(
+    interaction: discord.Interaction, *, selected_id: int = 0
+) -> None:
     guild = interaction.guild
     if guild is None:
         return await _private(interaction, "❌ This must be used inside a server.")
@@ -1130,14 +1093,22 @@ async def _open_member_recovery(interaction: discord.Interaction) -> None:
     await _edit(
         interaction,
         embed=_recovery_embed(roster),
-        view=MemberRecoveryView(roster),
+        view=MemberRecoveryView(roster, selected_backup_id=int(selected_id or 0)),
     )
 
 
 class MemberRecoveryView(discord.ui.View):
-    def __init__(self, roster: list[Mapping[str, Any]]) -> None:
+    def __init__(
+        self,
+        roster: list[Mapping[str, Any]],
+        *,
+        selected_backup_id: int = 0,
+    ) -> None:
         super().__init__(timeout=900)
         self.roster = [dict(row) for row in roster]
+        self.selected_backup_id = int(selected_backup_id or 0)
+        if self.selected_backup_id <= 0:
+            self.remove_item(self.export_history)
 
     @discord.ui.button(
         label="Download Roster (CSV)",
@@ -1155,6 +1126,47 @@ class MemberRecoveryView(discord.ui.View):
             interaction,
             f"Recovery roster: {len(self.roster)} member(s). {RECOVERY_HONEST_NOTE}",
             file=discord.File(BytesIO(data), filename="dank-member-recovery-roster.csv"),
+        )
+
+    @discord.ui.button(
+        label="Export Backup History",
+        emoji="📤",
+        style=discord.ButtonStyle.secondary,
+        custom_id="dank_server_backups:export_history",
+        row=0,
+    )
+    async def export_history(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
+        _ = button
+        if not await _require_setup_permission(interaction):
+            return
+        guild = interaction.guild
+        if guild is None:
+            return
+        if self.selected_backup_id <= 0:
+            return await _private(
+                interaction,
+                "Choose a backup on the Server Backups panel first, then "
+                "open Member Recovery to export its saved history.",
+            )
+        full = await backup_service.get_backup(int(guild.id), self.selected_backup_id)
+        data = recovery_service.history_export_bytes(
+            full.get("snapshot") if isinstance(full, Mapping) else None
+        )
+        if data is None:
+            return await _private(
+                interaction,
+                "That backup has no saved message history. Use "
+                "**Backup + Messages** when creating a backup to include it.",
+            )
+        await _private(
+            interaction,
+            "Here is the saved message history from that backup. It is "
+            "plain saved data for viewing only — it cannot be re-posted "
+            "as the original authors.",
+            file=discord.File(
+                BytesIO(data),
+                filename=f"dank-backup-{self.selected_backup_id}-history.json",
+            ),
         )
 
     @discord.ui.button(
