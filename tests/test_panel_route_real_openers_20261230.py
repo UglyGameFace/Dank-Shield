@@ -23,7 +23,7 @@ from unittest.mock import AsyncMock, patch
 import discord
 from discord import app_commands
 
-from stoney_verify.commands_ext import public_analytics, public_leveling, public_social_alerts
+from stoney_verify.commands_ext import public_analytics, public_giveaways, public_leveling, public_social_alerts, public_starboard
 from stoney_verify.commands_ext import public_command_surface_v2 as surface
 
 
@@ -52,6 +52,8 @@ def test_panel_commands_are_commands_and_openers_are_plain_coroutines():
         (public_leveling, public_leveling.panel_command, public_leveling.open_levels_panel),
         (public_social_alerts, public_social_alerts.panel_command, public_social_alerts.open_social_alerts_panel),
         (public_analytics, public_analytics.panel_command, public_analytics.open_analytics_panel),
+        (public_starboard, public_starboard.panel_command, public_starboard.open_starboard_panel),
+        (public_giveaways, public_giveaways.panel_command, public_giveaways.open_giveaways_panel),
     ):
         assert isinstance(command, app_commands.Command), module.__name__
         assert inspect.iscoroutinefunction(opener), module.__name__
@@ -96,6 +98,30 @@ def test_analytics_route_produces_initial_response():
         interaction.response.send_message.assert_awaited_once()
         payload = interaction.response.send_message.await_args.kwargs
         assert payload.get("embed") is not None
+    asyncio.run(run())
+
+
+def test_starboard_route_produces_initial_response():
+    async def run():
+        interaction = _fake_interaction()
+        with patch.object(public_starboard, "get_guild_config", new=AsyncMock(return_value={})):
+            await surface._route_feature(interaction, "starboard")
+        interaction.response.send_message.assert_awaited_once()
+        payload = interaction.response.send_message.await_args.kwargs
+        assert payload.get("embed") is not None
+        assert payload.get("view") is not None
+    asyncio.run(run())
+
+
+def test_giveaways_route_produces_initial_response():
+    async def run():
+        interaction = _fake_interaction()
+        with patch.object(public_giveaways, "list_giveaways", new=AsyncMock(return_value=[])):
+            await surface._route_feature(interaction, "giveaways")
+        interaction.response.send_message.assert_awaited_once()
+        payload = interaction.response.send_message.await_args.kwargs
+        assert payload.get("embed") is not None
+        assert payload.get("view") is not None
     asyncio.run(run())
 
 

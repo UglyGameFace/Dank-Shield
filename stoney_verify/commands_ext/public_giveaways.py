@@ -253,11 +253,23 @@ class GiveawaysPanelView(discord.ui.View):
         await _reply(interaction, None, embed=await _panel_embed(interaction.guild, interaction.guild.id))
 
 
-@giveaways_group.command(name="panel", description="Open the giveaways panel: create, list, end early, reroll.")
-async def panel_command(interaction: discord.Interaction) -> None:
+async def open_giveaways_panel(interaction: discord.Interaction) -> None:
+    """Plain panel opener — callable from other surfaces (e.g. /dank home routes).
+
+    ``panel_command`` below is a discord.py ``Command`` object once the
+    group decorator wraps it, so it is NOT callable as a plain function;
+    anything routing to this panel must call this coroutine instead
+    (the 2026-12-30 "/dank levels did not respond" bug, fixed for
+    levels/alerts/analytics in #1019 — giveaways follows the same shape).
+    """
     if interaction.guild is None:
         return await _reply(interaction, "Open this inside a server.")
     await _reply(interaction, None, embed=await _panel_embed(interaction.guild, interaction.guild.id), view=GiveawaysPanelView(owner_id=interaction.user.id))
+
+
+@giveaways_group.command(name="panel", description="Open the giveaways panel: create, list, end early, reroll.")
+async def panel_command(interaction: discord.Interaction) -> None:
+    return await open_giveaways_panel(interaction)
 
 
 def register_public_giveaways(bot: Any, tree: Any) -> None:
@@ -272,4 +284,4 @@ def register_public_giveaways(bot: Any, tree: Any) -> None:
     _REGISTERED = True
 
 
-__all__ = ["giveaways_group", "register_public_giveaways"]
+__all__ = ["giveaways_group", "open_giveaways_panel", "register_public_giveaways"]

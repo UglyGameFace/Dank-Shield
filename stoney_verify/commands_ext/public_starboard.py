@@ -212,12 +212,24 @@ class StarboardPanelView(discord.ui.View):
         await _reply(interaction, None, embed=_panel_embed(interaction.guild, settings))
 
 
-@starboard_group.command(name="panel", description="Open the starboard panel: on/off, channel, emoji, and star count.")
-async def panel_command(interaction: discord.Interaction) -> None:
+async def open_starboard_panel(interaction: discord.Interaction) -> None:
+    """Plain panel opener — callable from other surfaces (e.g. /dank home routes).
+
+    ``panel_command`` below is a discord.py ``Command`` object once the
+    group decorator wraps it, so it is NOT callable as a plain function;
+    anything routing to this panel must call this coroutine instead
+    (the 2026-12-30 "/dank levels did not respond" bug, fixed for
+    levels/alerts/analytics in #1019 — starboard follows the same shape).
+    """
     if interaction.guild is None:
         return await _reply(interaction, "Open this inside a server.")
     settings = await _load_settings(interaction.guild.id)
     await _reply(interaction, None, embed=_panel_embed(interaction.guild, settings), view=StarboardPanelView(owner_id=interaction.user.id))
+
+
+@starboard_group.command(name="panel", description="Open the starboard panel: on/off, channel, emoji, and star count.")
+async def panel_command(interaction: discord.Interaction) -> None:
+    return await open_starboard_panel(interaction)
 
 
 @starboard_group.command(name="channel", description="Set the starboard channel (server managers).")
@@ -268,4 +280,4 @@ def register_public_starboard(bot: Any, tree: Any) -> None:
     _REGISTERED = True
 
 
-__all__ = ["register_public_starboard", "starboard_group"]
+__all__ = ["open_starboard_panel", "register_public_starboard", "starboard_group"]

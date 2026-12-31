@@ -63,6 +63,20 @@ HELP_GUIDES: dict[str, HelpGuide] = {
          "Use the panel's list to check who the server follows, and Unfollow to stop a creator."),
         "Each new post or stream is announced once — never twice — starting with the next new post after the follow.",
         "Twitch alerts need the bot to have Twitch credentials configured; the panel says so in plain words when they are missing."),
+    "starboard": HelpGuide(
+        "Messages that earn enough star reactions are saved to one channel, so the server's best posts are easy to find again.",
+        ("Open Starboard to see whether the starboard is on, which channel it posts to, and how many stars a message needs.",
+         "Members: react to a message with the star emoji — when it reaches the star count, it is posted to the starboard channel.",
+         "Server managers: turn the starboard on or off in the panel, pick the channel, and set the emoji and star count."),
+        "One message is posted to the starboard once, when it first reaches the star count — extra stars don't post it again.",
+        "The starboard does nothing until a server manager picks a channel for it; the panel says what is missing in plain words."),
+    "giveaways": HelpGuide(
+        "Post a prize, members enter with one press, and winners are drawn for you when the time runs out.",
+        ("Open Giveaways to see what is running now and what finished lately.",
+         "Members: press Enter once on the giveaway message in the channel — one entry each, and bots can't enter.",
+         "Server managers: create a giveaway in the panel with a prize, a length of time, and a winner count; you can also end one early or reroll a finished one."),
+        "A reroll picks new winners from the same entries and leaves the last winners out when there are enough other entries to fill every winner slot; if there are not, the last winners stay in the draw.",
+        "Creating a giveaway posts its entry message in the channel the panel was opened in, so open the panel in the channel where the giveaway should run."),
     "analytics": HelpGuide(
         "See how the server has been doing over time instead of only right now.",
         ("Open Server Analytics to see activity, growth, joins and leaves for the last 30 days.",
