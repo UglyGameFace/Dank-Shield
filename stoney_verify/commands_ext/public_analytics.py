@@ -3,10 +3,18 @@ from __future__ import annotations
 """Historical analytics inside /dank analytics (G5).
 
 Panel path (depth <= 3 from /dank): /dank -> analytics -> panel.
-Buttons (6, inside the 9-per-view mobile limit): Last 7 Days,
-Last 30 Days, Busiest Times, Dead Channels, Top Channels, and
-Export CSV. Every press answers with plain-English numbers — never
-a raw table dump in chat; the raw daily aggregates are the CSV file.
+Main view buttons (7, inside the 9-per-view mobile limit): Last 7 /
+30 / 90 Days, Last Year, All Time, Busiest Times, and More Views —
+which opens a second view with Top Channels, Top Members, Channel
+History, Heatmap, Dead Channels, and Export CSV. Every press answers
+with plain-English numbers — never a raw table dump in chat; the
+raw daily aggregates are the CSV file.
+
+Deepening Slice 5 (2026-12-31) added the 90/365/all windows (the
+aggregates were always kept indefinitely), Top Members (per-member
+daily aggregate; counting starts with this slice — the view says
+so), Channel History (one channel over the last 30 days), and the
+hour x weekday Heatmap.
 
 Honest limits, stated in the panel itself: counting starts the day
 this feature goes live (there is no backfill of old messages), times
@@ -28,13 +36,18 @@ from stoney_verify.analytics_runtime import install_analytics_runtime
 from stoney_verify.analytics_service import (
     EMPTY_STATE_TEXT,
     AnalyticsUnavailable,
+    channel_history,
     daily_csv,
     dead_channels,
+    fetch_member_window,
     fetch_window,
     format_hour,
+    render_heatmap,
     rollup_recent,
     summarize,
+    summarize_members,
 )
+from stoney_verify.ui.picker import DankChannelSelect
 
 _REGISTERED = False
 analytics_group = app_commands.Group(name="analytics", description="Server history: activity, growth, busiest times, dead channels.")
@@ -61,6 +74,18 @@ async def _load(interaction: discord.Interaction, days: int):
         return await fetch_window(interaction.guild.id, days=days)
     except AnalyticsUnavailable:
         return None
+
+
+async def _load_members(interaction: discord.Interaction, days: int):
+    """Roll up fresh, then fetch per-member rows. None = not ready."""
+    try:
+        await rollup_recent(interaction.guild.id)
+        return await fetch_member_window(interaction.guild.id, days=days)
+    except AnalyticsUnavailable:
+        return None
+
+
+ALL_TIME_DAYS = 3650  # the "all" window: aggregates are kept indefinitely
 
 
 def _base_embed(guild: discord.Guild) -> discord.Embed:
@@ -95,7 +120,11 @@ def _overview_embed(guild: discord.Guild, daily: list, hourly: list, days: int) 
         return _empty_embed(guild)
     embed = _base_embed(guild)
     net = summary.net_growth
-    embed.description = f"Your server's last **{days} days**, in plain numbers."
+    embed.description = (
+        "Everything counted so far, in plain numbers."
+        if days >= ALL_TIME_DAYS
+        else f"Your server's last **{days} days**, in plain numbers."
+    )
     embed.add_field(name="Messages", value=f"{summary.total_messages:,}", inline=True)
     embed.add_field(name="Members joined", value=f"{summary.joins:,}", inline=True)
     embed.add_field(name="Members left", value=f"{summary.leaves:,}", inline=True)
@@ -144,6 +173,53 @@ def _top_channels_embed(guild: discord.Guild, daily: list, hourly: list) -> disc
     return embed
 
 
+def _top_members_embed(guild: discord.Guild, member_rows: list) -> discord.Embed:
+    embed = _base_embed(guild)
+    top = summarize_members(member_rows, limit=10)
+    if not top:
+        embed.description = (
+            "No member message counts yet. Member counting started with the latest "
+            "analytics update, so this fills in as people post — it is never backfilled."
+        )
+        return embed
+    lines = [
+        f"{rank}. <@{user_id}> — {count:,} messages"
+        for rank, (user_id, count) in enumerate(top, start=1)
+    ]
+    embed.description = "**Top members (last 30 days)**\n" + "\n".join(lines)
+    return embed
+
+
+def _heatmap_embed(guild: discord.Guild, daily: list, hourly: list) -> discord.Embed:
+    summary = summarize(daily, hourly)
+    if not summary.has_data:
+        return _empty_embed(guild)
+    embed = _base_embed(guild)
+    embed.description = (
+        "**When this server talks (last 90 days)** — each row is a day of the week, "
+        "each column an hour (UTC). Fuller blocks mean more messages.\n"
+        f"```\n{render_heatmap(hourly)}\n```"
+    )
+    return embed
+
+
+def _channel_history_embed(guild: discord.Guild, daily: list, channel_id: int) -> discord.Embed:
+    embed = _base_embed(guild)
+    history = channel_history(daily, int(channel_id), today=datetime.now(timezone.utc).date())
+    name = _channel_name(guild, int(channel_id))
+    if not history["total"]:
+        embed.description = f"**{name}** has no counted messages in the last 30 days."
+        return embed
+    lines = [f"**{name}** — {history['total']:,} messages over the last 30 days, on {history['active_days']} active day(s)."]
+    if history["best_day"] is not None:
+        lines.append(f"Busiest day: **{history['best_day'].strftime('%b %d')}** with {history['best_count']:,} messages.")
+    lines.append("\nLast 7 days:")
+    for day, count in history["recent"]:
+        lines.append(f"• {day.strftime('%a %b %d')}: {count:,}")
+    embed.description = "\n".join(lines)
+    return embed
+
+
 def _dead_channels_embed(guild: discord.Guild, daily: list) -> discord.Embed:
     summary = summarize(daily, [])
     if not summary.has_data:
@@ -166,16 +242,20 @@ def _dead_channels_embed(guild: discord.Guild, daily: list) -> discord.Embed:
     return embed
 
 
-class AnalyticsPanelView(discord.ui.View):
-    def __init__(self, *, owner_id: int) -> None:
-        super().__init__(timeout=300)
-        self.owner_id = int(owner_id)
+class _OwnerGate:
+    owner_id: int
 
     async def interaction_check(self, interaction: discord.Interaction) -> bool:
         if interaction.user.id != self.owner_id:
             await _reply(interaction, "Only the member who opened this panel can use it.")
             return False
         return True
+
+
+class AnalyticsPanelView(_OwnerGate, discord.ui.View):
+    def __init__(self, *, owner_id: int) -> None:
+        super().__init__(timeout=300)
+        self.owner_id = int(owner_id)
 
     async def _show(self, interaction: discord.Interaction, days: int, builder: Any) -> None:
         loaded = await _load(interaction, days)
@@ -192,13 +272,66 @@ class AnalyticsPanelView(discord.ui.View):
     async def thirty_button(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         await self._show(interaction, 30, lambda g, d, h: _overview_embed(g, d, h, 30))
 
-    @discord.ui.button(label="Busiest Times", emoji="🔥", style=discord.ButtonStyle.secondary, row=0)
+    @discord.ui.button(label="Last 90 Days", emoji="📆", style=discord.ButtonStyle.primary, row=0)
+    async def ninety_button(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
+        await self._show(interaction, 90, lambda g, d, h: _overview_embed(g, d, h, 90))
+
+    @discord.ui.button(label="Last Year", emoji="🗓️", style=discord.ButtonStyle.secondary, row=1)
+    async def year_button(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
+        await self._show(interaction, 365, lambda g, d, h: _overview_embed(g, d, h, 365))
+
+    @discord.ui.button(label="All Time", emoji="♾️", style=discord.ButtonStyle.secondary, row=1)
+    async def all_button(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
+        await self._show(interaction, ALL_TIME_DAYS, lambda g, d, h: _overview_embed(g, d, h, ALL_TIME_DAYS))
+
+    @discord.ui.button(label="Busiest Times", emoji="🔥", style=discord.ButtonStyle.secondary, row=1)
     async def busiest_button(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         await self._show(interaction, 30, _busiest_embed)
 
-    @discord.ui.button(label="Top Channels", emoji="🏆", style=discord.ButtonStyle.secondary, row=1)
+    @discord.ui.button(label="More Views", emoji="🔎", style=discord.ButtonStyle.success, row=2)
+    async def more_button(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
+        embed = _base_embed(interaction.guild)
+        embed.description = (
+            "More ways to look at the counted days: top channels, top members, "
+            "one channel's history, the busy-hours heatmap, quiet channels, "
+            "and the full CSV export."
+        )
+        await _reply(interaction, None, embed=embed, view=AnalyticsMoreView(owner_id=interaction.user.id))
+
+
+class AnalyticsMoreView(_OwnerGate, discord.ui.View):
+    def __init__(self, *, owner_id: int) -> None:
+        super().__init__(timeout=300)
+        self.owner_id = int(owner_id)
+
+    async def _show(self, interaction: discord.Interaction, days: int, builder: Any) -> None:
+        loaded = await _load(interaction, days)
+        if loaded is None:
+            return await _reply(interaction, None, embed=_not_ready_embed(interaction.guild))
+        daily, hourly = loaded
+        await _reply(interaction, None, embed=builder(interaction.guild, daily, hourly))
+
+    @discord.ui.button(label="Top Channels", emoji="🏆", style=discord.ButtonStyle.secondary, row=0)
     async def top_button(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         await self._show(interaction, 30, _top_channels_embed)
+
+    @discord.ui.button(label="Top Members", emoji="⭐", style=discord.ButtonStyle.secondary, row=0)
+    async def members_button(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
+        rows = await _load_members(interaction, 30)
+        if rows is None:
+            return await _reply(interaction, None, embed=_not_ready_embed(interaction.guild))
+        await _reply(interaction, None, embed=_top_members_embed(interaction.guild, rows))
+
+    @discord.ui.button(label="Channel History", emoji="📜", style=discord.ButtonStyle.secondary, row=0)
+    async def channel_button(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
+        await _reply(
+            interaction, "Pick a channel to see its last 30 days.",
+            view=ChannelHistoryPickView(owner_id=interaction.user.id),
+        )
+
+    @discord.ui.button(label="Heatmap", emoji="🗺️", style=discord.ButtonStyle.secondary, row=1)
+    async def heatmap_button(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
+        await self._show(interaction, 90, _heatmap_embed)
 
     @discord.ui.button(label="Dead Channels", emoji="🕸️", style=discord.ButtonStyle.secondary, row=1)
     async def dead_button(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
@@ -210,7 +343,7 @@ class AnalyticsPanelView(discord.ui.View):
 
     @discord.ui.button(label="Export CSV", emoji="⬇️", style=discord.ButtonStyle.secondary, row=1)
     async def csv_button(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
-        loaded = await _load(interaction, 3650)
+        loaded = await _load(interaction, ALL_TIME_DAYS)
         if loaded is None:
             return await _reply(interaction, None, embed=_not_ready_embed(interaction.guild))
         daily, _hourly = loaded
@@ -222,6 +355,21 @@ class AnalyticsPanelView(discord.ui.View):
             "Here is the daily analytics export (one row per day per channel; channel 0 is the server-wide joins/leaves row).",
             file=handle,
         )
+
+
+class ChannelHistoryPickView(_OwnerGate, discord.ui.View):
+    def __init__(self, *, owner_id: int) -> None:
+        super().__init__(timeout=300)
+        self.owner_id = int(owner_id)
+
+        async def _picked(interaction: discord.Interaction, channel_id: int) -> None:
+            loaded = await _load(interaction, 30)
+            if loaded is None:
+                return await _reply(interaction, None, embed=_not_ready_embed(interaction.guild))
+            daily, _hourly = loaded
+            await _reply(interaction, None, embed=_channel_history_embed(interaction.guild, daily, channel_id))
+
+        self.add_item(DankChannelSelect(on_pick=_picked, placeholder="Pick a channel…"))
 
 
 async def open_analytics_panel(interaction: discord.Interaction) -> None:

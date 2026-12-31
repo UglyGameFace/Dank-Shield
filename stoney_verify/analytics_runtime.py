@@ -65,7 +65,7 @@ async def on_message(message: discord.Message) -> None:
         return
     when = getattr(message, "created_at", None) or datetime.now(timezone.utc)
     await _record(
-        event_from_message(message.id, guild.id, getattr(channel, "id", 0), when),
+        event_from_message(message.id, guild.id, getattr(channel, "id", 0), when, user_id=getattr(author, "id", 0)),
         int(guild.id),
     )
 
