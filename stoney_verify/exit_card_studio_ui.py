@@ -626,9 +626,9 @@ class ExitCardStudioView(_OwnedView):
     @discord.ui.button(label="Enable / Disable", emoji="🔌", style=discord.ButtonStyle.success, row=1)
     async def toggle(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         _ = button
+        await _defer(interaction)
         current_cfg = await get_guild_config(int(interaction.guild.id), refresh=True) if interaction.guild else {}
         enabled = not exit_cards_enabled(current_cfg)
-        await _defer(interaction)
         await _save(
             interaction,
             {
@@ -649,6 +649,7 @@ class ExitCardStudioView(_OwnedView):
     @discord.ui.button(label="Theme", emoji="🖼️", style=discord.ButtonStyle.primary, row=1)
     async def theme(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         _ = button
+        await _defer(interaction)
         cfg = await get_guild_config(int(interaction.guild.id), refresh=True) if interaction.guild else {}
         current = configured_exit_theme_key(cfg)
         options = [
@@ -685,6 +686,7 @@ class ExitCardStudioView(_OwnedView):
     @discord.ui.button(label="Font", emoji="🔤", style=discord.ButtonStyle.secondary, row=1)
     async def font(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         _ = button
+        await _defer(interaction)
         cfg = await get_guild_config(int(interaction.guild.id), refresh=True) if interaction.guild else {}
         current = configured_exit_font_style_key(cfg)
         custom, custom_name = configured_custom_font(cfg)
@@ -723,6 +725,7 @@ class ExitCardStudioView(_OwnedView):
     @discord.ui.button(label="Colors", emoji="🎨", style=discord.ButtonStyle.secondary, row=2)
     async def colors(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         _ = button
+        await _defer(interaction)
         cfg = await get_guild_config(int(interaction.guild.id), refresh=True) if interaction.guild else {}
         current = configured_exit_color_mode(cfg)
         options = [
@@ -789,6 +792,7 @@ class ExitCardStudioView(_OwnedView):
     @discord.ui.button(label="Shuffle", emoji="🔀", style=discord.ButtonStyle.secondary, row=2)
     async def shuffle(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         _ = button
+        await _defer(interaction)
         cfg = await get_guild_config(int(interaction.guild.id), refresh=True) if interaction.guild else {}
         current = configured_exit_shuffle_mode(cfg)
         options = [

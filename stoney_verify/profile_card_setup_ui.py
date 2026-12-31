@@ -173,6 +173,8 @@ class _UseThisProfileChannelButton(discord.ui.Button):
             )
         # This feature supports multiple configured channels. Do not silently
         # remove earlier channels when adding the current one.
+        if not interaction.response.is_done():
+            await interaction.response.defer()
         live = parse_live_card_config(await get_guild_config(interaction.guild.id, refresh=True))
         await _save_selected_channels(
             interaction, view, set(live.channel_ids) | {int(channel.id)}

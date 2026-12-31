@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 from types import SimpleNamespace
+from unittest.mock import AsyncMock
 
 import discord
 
@@ -87,7 +88,10 @@ def test_destination_picker_lists_every_available_text_channel(monkeypatch):
 
     view = ui.ShareRouterDestinationChoiceView(actor.id, "channel")
     button = next(button for button in view.children if button.label == "Choose Channel")
-    interaction = SimpleNamespace(guild=guild, user=actor)
+    interaction = SimpleNamespace(
+        guild=guild, user=actor,
+        response=SimpleNamespace(is_done=lambda: False, defer=AsyncMock()),
+    )
     asyncio.run(button.callback(interaction))
     browser = interactions[-1]["view"]
     assert isinstance(browser, DankGuildResourceBrowserView)
