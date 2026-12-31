@@ -48,7 +48,7 @@ def test_parse_duration_clamped_to_thirty_days():
 
 def test_winner_count_clamped():
     assert svc.clamp_winner_count(0) == 1
-    assert svc.clamp_winner_count(99) == 20
+    assert svc.clamp_winner_count(99) == 50  # cap raised 20 -> 50 in deepening Slice 4 (Dyno parity)
     assert svc.clamp_winner_count("nope") == 1
     assert svc.clamp_winner_count(3) == 3
 

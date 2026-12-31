@@ -13,17 +13,25 @@ Plain words throughout, including the reroll rule: a reroll picks new
 winners from the same entries and leaves the last winners out when
 there are enough other entries to fill every winner slot; if there
 are not, the last winners stay in the draw.
+
+Deepening Slice 4 (2026-12-31): creating a giveaway now goes through
+a short extras step before anything is posted — bonus entries by
+role, ignored roles, a winner role, a minimum Dank level, the
+winner-DM toggle, and an optional start delay (a scheduled start;
+the end time counts from when it starts). Nothing is created or
+posted until the manager presses Post on that step.
 """
 
-from datetime import datetime, timezone
-from typing import Any
+from dataclasses import dataclass, field
+from datetime import datetime, timedelta, timezone
+from typing import Any, Optional
 
 import discord
 from discord import app_commands
 
 from .public_owner_authority import interaction_has_manage_guild_authority
 from .public_setup_group import dank_group
-from stoney_verify.ui.picker import DankPickerView, make_choice
+from stoney_verify.ui.picker import DankPickerView, DankRoleSelect, make_choice
 from stoney_verify.giveaway_runtime import (
     GiveawayEnterView,
     build_giveaway_embed,
@@ -32,16 +40,17 @@ from stoney_verify.giveaway_runtime import (
     reroll_giveaway,
 )
 from stoney_verify.giveaway_service import (
+    MAX_BONUS_ENTRIES,
     MAX_WINNERS,
     STATUS_ACTIVE,
+    STATUS_SCHEDULED,
     Giveaway,
     GiveawayUnavailable,
     clean_prize,
+    clamp_min_level,
     clamp_winner_count,
     count_entries,
     create_giveaway,
-    ends_at_from_now,
-    get_giveaway,
     list_giveaways,
     parse_duration_minutes,
     parse_role_id,
@@ -67,11 +76,22 @@ def _manager(interaction: discord.Interaction) -> bool:
 def _giveaway_line(giveaway: Giveaway, entries: int | None = None) -> str:
     ends = giveaway.ends_at
     when = f"<t:{int(ends.timestamp())}:R>" if isinstance(ends, datetime) else ""
+    if giveaway.status == STATUS_SCHEDULED:
+        starts = giveaway.starts_at
+        start_when = f"<t:{int(starts.timestamp())}:R>" if isinstance(starts, datetime) else ""
+        return f"🕒 **{giveaway.prize}** — {giveaway.winner_count} winner(s) · starts {start_when}"
     if giveaway.status == STATUS_ACTIVE:
         count = f" · {entries} entr{'y' if entries == 1 else 'ies'}" if entries is not None else ""
         return f"🎉 **{giveaway.prize}** — {giveaway.winner_count} winner(s){count} · ends {when}"
     winners = ", ".join(f"<@{int(w)}>" for w in giveaway.winners) or "no entries"
     return f"✅ **{giveaway.prize}** — winner(s): {winners}"
+
+
+def _add_scheduled_field(embed: discord.Embed, scheduled: list[Giveaway]) -> None:
+    """Own builder section so the panel embed stays within the
+    mobile field cap (same split as starboard Slice 3)."""
+    if scheduled:
+        embed.add_field(name="Starting soon", value="\n".join(_giveaway_line(g) for g in scheduled)[:1024], inline=False)
 
 
 async def _panel_embed(guild: discord.Guild, guild_id: int) -> discord.Embed:
@@ -90,10 +110,12 @@ async def _panel_embed(guild: discord.Guild, guild_id: int) -> discord.Embed:
     )
     try:
         active = await list_giveaways(guild_id, status=STATUS_ACTIVE, limit=5)
+        scheduled = await list_giveaways(guild_id, status=STATUS_SCHEDULED, limit=5)
         finished = await list_giveaways(guild_id, status="ended", limit=5)
     except GiveawayUnavailable:
         embed.add_field(name="Storage", value="Giveaway storage is not ready yet, so giveaways can't run right now.", inline=False)
         return embed
+    _add_scheduled_field(embed, scheduled)
     if active:
         lines = []
         for giveaway in active:
@@ -110,11 +132,252 @@ async def _panel_embed(guild: discord.Guild, guild_id: int) -> discord.Embed:
     return embed
 
 
+@dataclass
+class GiveawayDraft:
+    """A giveaway being set up in the extras step. Nothing exists in
+    storage and nothing is posted until Post is pressed."""
+
+    prize: str
+    duration_minutes: int
+    winner_count: int
+    required_role_id: int = 0
+    start_delay_minutes: int = 0
+    ignored_role_ids: list[int] = field(default_factory=list)
+    bonus_entries: dict[int, int] = field(default_factory=dict)
+    winner_role_id: int = 0
+    dm_winners: bool = True
+    min_level: int = 0
+
+
+def _draft_embed(draft: GiveawayDraft) -> discord.Embed:
+    embed = discord.Embed(
+        title="🎉 Set up the giveaway",
+        description=(
+            f"**{draft.prize}** — {draft.winner_count} winner(s), runs "
+            f"{draft.duration_minutes} minute(s)"
+            + (f", starts in {draft.start_delay_minutes} minute(s)" if draft.start_delay_minutes else ", starts right away")
+            + ".\n\nNothing is posted until you press **Post the Giveaway**. "
+            "Add any extras below first, or just post it as it is."
+        ),
+        color=discord.Color.green(),
+    )
+    embed.add_field(name="Required role", value=f"<@&{draft.required_role_id}>" if draft.required_role_id else "Anyone can enter", inline=False)
+    embed.add_field(
+        name="Ignored roles",
+        value=", ".join(f"<@&{r}>" for r in draft.ignored_role_ids) or "None — nobody is blocked by role",
+        inline=False,
+    )
+    embed.add_field(
+        name="Bonus entries",
+        value=", ".join(f"<@&{r}> +{b}" for r, b in sorted(draft.bonus_entries.items())) or "None — every entry counts once",
+        inline=False,
+    )
+    embed.add_field(name="Winner role", value=f"<@&{draft.winner_role_id}>" if draft.winner_role_id else "None", inline=False)
+    _add_draft_extra_fields(embed, draft)
+    return embed
+
+
+def _add_draft_extra_fields(embed: discord.Embed, draft: GiveawayDraft) -> None:
+    """Kept in its own builder section so the draft embed stays
+    within the mobile field cap (same split as starboard Slice 3)."""
+    embed.add_field(name="Minimum level", value=str(draft.min_level) if draft.min_level else "None — any level can enter", inline=False)
+    embed.add_field(name="DM the winners", value="On" if draft.dm_winners else "Off", inline=False)
+
+
+class _DraftRolePickView(discord.ui.View):
+    """One role pick for the draft (bonus / ignored / winner role)."""
+
+    def __init__(self, *, owner_id: int, draft: GiveawayDraft, mode: str) -> None:
+        super().__init__(timeout=300)
+        self.owner_id = int(owner_id)
+        self.draft = draft
+        self.mode = mode
+
+        async def _pick(interaction: discord.Interaction, role: Any) -> None:
+            if not _manager(interaction):
+                return await _reply(interaction, "Only server managers can create giveaways.")
+            role_id = int(role.id)
+            if mode == "ignored":
+                if role_id not in draft.ignored_role_ids:
+                    draft.ignored_role_ids.append(role_id)
+                note = f"✅ <@&{role_id}> is on the ignored list — members with it can't enter."
+            elif mode == "winner":
+                draft.winner_role_id = role_id
+                note = f"✅ Winners will get the <@&{role_id}> role."
+            else:  # bonus: the amount comes next, as a short form
+                await interaction.response.send_modal(BonusAmountModal(owner_id=self.owner_id, draft=draft, role_id=role_id))
+                return
+            await _reply(interaction, note, embed=_draft_embed(draft), view=DraftView(owner_id=self.owner_id, draft=draft))
+
+        placeholder = {
+            "bonus": "Pick a role that gets bonus entries…",
+            "ignored": "Pick a role that can't enter…",
+            "winner": "Pick the role winners get…",
+        }[mode]
+        self.add_item(DankRoleSelect(author_id=int(owner_id), on_pick=_pick, placeholder=placeholder, row=0))
+
+    async def interaction_check(self, interaction: discord.Interaction) -> bool:
+        if interaction.user.id != self.owner_id:
+            await _reply(interaction, "Only the member who opened this panel can use it.")
+            return False
+        return True
+
+
+class BonusAmountModal(discord.ui.Modal, title="Bonus entries for the role"):
+    amount = discord.ui.TextInput(label=f"Extra entries (1–{MAX_BONUS_ENTRIES})", max_length=2, required=True, default="1")
+
+    def __init__(self, *, owner_id: int, draft: GiveawayDraft, role_id: int) -> None:
+        super().__init__()
+        self.owner_id = int(owner_id)
+        self.draft = draft
+        self.role_id = int(role_id)
+
+    async def on_submit(self, interaction: discord.Interaction) -> None:
+        if interaction.guild is None or interaction.user.id != self.owner_id:
+            return await _reply(interaction, "Only the member who opened this panel can use it.")
+        if not _manager(interaction):
+            return await _reply(interaction, "Only server managers can create giveaways.")
+        try:
+            bonus = int(str(self.amount.value).strip())
+        except ValueError:
+            return await _reply(interaction, "That wasn't a number. The draft is unchanged — pick the bonus role again to retry.", embed=_draft_embed(self.draft), view=DraftView(owner_id=self.owner_id, draft=self.draft))
+        if bonus < 1 or bonus > MAX_BONUS_ENTRIES:
+            return await _reply(interaction, f"Bonus entries must be between 1 and {MAX_BONUS_ENTRIES}. The draft is unchanged.", embed=_draft_embed(self.draft), view=DraftView(owner_id=self.owner_id, draft=self.draft))
+        self.draft.bonus_entries[self.role_id] = bonus
+        await _reply(interaction, f"✅ <@&{self.role_id}> now gives **+{bonus}** extra entries.", embed=_draft_embed(self.draft), view=DraftView(owner_id=self.owner_id, draft=self.draft))
+
+
+class MinLevelModal(discord.ui.Modal, title="Minimum level to enter"):
+    level = discord.ui.TextInput(label="Minimum Dank level (0 = no minimum)", max_length=4, required=True, default="0")
+
+    def __init__(self, *, owner_id: int, draft: GiveawayDraft) -> None:
+        super().__init__()
+        self.owner_id = int(owner_id)
+        self.draft = draft
+
+    async def on_submit(self, interaction: discord.Interaction) -> None:
+        if interaction.guild is None or interaction.user.id != self.owner_id:
+            return await _reply(interaction, "Only the member who opened this panel can use it.")
+        if not _manager(interaction):
+            return await _reply(interaction, "Only server managers can create giveaways.")
+        self.draft.min_level = clamp_min_level(str(self.level.value))
+        note = f"✅ Entrants now need at least level **{self.draft.min_level}**." if self.draft.min_level else "✅ No minimum level — anyone can enter."
+        await _reply(interaction, note, embed=_draft_embed(self.draft), view=DraftView(owner_id=self.owner_id, draft=self.draft))
+
+
+class DraftView(discord.ui.View):
+    """The extras step: adjust the draft, then Post (or walk away —
+    an unposted draft creates nothing)."""
+
+    def __init__(self, *, owner_id: int, draft: GiveawayDraft) -> None:
+        super().__init__(timeout=300)
+        self.owner_id = int(owner_id)
+        self.draft = draft
+        self.posted = False
+
+    async def interaction_check(self, interaction: discord.Interaction) -> bool:
+        if interaction.user.id != self.owner_id:
+            await _reply(interaction, "Only the member who opened this panel can use it.")
+            return False
+        return True
+
+    @discord.ui.button(label="Post the Giveaway", emoji="🎉", style=discord.ButtonStyle.success, row=0)
+    async def post_button(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
+        if not _manager(interaction):
+            return await _reply(interaction, "Only server managers can create giveaways.")
+        if self.posted:
+            return await _reply(interaction, "This giveaway was already posted.")
+        channel = interaction.channel
+        if channel is None or not hasattr(channel, "send"):
+            return await _reply(interaction, "Open the panel in the channel where the giveaway should be posted.")
+        draft = self.draft
+        now = datetime.now(timezone.utc)
+        starts_at: Optional[datetime] = now + timedelta(minutes=draft.start_delay_minutes) if draft.start_delay_minutes else None
+        ends_at = (starts_at or now) + timedelta(minutes=draft.duration_minutes)
+        try:
+            giveaway = await create_giveaway(
+                interaction.guild.id, int(channel.id), int(interaction.user.id),
+                draft.prize, draft.winner_count, draft.required_role_id, ends_at,
+                ignored_role_ids=tuple(draft.ignored_role_ids),
+                bonus_entries=dict(draft.bonus_entries),
+                winner_role_id=draft.winner_role_id,
+                dm_winners=draft.dm_winners,
+                starts_at=starts_at,
+                min_level=draft.min_level,
+            )
+        except GiveawayUnavailable:
+            return await _reply(interaction, "Giveaway storage is not ready yet, so this giveaway wasn't created.")
+        self.posted = True
+        if starts_at is not None:
+            return await _reply(
+                interaction,
+                f"✅ Giveaway scheduled in {channel.mention}: **{draft.prize}** — it starts <t:{int(starts_at.timestamp())}:R> "
+                f"and ends <t:{int(ends_at.timestamp())}:R>. The entry message is posted when it starts.",
+            )
+        try:
+            message = await channel.send(
+                embed=build_giveaway_embed(giveaway, 0),
+                view=GiveawayEnterView(giveaway.giveaway_id),
+                allowed_mentions=discord.AllowedMentions.none(),
+            )
+        except Exception:
+            return await _reply(interaction, "The giveaway was saved but the entry message couldn't be posted in this channel. Check my permissions here.")
+        try:
+            await set_message_id(giveaway.giveaway_id, int(message.id))
+            bot = getattr(interaction, "client", None)
+            if bot is not None and hasattr(bot, "add_view"):
+                bot.add_view(GiveawayEnterView(giveaway.giveaway_id), message_id=int(message.id))
+        except GiveawayUnavailable:
+            pass
+        await _reply(interaction, f"✅ Giveaway posted in {channel.mention}: **{draft.prize}** — it ends <t:{int(ends_at.timestamp())}:R>.")
+
+    @discord.ui.button(label="Bonus Role", emoji="➕", style=discord.ButtonStyle.secondary, row=0)
+    async def bonus_button(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
+        if not _manager(interaction):
+            return await _reply(interaction, "Only server managers can create giveaways.")
+        await _reply(interaction, "Pick a role — you'll set how many extra entries it gives next:", view=_DraftRolePickView(owner_id=self.owner_id, draft=self.draft, mode="bonus"))
+
+    @discord.ui.button(label="Ignored Role", emoji="🚫", style=discord.ButtonStyle.secondary, row=0)
+    async def ignored_button(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
+        if not _manager(interaction):
+            return await _reply(interaction, "Only server managers can create giveaways.")
+        await _reply(interaction, "Pick a role whose members can't enter (pick again to add more):", view=_DraftRolePickView(owner_id=self.owner_id, draft=self.draft, mode="ignored"))
+
+    @discord.ui.button(label="Winner Role", emoji="🏅", style=discord.ButtonStyle.secondary, row=1)
+    async def winner_role_button(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
+        if not _manager(interaction):
+            return await _reply(interaction, "Only server managers can create giveaways.")
+        await _reply(interaction, "Pick the role winners should get:", view=_DraftRolePickView(owner_id=self.owner_id, draft=self.draft, mode="winner"))
+
+    @discord.ui.button(label="Minimum Level", emoji="⭐", style=discord.ButtonStyle.secondary, row=1)
+    async def min_level_button(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
+        if not _manager(interaction):
+            return await _reply(interaction, "Only server managers can create giveaways.")
+        await interaction.response.send_modal(MinLevelModal(owner_id=self.owner_id, draft=self.draft))
+
+    @discord.ui.button(label="Winner DM On/Off", emoji="✉️", style=discord.ButtonStyle.secondary, row=1)
+    async def dm_button(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
+        if not _manager(interaction):
+            return await _reply(interaction, "Only server managers can create giveaways.")
+        self.draft.dm_winners = not self.draft.dm_winners
+        await _reply(interaction, f"✅ Winners will {'be' if self.draft.dm_winners else 'not be'} sent a DM when they win.", embed=_draft_embed(self.draft), view=DraftView(owner_id=self.owner_id, draft=self.draft))
+
+    @discord.ui.button(label="Clear Role Extras", emoji="🧹", style=discord.ButtonStyle.secondary, row=2)
+    async def clear_button(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
+        if not _manager(interaction):
+            return await _reply(interaction, "Only server managers can create giveaways.")
+        self.draft.ignored_role_ids = []
+        self.draft.bonus_entries = {}
+        self.draft.winner_role_id = 0
+        await _reply(interaction, "✅ Bonus roles, ignored roles, and the winner role are cleared.", embed=_draft_embed(self.draft), view=DraftView(owner_id=self.owner_id, draft=self.draft))
+
+
 class CreateGiveawayModal(discord.ui.Modal, title="Create a giveaway"):
     prize = discord.ui.TextInput(label="Prize", max_length=200, required=True, placeholder="e.g. Nitro for a month")
     duration = discord.ui.TextInput(label="How long? (e.g. 90, 2h, 1d)", max_length=10, required=True, placeholder="2h")
     winners = discord.ui.TextInput(label=f"How many winners? (1–{MAX_WINNERS})", max_length=3, required=True, default="1")
     required_role = discord.ui.TextInput(label="Required role ID (optional)", max_length=25, required=False, placeholder="Leave blank if anyone can enter")
+    start_delay = discord.ui.TextInput(label="Start in (optional, e.g. 10m, 2h)", max_length=10, required=False, placeholder="Leave blank to start now")
 
     def __init__(self, *, owner_id: int) -> None:
         super().__init__()
@@ -136,33 +399,27 @@ class CreateGiveawayModal(discord.ui.Modal, title="Create a giveaway"):
             return await _reply(interaction, "That role ID didn't parse. Paste the role's numbers only, or leave it blank.")
         if role_id and interaction.guild.get_role(int(role_id)) is None:
             return await _reply(interaction, "That role isn't in this server. Check the ID and try again.")
+        delay = 0
+        if str(self.start_delay.value or "").strip():
+            delay = parse_duration_minutes(str(self.start_delay.value)) or 0
+            if delay <= 0:
+                return await _reply(interaction, "That start time didn't parse. Use minutes like 30, or 2h, or 1d — or leave it blank to start now.")
         channel = interaction.channel
         if channel is None or not hasattr(channel, "send"):
             return await _reply(interaction, "Open the panel in the channel where the giveaway should be posted.")
-        try:
-            giveaway = await create_giveaway(
-                interaction.guild.id, int(channel.id), int(interaction.user.id),
-                prize, clamp_winner_count(str(self.winners.value)), int(role_id or 0),
-                ends_at_from_now(minutes),
-            )
-        except GiveawayUnavailable:
-            return await _reply(interaction, "Giveaway storage is not ready yet, so this giveaway wasn't created.")
-        try:
-            message = await channel.send(
-                embed=build_giveaway_embed(giveaway, 0),
-                view=GiveawayEnterView(giveaway.giveaway_id),
-                allowed_mentions=discord.AllowedMentions.none(),
-            )
-        except Exception:
-            return await _reply(interaction, "The giveaway was saved but the entry message couldn't be posted in this channel. Check my permissions here.")
-        try:
-            await set_message_id(giveaway.giveaway_id, int(message.id))
-            bot = getattr(interaction, "client", None)
-            if bot is not None and hasattr(bot, "add_view"):
-                bot.add_view(GiveawayEnterView(giveaway.giveaway_id), message_id=int(message.id))
-        except GiveawayUnavailable:
-            pass
-        await _reply(interaction, f"✅ Giveaway posted in {channel.mention}: **{prize}** — it ends <t:{int(giveaway.ends_at.timestamp())}:R>.")
+        draft = GiveawayDraft(
+            prize=prize,
+            duration_minutes=minutes,
+            winner_count=clamp_winner_count(str(self.winners.value)),
+            required_role_id=int(role_id or 0),
+            start_delay_minutes=delay,
+        )
+        await _reply(
+            interaction,
+            "One more step — add any extras, then post it:",
+            embed=_draft_embed(draft),
+            view=DraftView(owner_id=self.owner_id, draft=draft),
+        )
 
 
 def _giveaway_pick_view(*, owner_id: int, action: str, giveaways: list[Giveaway]) -> DankPickerView:

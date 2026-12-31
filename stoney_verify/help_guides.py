@@ -75,7 +75,7 @@ HELP_GUIDES: dict[str, HelpGuide] = {
         "Post a prize, members enter with one press, and winners are drawn for you when the time runs out.",
         ("Open Giveaways to see what is running now and what finished lately.",
          "Members: press Enter once on the giveaway message in the channel — one entry each, and bots can't enter.",
-         "Server managers: create a giveaway in the panel with a prize, a length of time, and a winner count; you can also end one early or reroll a finished one."),
+         "Server managers: create a giveaway in the panel with a prize, a length of time, and a winner count; before posting you can add bonus entries for a role, block roles from entering, set a winner role or a minimum level, schedule the start, and choose whether winners get a DM. You can also end one early or reroll a finished one."),
         "A reroll picks new winners from the same entries and leaves the last winners out when there are enough other entries to fill every winner slot; if there are not, the last winners stay in the draw.",
         "Creating a giveaway posts its entry message in the channel the panel was opened in, so open the panel in the channel where the giveaway should run."),
     "reaction_roles": HelpGuide(
