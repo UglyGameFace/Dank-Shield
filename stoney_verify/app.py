@@ -1191,6 +1191,13 @@ async def _start_workers_once() -> None:
         print("⚠️ Temp voice worker could not start:", type(e).__name__)
 
     try:
+        from .vc_callouts_runtime import start_vc_callouts_worker
+        start_vc_callouts_worker(bot)
+        print("📣 VC callouts worker started (dead-VC + alone-in-VC nudges, 60s)")
+    except Exception as e:
+        print("⚠️ VC callouts worker could not start:", type(e).__name__)
+
+    try:
         from .somewhere_420_runtime import start_somewhere_420_worker
         start_somewhere_420_worker(bot)
         print("🌍 Opt-in 4:20 delivery worker started (indexed due queue)")
