@@ -307,6 +307,23 @@ FEATURES: tuple[NavigationFeature, ...] = (
         ("hub", "lfg", "party", "cross server", "community hub"),
     ),
     NavigationFeature(
+        "levels",
+        "Levels & XP",
+        "⭐",
+        "people",
+        "Members earn XP for chatting and climb levels. See the leaderboard, rank cards, and level-up role rewards.",
+        ("levels", "leveling", "xp", "leaderboard", "rank", "rank card", "level up", "levels and xp"),
+    ),
+    NavigationFeature(
+        "social_alerts",
+        "Creator & Stream Alerts",
+        "📣",
+        "community",
+        "Follow creators and get one post when they publish something new or go live on Twitch, YouTube, or a feed.",
+        ("alerts", "social alerts", "stream alerts", "creator alerts", "follow creator", "twitch", "youtube", "rss", "go live alerts"),
+        True,
+    ),
+    NavigationFeature(
         "tickets",
         "Tickets",
         "🎫",
@@ -384,6 +401,15 @@ FEATURES: tuple[NavigationFeature, ...] = (
          "logs", "modlog", "activity", "member logs", "audit log",
          "stats", "server stats", "counters", "member count", "ticket count",
          "diagnostics", "health", "errors", "troubleshoot", "startup"),
+    ),
+    NavigationFeature(
+        "analytics",
+        "Server Analytics",
+        "📊",
+        "ops",
+        "See server history over time: busiest times, top and dead channels, growth, joins and leaves, with a CSV export.",
+        ("analytics", "server analytics", "history", "server history", "busiest times", "dead channels", "growth", "activity history", "csv export"),
+        True,
     ),
     NavigationFeature(
         "my_member_setup",
@@ -787,7 +813,10 @@ FEATURE_GROUPS: dict[str, str] = {
     "studio_hub": "Studios",
     "my_member_setup": "Your profile, roles & pings",
     "status": "Status, logs & stats",
+    "analytics": "Status, logs & stats",
     "server_backups": "Backups & recovery",
+    "levels": "Profiles & celebrations",
+    "social_alerts": "Creator alerts",
 }
 
 

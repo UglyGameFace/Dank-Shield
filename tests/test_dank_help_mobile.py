@@ -82,9 +82,10 @@ def test_topic_pages_offer_first_step_then_full_howto_guides():
         assert summary
         # Menu Phase 4: topics are unions of whole home categories, so a
         # topic holds every destination of its categories (largest is
-        # Community & Engagement with seven); HelpTopicView flows the
+        # Community & Engagement with eight, after Creator & Stream
+        # Alerts joined it on 2026-12-30); HelpTopicView flows the
         # guide buttons across rows of five to fit them.
-        assert len(feature_keys) <= 7
+        assert len(feature_keys) <= 8
         embed = nav._help_topic_embed(key)
         assert embed.title.endswith(label)
         view = nav.HelpTopicView(123, key)

@@ -347,6 +347,9 @@ _FEATURE_ROUTE_KEYS = frozenset(
         "setup_center",
         "dank_shield_pro",
         "server_backups",
+        "levels",
+        "social_alerts",
+        "analytics",
         "verification",
         "action_reminder_center",
         "welcome",
@@ -507,6 +510,18 @@ async def _route_feature(interaction: discord.Interaction, feature_key: str) -> 
     if key == "server_backups":
         from stoney_verify.server_backup_ui import open_server_backups
         return await open_server_backups(interaction)
+
+    if key == "levels":
+        from .public_leveling import panel_command as open_levels_panel
+        return await open_levels_panel(interaction)
+
+    if key == "social_alerts":
+        from .public_social_alerts import panel_command as open_social_alerts_panel
+        return await open_social_alerts_panel(interaction)
+
+    if key == "analytics":
+        from .public_analytics import panel_command as open_analytics_panel
+        return await open_analytics_panel(interaction)
 
     if key == "verification":
         from .public_verify_command_center import open_verify_command_center
@@ -1901,8 +1916,11 @@ def _standalone(name: str, description: str, callback: Any) -> app_commands.Comm
 # folded Logs, Server Stats and Diagnostics into the single "status" Ops
 # destination, and their shortcuts land on their own section, not the Ops home.
 DANK_SHORTCUTS: tuple[tuple[str, str, str, str | None], ...] = (
+    ("alerts", "Open creator and stream alerts.", "social_alerts", None),
+    ("analytics", "Open server analytics: history, busiest times, dead channels.", "analytics", None),
     ("community", "Open the community hub, LFG and activities.", "community_hub", None),
     ("design", "Open channel naming and server design settings.", "server_design", None),
+    ("levels", "Open member levels, XP and the leaderboard.", "levels", None),
     ("diagnostics", "Check setup, startup and operational health.", "status", "diagnostics"),
     ("help", "See the Dank Shield feature guide and navigation.", "help", None),
     ("logs", "Configure logging destinations and activity tracking.", "status", "logs"),
