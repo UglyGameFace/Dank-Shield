@@ -1372,6 +1372,7 @@ class MemberRecoveryView(discord.ui.View):
         from .guild_config import get_guild_config, upsert_guild_config
         from .services import member_role_snapshot_service as snapshot_service
 
+        await _safe_defer_update(interaction)
         config = await get_guild_config(int(interaction.guild.id))
         current = snapshot_service.role_reapply_enabled(config)
         try:

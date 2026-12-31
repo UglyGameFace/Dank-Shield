@@ -289,6 +289,8 @@ class TempVoicePanelView(discord.ui.View):
 
     @discord.ui.button(label="Lock / Unlock", emoji="🔒", style=discord.ButtonStyle.secondary, row=1)
     async def lock_button(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
+        if not interaction.response.is_done():
+            await interaction.response.defer(ephemeral=True)
         settings = await _load_settings(interaction.guild.id)
         owned = find_owned(settings, int(interaction.user.id))
         if owned is None:
@@ -332,6 +334,8 @@ class TempVoicePanelView(discord.ui.View):
 
     @discord.ui.button(label="Refresh", emoji="📋", style=discord.ButtonStyle.secondary, row=1)
     async def refresh_button(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
+        if not interaction.response.is_done():
+            await interaction.response.defer(ephemeral=True)
         settings = await _load_settings(interaction.guild.id)
         await _reply(interaction, None, embed=_panel_embed(interaction.guild, settings))
 

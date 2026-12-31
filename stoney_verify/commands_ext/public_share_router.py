@@ -1220,6 +1220,8 @@ class ShareRouterDownloadSettingsView(_OwnedView):
             return
         if interaction.guild is None:
             return await _private(interaction, "❌ Use Share Router inside a server.")
+        if not interaction.response.is_done():
+            await interaction.response.defer(ephemeral=True)
         await _replace(
             interaction,
             embed=await _download_settings_embed(interaction.guild),
@@ -1550,6 +1552,8 @@ async def _open_download_delivery_confirmation(
     if not await _require_manage(interaction):
         return
     guild = interaction.guild
+    if not interaction.response.is_done():
+        await interaction.response.defer(ephemeral=True)
     request_id = await guild_download_channel_id(int(guild.id))
     destination = guild.get_channel(destination_id) if destination_id else None
     if mode in {"channel", "both"}:
@@ -1696,6 +1700,8 @@ class ShareRouterDestinationChoiceView(_OwnedView):
         if not await _require_manage(interaction):
             return
         guild = interaction.guild
+        if not interaction.response.is_done():
+            await interaction.response.defer(ephemeral=True)
         request_id = await guild_download_channel_id(int(guild.id))
 
         async def home(back_interaction: discord.Interaction) -> None:
@@ -2204,6 +2210,8 @@ class ShareRouterSingleDoorView(_OwnedView):
         async def picked(pick_interaction: discord.Interaction, resource: Any) -> None:
             if not await _require_manage(pick_interaction):
                 return
+            if not pick_interaction.response.is_done():
+                await pick_interaction.response.defer(ephemeral=True)
             channel = resource
             if not isinstance(channel, discord.TextChannel):
                 return await _private(pick_interaction, "❌ Choose a text channel.")
@@ -2238,6 +2246,8 @@ class ShareRouterSingleDoorView(_OwnedView):
         if not await _require_manage(interaction):
             return
         guild = interaction.guild
+        if not interaction.response.is_done():
+            await interaction.response.defer(ephemeral=True)
         state = await guild_single_door_state(int(guild.id))
         if not state["enabled"] and not state["channel_id"]:
             return await _private(interaction, "❌ Choose the door channel first.")

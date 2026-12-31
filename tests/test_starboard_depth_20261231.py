@@ -294,6 +294,7 @@ def _fake_interaction():
     perms = SimpleNamespace(manage_guild=True, administrator=True)
     response = SimpleNamespace(
         is_done=lambda: False, send_message=AsyncMock(), send_modal=AsyncMock(),
+        defer=AsyncMock(),
     )
     return SimpleNamespace(
         guild=guild,

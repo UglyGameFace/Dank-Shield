@@ -350,6 +350,8 @@ class StarboardPanelView(discord.ui.View):
 
     @discord.ui.button(label="Show Settings", emoji="📋", style=discord.ButtonStyle.secondary, row=1)
     async def show_button(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
+        if not interaction.response.is_done():
+            await interaction.response.defer(ephemeral=True)
         settings = await _load_settings(interaction.guild.id)
         await _reply(interaction, None, embed=_panel_embed(interaction.guild, settings))
 
@@ -385,6 +387,8 @@ class StarboardPanelView(discord.ui.View):
 
     @discord.ui.button(label="Stats", emoji="🏆", style=discord.ButtonStyle.secondary, row=2)
     async def stats_button(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
+        if not interaction.response.is_done():
+            await interaction.response.defer(ephemeral=True)
         settings = await _load_settings(interaction.guild.id)
         try:
             posts = await top_posts(interaction.guild.id, 10)
@@ -395,6 +399,8 @@ class StarboardPanelView(discord.ui.View):
 
     @discord.ui.button(label="Random Post", emoji="🎲", style=discord.ButtonStyle.secondary, row=2)
     async def random_button(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
+        if not interaction.response.is_done():
+            await interaction.response.defer(ephemeral=True)
         settings = await _load_settings(interaction.guild.id)
         try:
             row = await random_post(interaction.guild.id)

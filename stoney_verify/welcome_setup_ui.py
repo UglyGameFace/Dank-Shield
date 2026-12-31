@@ -476,6 +476,9 @@ class WelcomeSetupView(discord.ui.View):
                 interaction,
                 content="❌ Use this inside a server.",
             )
+        from .commands_ext import public_setup_solid as solid
+
+        await solid._safe_defer_update(interaction)
         try:
             await _upsert_config(int(guild.id), {"welcome_card_enabled": True})
             invalidate_guild_config(int(guild.id))

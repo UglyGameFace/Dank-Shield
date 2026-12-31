@@ -4205,10 +4205,12 @@ class CategoryEditorActionView(LegacyDesignView):
             return
         guild = interaction.guild
         assert guild is not None
+        if not interaction.response.is_done():
+            await interaction.response.defer()
         category = await _direct_rename_fetch_target(guild, self.category_id, guild.get_channel(self.category_id))
         if not isinstance(category, discord.CategoryChannel):
-            return await interaction.response.send_message("That category no longer exists.", ephemeral=True)
-        await interaction.response.edit_message(
+            return await interaction.followup.send("That category no longer exists.", ephemeral=True)
+        await interaction.edit_original_response(
             embed=_category_action_embed(category),
             view=CategoryEditorActionView(self.category_id, editor_page=self.editor_page),
         )
@@ -4370,10 +4372,12 @@ class ChannelEditorActionView(LegacyDesignView):
             return
         guild = interaction.guild
         assert guild is not None
+        if not interaction.response.is_done():
+            await interaction.response.defer()
         channel = await _direct_rename_fetch_target(guild, self.channel_id, guild.get_channel(self.channel_id))
         if channel is None:
-            return await interaction.response.send_message("That channel no longer exists.", ephemeral=True)
-        await interaction.response.edit_message(
+            return await interaction.followup.send("That channel no longer exists.", ephemeral=True)
+        await interaction.edit_original_response(
             embed=_channel_action_embed(channel),
             view=ChannelEditorActionView(
                 self.channel_id,

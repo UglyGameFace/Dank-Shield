@@ -361,6 +361,8 @@ class AnalyticsMoreView(_OwnerGate, discord.ui.View):
 
     @discord.ui.button(label="Top Members", emoji="⭐", style=discord.ButtonStyle.secondary, row=0)
     async def members_button(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
+        if not interaction.response.is_done():
+            await interaction.response.defer(ephemeral=True)
         rows = await _load_members(interaction, 30)
         if rows is None:
             return await _reply(interaction, None, embed=_not_ready_embed(interaction.guild))
@@ -379,6 +381,8 @@ class AnalyticsMoreView(_OwnerGate, discord.ui.View):
 
     @discord.ui.button(label="Voice Time", emoji="🎙️", style=discord.ButtonStyle.secondary, row=1)
     async def voice_button(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
+        if not interaction.response.is_done():
+            await interaction.response.defer(ephemeral=True)
         rows = await _load_voice(interaction, 30)
         if rows is None:
             return await _reply(interaction, None, embed=_not_ready_embed(interaction.guild))

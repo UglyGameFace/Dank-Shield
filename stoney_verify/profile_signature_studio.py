@@ -1120,6 +1120,7 @@ class PlatformEditModal(discord.ui.Modal):
     async def on_submit(self, interaction: discord.Interaction) -> None:
         if int(interaction.user.id) != self.author_id:
             return await _private(interaction, content="❌ Only the person who opened this editor can submit it.")
+        await _defer(interaction)
         user = await get_profile_user(self.author_id, refresh=True)
         current = dict(user.get("platforms") or {}).get(self.platform)
         current = dict(current) if isinstance(current, Mapping) else {}
@@ -1213,6 +1214,7 @@ class _PlatformModeButton(discord.ui.Button):
         self.mode = mode
 
     async def callback(self, interaction: discord.Interaction) -> None:
+        await _defer(interaction)
         user = await get_profile_user(self.author_id, refresh=True)
         raw = dict(user.get("platforms") or {}).get(self.platform)
         raw = dict(raw) if isinstance(raw, Mapping) else {}
@@ -1249,6 +1251,7 @@ class _PlatformPrivateButton(discord.ui.Button):
         self.platform = platform
 
     async def callback(self, interaction: discord.Interaction) -> None:
+        await _defer(interaction)
         user = await get_profile_user(self.author_id, refresh=True)
         raw = dict(user.get("platforms") or {}).get(self.platform)
         raw = dict(raw) if isinstance(raw, Mapping) else {}

@@ -90,6 +90,12 @@ async def _private(
         await interaction.response.send_message(**payload)
 
 
+async def _ack_first(interaction: discord.Interaction) -> None:
+    """Acknowledge before any storage work; idempotent, never double-acks."""
+    if not interaction.response.is_done():
+        await interaction.response.defer(ephemeral=True)
+
+
 def parse_inactivity_duration(value: str) -> int:
     raw = str(value or "").strip().lower().replace(" ", "")
     if not raw:
@@ -270,6 +276,7 @@ class QuietNoticeCenterView(_OwnedView):
             return await _private(interaction, "❌ Choose a normal server text channel.")
         if not _bot_can_post(channel):
             return await _private(interaction, "❌ Dank Shield needs **View Channel + Send Messages + Embed Links** in this destination first.")
+        await _ack_first(interaction)
         try:
             current = await get_quiet_notice(int(guild.id))
             if current is None:
@@ -480,6 +487,7 @@ class QuietNoticeModal(discord.ui.Modal, title="Quiet server notice"):
             return await _private(interaction, "❌ For auto-clear, enter `yes` or `no`; nothing was changed.")
         auto_clear = clear_choice in {"y", "yes"}
 
+        await _ack_first(interaction)
         try:
             current = await get_quiet_notice(int(guild.id))
         except CommunityStorageUnavailable:
