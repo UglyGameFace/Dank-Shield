@@ -1149,6 +1149,13 @@ async def _start_workers_once() -> None:
         print("⚠️ Social alerts worker could not start:", type(e).__name__)
 
     try:
+        from .analytics_runtime import start_analytics_worker
+        start_analytics_worker(bot)
+        print("📊 Historical analytics worker started (dirty-guild rollup, ~5 min)")
+    except Exception as e:
+        print("⚠️ Analytics worker could not start:", type(e).__name__)
+
+    try:
         from .somewhere_420_runtime import start_somewhere_420_worker
         start_somewhere_420_worker(bot)
         print("🌍 Opt-in 4:20 delivery worker started (indexed due queue)")

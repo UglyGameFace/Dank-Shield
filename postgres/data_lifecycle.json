@@ -444,6 +444,79 @@
       "retention_class": "operational_control",
       "historical_reuse": "Prove an item was already alerted (or claimed) so it is never posted twice; never used to infer anything about members",
       "review_interval_days": 180
+    },
+    "public.dank_analytics_events": {
+      "feature": "Historical analytics: raw event ledger (one row per counted message, join, or leave) that daily aggregates are rolled up from",
+      "owner": "stoney_verify.analytics_service",
+      "purpose": "Stores one deduplicated event row per counted event, keyed by a unique event_key, so the daily and hourly aggregates can be recomputed idempotently at any time",
+      "stored_fields": [
+        "event_key",
+        "guild_id",
+        "channel_id",
+        "kind",
+        "day",
+        "hour",
+        "created_at"
+      ],
+      "contains_message_content": false,
+      "retention_rule": "Retain as the rollup source material; an operator may prune rows older than one year — a pruned day's already-rolled-up aggregates stay because rollup never touches a day with no events left. No message content is ever stored, only counts metadata (channel, kind, day, hour)",
+      "cleanup_interval_seconds": 86400,
+      "max_candidates_per_cleanup": 100,
+      "expiry_index": "idx_dank_analytics_events_guild_day",
+      "preserve_when": "The guild's analytics history is wanted",
+      "backup_class": "operational_counters",
+      "migration": "postgres/migrations/202612300003_historical_analytics.sql",
+      "retention_class": "operational_control",
+      "historical_reuse": "Recompute a guild-day's aggregates exactly (idempotent rollup) without ever storing message content",
+      "review_interval_days": 180
+    },
+    "public.dank_analytics_daily": {
+      "feature": "Historical analytics: per-guild per-day aggregates (messages total and per channel, joins, leaves)",
+      "owner": "stoney_verify.analytics_service",
+      "purpose": "Stores one small aggregate row per (guild, day, channel) — channel 0 carries guild joins/leaves — so the analytics panel and CSV export can answer busiest channels, growth, and dead channels without touching raw events",
+      "stored_fields": [
+        "guild_id",
+        "day",
+        "channel_id",
+        "messages",
+        "joins",
+        "leaves",
+        "updated_at"
+      ],
+      "contains_message_content": false,
+      "retention_rule": "Kept indefinitely by default: per-day rows are tiny and are the long-lived server history the panel and CSV export read",
+      "cleanup_interval_seconds": 86400,
+      "max_candidates_per_cleanup": 100,
+      "expiry_index": "primary key (guild_id, day, channel_id)",
+      "preserve_when": "The guild's analytics history is wanted",
+      "backup_class": "operational_counters",
+      "migration": "postgres/migrations/202612300003_historical_analytics.sql",
+      "retention_class": "operational_control",
+      "historical_reuse": "Show long-lived activity and growth history and export it as CSV without recomputing from raw events",
+      "review_interval_days": 180
+    },
+    "public.dank_analytics_hourly": {
+      "feature": "Historical analytics: per-guild per-day per-hour message counts (busiest times)",
+      "owner": "stoney_verify.analytics_service",
+      "purpose": "Stores one aggregate row per (guild, day, hour) so the panel can name the server's busiest hour without touching raw events",
+      "stored_fields": [
+        "guild_id",
+        "day",
+        "hour",
+        "messages",
+        "updated_at"
+      ],
+      "contains_message_content": false,
+      "retention_rule": "Kept indefinitely by default, alongside the daily aggregates: per-day rows are tiny and are the long-lived server history",
+      "cleanup_interval_seconds": 86400,
+      "max_candidates_per_cleanup": 100,
+      "expiry_index": "primary key (guild_id, day, hour)",
+      "preserve_when": "The guild's analytics history is wanted",
+      "backup_class": "operational_counters",
+      "migration": "postgres/migrations/202612300003_historical_analytics.sql",
+      "retention_class": "operational_control",
+      "historical_reuse": "Answer busiest-time questions over any past window from stored aggregates",
+      "review_interval_days": 180
     }
   }
 }
