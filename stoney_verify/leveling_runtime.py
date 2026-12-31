@@ -35,16 +35,18 @@ from typing import Any
 
 import discord
 
-from .guild_config import get_guild_config
+from .guild_config import get_guild_config, upsert_guild_config
 from .leveling_service import (
+    SETTINGS_KEY,
     LevelingUnavailable,
+    announce_message_for,
     award_message_xp,
     effective_multiplier,
     is_no_xp,
     record_weekly_gain,
-    render_announce_message,
     reward_role_changes,
     settings_from_config,
+    settings_payload,
 )
 
 logger = logging.getLogger(__name__)
@@ -122,10 +124,25 @@ async def _announce_level_up(message: Any, member: Any, settings: Any, result: A
     if settings.announce_mode == "off":
         return
     author = message.author
-    text = render_announce_message(
+    text, updated_settings = announce_message_for(
         settings, user_mention=author.mention, level=result.new_level,
         server_name=str(getattr(message.guild, "name", "this server")),
     )
+    if updated_settings is not None:
+        # A pack message was drawn: persist the advanced shuffle-bag
+        # through the one config write path so the rotation survives
+        # restarts. Best-effort — a failed save must never cost the
+        # announcement itself.
+        try:
+            await upsert_guild_config(
+                int(message.guild.id),
+                {SETTINGS_KEY: settings_payload(updated_settings)},
+            )
+        except Exception as exc:
+            logger.warning(
+                "leveling announce pack save failed guild=%s: %s",
+                message.guild.id, type(exc).__name__,
+            )
     if granted:
         text += f" New role: **{', '.join(granted)}**."
     mentions = discord.AllowedMentions(users=[author])

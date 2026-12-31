@@ -58,14 +58,29 @@ rank card (guild-level only: the rank-card renderer is fed an empty
 member-preference map, so there is no per-member colour to override;
 empty = today's look) — and ``level_announce_messages``, a
 level -> text map of per-level level-up message overrides. The
-announcement precedence is one rule, honoured by
-:func:`render_announce_message` everywhere it is used: a per-level
-override wins, then the guild custom message, then the default
-template (a future variety pack slots in under the guild custom
-message without changing this precedence). A whole-server XP reset
+announcement precedence is one rule, honoured everywhere an
+announcement is rendered: a per-level override wins, then the guild
+custom message, then the guild's chosen variety pack (R6). A whole-server XP reset
 (:func:`reset_guild_xp_sync`) deletes only that guild's rows from
 ``dank_member_levels`` and returns the affected member ids so the
 caller can re-sync reward roles through the one existing sync path.
+
+Variety packs (remainders R6, 2026-12-31): the same payload also
+carries ``announce_pack`` — the key of the guild's chosen built-in
+level-up message pack (:mod:`stoney_verify.leveling_announce_packs`)
+— plus its shuffle-bag rotation state (``announce_pack_bag``, the
+pack indices not yet used this cycle, and ``announce_pack_last``,
+the most recently drawn index). Owner-directed: a guild with no
+custom message gets its chosen pack (General until it picks one) —
+nobody has to write anything. The bag is dealt through in random
+order, so every message in the pack is used once before any can
+repeat, and the first draw after a reshuffle is never the message
+that closed the previous cycle. Drawing is pure
+(:func:`draw_pack_template` returns the template plus the settings
+with the bag advanced); the announce callers persist the advanced
+settings through the one guild-config write path. Switching packs
+resets the bag. Precedence is unchanged: per-level override ->
+guild custom message -> chosen pack.
 
 Statroles (remainders R2, 2026-12-31): the same settings payload also
 carries ``statroles`` — a list of rules ``{level, role_id}`` meaning
@@ -83,10 +98,11 @@ map (one role per level), several statroles may share one threshold.
 
 import asyncio
 import random
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date, datetime, timedelta, timezone
 from typing import Any, Mapping, Optional
 
+from .leveling_announce_packs import ANNOUNCE_PACKS, DEFAULT_PACK_KEY, pack_label, pack_messages
 from .verification_reminder_postgres import _connect
 
 SETTINGS_KEY = "leveling_settings_v1"
@@ -206,6 +222,10 @@ class LevelingSettings:
     # R5 additions (both default to today's behaviour).
     rank_card_color: str = ""  # a RANK_CARD_COLORS key; "" = today's look
     level_announce_messages: Mapping[int, str] = None  # level -> override text
+    # R6 additions: the chosen variety pack + its shuffle-bag state.
+    announce_pack: str = DEFAULT_PACK_KEY  # a leveling_announce_packs key
+    announce_pack_bag: tuple = ()  # pack indices not yet drawn this cycle
+    announce_pack_last: int = -1  # most recently drawn pack index; -1 = none
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "rewards", dict(self.rewards or {}))
@@ -225,6 +245,27 @@ class LevelingSettings:
             if len(overrides) >= MAX_LEVEL_ANNOUNCE_OVERRIDES:
                 break
         object.__setattr__(self, "level_announce_messages", overrides)
+        pack_key = str(self.announce_pack or "").strip().lower()
+        if pack_key not in ANNOUNCE_PACKS:
+            pack_key = DEFAULT_PACK_KEY
+        object.__setattr__(self, "announce_pack", pack_key)
+        pack_size = len(pack_messages(pack_key))
+        bag: list[int] = []
+        seen_indices: set[int] = set()
+        for item in self.announce_pack_bag or ():
+            try:
+                index = int(item)
+            except (TypeError, ValueError):
+                continue
+            if 0 <= index < pack_size and index not in seen_indices:
+                seen_indices.add(index)
+                bag.append(index)
+        object.__setattr__(self, "announce_pack_bag", tuple(bag))
+        try:
+            last = int(self.announce_pack_last)
+        except (TypeError, ValueError):
+            last = -1
+        object.__setattr__(self, "announce_pack_last", last if 0 <= last < pack_size else -1)
         rules: list[StatroleRule] = []
         seen: set[tuple[int, int]] = set()
         for rule in self.statroles or ():
@@ -355,6 +396,13 @@ def parse_settings(raw: Any) -> LevelingSettings:
                 level_announce_messages[int(key)] = str(value or "")
             except (TypeError, ValueError):
                 continue
+    raw_bag = raw.get("announce_pack_bag")
+    if not isinstance(raw_bag, (list, tuple)):
+        raw_bag = ()
+    try:
+        raw_last = int(raw.get("announce_pack_last"))
+    except (TypeError, ValueError):
+        raw_last = -1
     return LevelingSettings(
         enabled=raw.get("enabled") is True,
         rewards=rewards,
@@ -373,6 +421,9 @@ def parse_settings(raw: Any) -> LevelingSettings:
         remove_rewards_on_drop=raw.get("remove_rewards_on_drop") is True,
         rank_card_color=str(raw.get("rank_card_color") or ""),
         level_announce_messages=level_announce_messages,
+        announce_pack=str(raw.get("announce_pack") or ""),
+        announce_pack_bag=tuple(raw_bag),
+        announce_pack_last=raw_last,
     )
 
 
@@ -399,6 +450,9 @@ def settings_payload(settings: LevelingSettings) -> dict[str, Any]:
             str(level): str(text)
             for level, text in sorted((settings.level_announce_messages or {}).items())
         },
+        "announce_pack": str(settings.announce_pack or DEFAULT_PACK_KEY),
+        "announce_pack_bag": [int(index) for index in settings.announce_pack_bag],
+        "announce_pack_last": int(settings.announce_pack_last),
     }
     if settings.announce_channel_id:
         payload["announce_channel_id"] = int(settings.announce_channel_id)
@@ -621,18 +675,127 @@ def clear_level_announce_override(messages: Any, *, level: int) -> tuple[dict[in
     return current, removed
 
 
+def render_template(template: str, *, user_mention: str, level: int, server_name: str) -> str:
+    """Fill one announcement template's {user} / {level} / {server}."""
+    return (
+        str(template)
+        .replace("{user}", str(user_mention))
+        .replace("{level}", str(int(level)))
+        .replace("{server}", str(server_name))
+    )[:2000]
+
+
 def render_announce_message(
     settings: LevelingSettings, *, user_mention: str, level: int, server_name: str,
 ) -> str:
     # Precedence (R5): per-level override -> guild custom message ->
-    # pack/default template.
+    # default template. The pack draw (R6) needs rotation state, so
+    # live announcements go through announce_message_for; this pure
+    # renderer stays for the two state-free sources.
     override = (settings.level_announce_messages or {}).get(int(level))
     template = override or settings.announce_message or DEFAULT_ANNOUNCE_TEMPLATE
-    return (
-        template.replace("{user}", str(user_mention))
-        .replace("{level}", str(int(level)))
-        .replace("{server}", str(server_name))
-    )[:2000]
+    return render_template(
+        template, user_mention=user_mention, level=level, server_name=server_name,
+    )
+
+
+def draw_pack_template(
+    settings: LevelingSettings, *, rng: Any = None,
+) -> tuple[str, LevelingSettings]:
+    """Draw the next template from the guild's chosen pack (R6).
+
+    Shuffle-bag: the bag holds the pack indices not yet used this
+    cycle, in draw order. An empty bag is refilled with a fresh
+    shuffle of the whole pack, and the first draw of the new cycle
+    is never the message that closed the previous one. Returns
+    ``(template, settings)`` where the settings carry the advanced
+    bag — the caller persists them through the guild-config write
+    path, so the rotation survives restarts."""
+    messages = pack_messages(settings.announce_pack)
+    bag = list(settings.announce_pack_bag)
+    if not bag:
+        bag = list(range(len(messages)))
+        (rng if rng is not None else random).shuffle(bag)
+        if len(bag) > 1 and bag[0] == int(settings.announce_pack_last):
+            bag[0], bag[1] = bag[1], bag[0]
+    index = bag.pop(0)
+    updated = replace(
+        settings, announce_pack_bag=tuple(bag), announce_pack_last=int(index),
+    )
+    return messages[index], updated
+
+
+def announce_message_for(
+    settings: LevelingSettings, *, user_mention: str, level: int, server_name: str,
+    rng: Any = None,
+) -> tuple[str, Optional[LevelingSettings]]:
+    """The level-up announcement text under the one precedence (R6):
+    per-level override -> guild custom message -> chosen pack.
+
+    Returns ``(text, updated_settings)``. ``updated_settings`` is
+    only not-None when a pack message was drawn — the caller then
+    persists it so the shuffle-bag advances. The state-free sources
+    change nothing and return None."""
+    override = (settings.level_announce_messages or {}).get(int(level))
+    if override or settings.announce_message:
+        return render_announce_message(
+            settings, user_mention=user_mention, level=level, server_name=server_name,
+        ), None
+    template, updated = draw_pack_template(settings, rng=rng)
+    return render_template(
+        template, user_mention=user_mention, level=level, server_name=server_name,
+    ), updated
+
+
+def preview_pack_messages(
+    settings: LevelingSettings, *, user_mention: str, level: int, server_name: str,
+    count: int = 3, rng: Any = None,
+) -> list[str]:
+    """A few rendered samples from the chosen pack. A preview never
+    touches the rotation state — it is a look, not a draw."""
+    messages = list(pack_messages(settings.announce_pack))
+    picks = (rng if rng is not None else random).sample(
+        messages, min(max(1, int(count)), len(messages)),
+    )
+    return [
+        render_template(
+            template, user_mention=user_mention, level=level, server_name=server_name,
+        )
+        for template in picks
+    ]
+
+
+def with_announce_pack(
+    settings: LevelingSettings, pack_key: Any,
+) -> tuple[LevelingSettings, str]:
+    """Switch the chosen pack. Returns ``(settings, error)`` where
+    error is "" on success or "invalid" for an unknown pack.
+    Switching resets the shuffle-bag: a fresh pack starts a fresh
+    cycle. Picking the already-chosen pack changes nothing."""
+    key = str(pack_key or "").strip().lower()
+    if key not in ANNOUNCE_PACKS:
+        return settings, "invalid"
+    if key == settings.announce_pack:
+        return settings, ""
+    return replace(
+        settings, announce_pack=key, announce_pack_bag=(), announce_pack_last=-1,
+    ), ""
+
+
+def announce_pack_label(settings: LevelingSettings) -> str:
+    return pack_label(settings.announce_pack)
+
+
+def announce_pack_size(settings: LevelingSettings) -> int:
+    return len(pack_messages(settings.announce_pack))
+
+
+def announce_source_text(settings: LevelingSettings) -> str:
+    """Plain-words name of where level-up words come from right now
+    (ignoring per-level overrides, which the panel lists separately)."""
+    if settings.announce_message:
+        return "the server's own custom message"
+    return f"the {announce_pack_label(settings)} message pack"
 
 
 def xp_after_admin(xp: int, action: str, value: int) -> int:
@@ -1069,6 +1232,7 @@ async def leveling_ready() -> bool:
 
 __all__ = [
     "ADMIN_MAX_SET_LEVEL", "ADMIN_XP_MAX_AMOUNT", "ANNOUNCE_MODES",
+    "ANNOUNCE_PACKS", "DEFAULT_PACK_KEY",
     "COOLDOWN_SECONDS", "DEFAULT_ANNOUNCE_TEMPLATE",
     "MAX_LEVEL_ANNOUNCE_OVERRIDES", "MAX_STATROLES_PER_GUILD",
     "MULTIPLIER_MAX", "RANK_CARD_COLORS",
@@ -1077,21 +1241,26 @@ __all__ = [
     "WEEKLY_POSTS_TABLE", "WEEKLY_TABLE", "XP_MAX", "XP_MIN",
     "AwardResult", "DoubleXpWindow", "LevelingSettings", "LevelingUnavailable",
     "StatroleRule", "add_statrole_rule",
-    "admin_adjust_xp", "admin_adjust_xp_sync", "apply_award",
+    "admin_adjust_xp", "admin_adjust_xp_sync", "announce_message_for",
+    "announce_pack_label", "announce_pack_size", "announce_source_text",
+    "apply_award",
     "apply_scaled_award", "award_message_xp", "award_voice_xp",
     "award_voice_xp_sync", "base_multiplier", "claim_weekly_post",
     "claim_weekly_post_sync", "clear_level_announce_override",
+    "draw_pack_template",
     "effective_multiplier", "get_member",
     "is_no_xp", "leaderboard",
     "level_for_xp", "level_progress", "leveling_ready", "parse_settings",
     "rank_card_color_hex", "rank_card_color_label", "rank_of",
+    "pack_label", "pack_messages", "preview_pack_messages",
     "record_weekly_gain", "record_weekly_gain_sync",
-    "remove_statrole_rule", "render_announce_message", "reset_guild_xp",
+    "remove_statrole_rule", "render_announce_message", "render_template", "reset_guild_xp",
     "reset_guild_xp_sync", "reward_role_changes",
     "set_level_announce_override",
     "reward_roles_for_level", "rewards_due", "statrole_roles_for_level",
     "scaled_award_amount", "set_opt_out", "settings_from_config",
     "settings_payload", "sort_leaderboard", "week_start_for",
+    "with_announce_pack",
     "weekly_leaderboard", "weekly_leaderboard_sync", "weekly_post_guilds",
     "weekly_post_guilds_sync", "xp_after_admin", "xp_for_level",
 ]

@@ -33,6 +33,13 @@ guild custom message -> default), and a whole-server XP reset
 (Manage Member XP -> Reset All Server XP) behind two separate
 confirm presses, mod-logged, with reward roles re-synced through the
 one existing sync path.
+
+Variety packs (remainders R6, 2026-12-31), same payload again:
+built-in themed level-up message packs (Level-Up Messages ->
+Message Pack) — a guild that writes nothing gets its chosen pack
+(General until it picks another), drawn shuffle-bag style so no
+message repeats until the whole pack has been used. Precedence:
+per-level override -> guild custom message -> chosen pack.
 """
 
 import time
@@ -51,6 +58,7 @@ from stoney_verify.leveling_runtime import install_leveling_runtime, role_grant_
 from stoney_verify.leveling_service import (
     ADMIN_MAX_SET_LEVEL,
     ADMIN_XP_MAX_AMOUNT,
+    ANNOUNCE_PACKS,
     MAX_LEVEL_ANNOUNCE_OVERRIDES,
     MAX_REWARD_LEVEL,
     MAX_STATROLES_PER_GUILD,
@@ -64,10 +72,14 @@ from stoney_verify.leveling_service import (
     StatroleRule,
     add_statrole_rule,
     admin_adjust_xp,
+    announce_pack_label,
+    announce_pack_size,
+    announce_source_text,
     clear_level_announce_override,
     get_member,
     leaderboard,
     parse_settings,
+    preview_pack_messages,
     rank_card_color_hex,
     rank_card_color_label,
     rank_of,
@@ -79,6 +91,7 @@ from stoney_verify.leveling_service import (
     settings_payload,
     week_start_for,
     weekly_leaderboard,
+    with_announce_pack,
 )
 
 _REGISTERED = False
@@ -247,6 +260,12 @@ def _add_depth1_fields(embed: discord.Embed, guild: discord.Guild, settings: Lev
         announce += f" ({channel.mention if channel else 'a deleted channel'})"
     if settings.announce_message:
         announce += f"\nCustom message: “{settings.announce_message}”"
+    else:
+        announce += (
+            f"\nMessage pack: **{announce_pack_label(settings)}** "
+            f"({announce_pack_size(settings)} different messages, rotated so none repeats "
+            "until every one has been used) — managers can change it under XP Rules → Level-Up Messages → Message Pack."
+        )
     if settings.level_announce_messages:
         announce += (
             f"\nPer-level messages set for level(s): "
@@ -590,6 +609,8 @@ class LevelingRulesView(_OwnedView):
         await _reply(
             interaction,
             "📣 **Level-Up Messages** — choose where the level-up post goes and what it says.\n"
+            f"Right now the words come from **{announce_source_text(settings)}**. "
+            "A message set for one level (Per-Level Messages) still wins for that level.\n"
             "The message can use {user}, {level} and {server}.",
             view=AnnounceView(owner_id=interaction.user.id),
         )
@@ -986,6 +1007,12 @@ class AnnounceView(_OwnedView):
             return
         await open_per_level_announce_panel(interaction)
 
+    @discord.ui.button(label="Message Pack", emoji="🎁", style=discord.ButtonStyle.secondary, row=3)
+    async def pack_button(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
+        if not await _require_manager(interaction):
+            return
+        await open_announce_pack_panel(interaction)
+
 
 # ---------------------------------------------------------------------------
 # Per-level level-up message overrides (R5). Precedence, honoured by
@@ -1103,6 +1130,107 @@ class PerLevelAnnounceView(_OwnedView):
             "Pick the level whose own message should be cleared:",
             view=_per_level_clear_picker(interaction, settings),
         )
+
+
+# ---------------------------------------------------------------------------
+# Level-up message variety packs (R6). Precedence: per-level override
+# -> guild custom message -> chosen pack. A guild with no custom
+# message gets its pack — nobody has to write anything. The pack is
+# drawn shuffle-bag style by the service, so no message repeats
+# until every message in the pack has been used.
+# ---------------------------------------------------------------------------
+
+def _announce_pack_text(settings: LevelingSettings) -> str:
+    lines = [
+        "🎁 **Message Pack** — ready-made level-up messages, so nobody has to write their own. "
+        "They rotate like a shuffled deck: every message in the pack is used once before any of them can come up again.",
+        f"Right now the words come from **{announce_source_text(settings)}**.",
+        "Packs:",
+    ]
+    for key, (label, messages) in ANNOUNCE_PACKS.items():
+        marker = " ✅ (this server's pack)" if key == settings.announce_pack else ""
+        lines.append(f"• **{label}** — {len(messages)} messages{marker}")
+    lines.append(
+        "A per-level message still wins for its level, and a custom message "
+        "(Set the Message Words) wins over the pack."
+    )
+    return "\n".join(lines)
+
+
+async def open_announce_pack_panel(interaction: discord.Interaction) -> None:
+    """Plain opener for the message-pack view (manager-gated by callers)."""
+    if interaction.guild is None:
+        return await _reply(interaction, "Open this inside a server.")
+    settings = await _load_settings(interaction.guild.id)
+    await _reply(
+        interaction, _announce_pack_text(settings),
+        view=AnnouncePackView(owner_id=interaction.user.id),
+    )
+
+
+def _announce_pack_picker(interaction: discord.Interaction, settings: LevelingSettings) -> DankPickerView:
+    async def _picked(pick_interaction: discord.Interaction, value: str) -> None:
+        if not await _require_manager(pick_interaction):
+            return
+        current = await _load_settings(pick_interaction.guild.id)
+        updated, error = with_announce_pack(current, value)
+        if error:
+            return await _reply(pick_interaction, "That pack is not on the list.")
+        if updated == current:
+            return await _reply(
+                pick_interaction,
+                f"This server already uses the **{announce_pack_label(current)}** pack — nothing changed.",
+            )
+        await _save_and_confirm(
+            pick_interaction, updated,
+            f"✅ Level-up messages now come from the **{announce_pack_label(updated)}** pack "
+            f"({announce_pack_size(updated)} different messages, none repeating until all have been used).",
+        )
+
+    choices = [
+        make_choice(
+            label, key,
+            description=f"{len(messages)} messages"
+            + (" — this server's pack" if key == settings.announce_pack else ""),
+        )
+        for key, (label, messages) in ANNOUNCE_PACKS.items()
+    ]
+    return DankPickerView(
+        author_id=interaction.user.id,
+        choices=choices,
+        on_pick=_picked,
+        custom_id="dank:leveling:announce_pack",
+        placeholder="Pick the message pack for this server…",
+        title="Message Pack",
+        timeout=300,
+    )
+
+
+class AnnouncePackView(_OwnedView):
+    @discord.ui.button(label="Choose a Pack", emoji="🎁", style=discord.ButtonStyle.primary, row=0)
+    async def choose_button(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
+        if not await _require_manager(interaction):
+            return
+        settings = await _load_settings(interaction.guild.id)
+        await _reply(
+            interaction,
+            "Pick the pack this server's level-up messages come from:",
+            view=_announce_pack_picker(interaction, settings),
+        )
+
+    @discord.ui.button(label="Preview a Few", emoji="👀", style=discord.ButtonStyle.secondary, row=0)
+    async def preview_button(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
+        if not await _require_manager(interaction):
+            return
+        settings = await _load_settings(interaction.guild.id)
+        samples = preview_pack_messages(
+            settings, user_mention="@Member", level=10,
+            server_name=str(getattr(interaction.guild, "name", "this server")),
+        )
+        lines = [f"👀 **A few from the {announce_pack_label(settings)} pack:**"]
+        lines.extend(f"• {sample}" for sample in samples)
+        lines.append("A preview is just a look — it does not use up any messages in the rotation.")
+        await _reply(interaction, "\n".join(lines))
 
 
 # ---------------------------------------------------------------------------
@@ -1670,6 +1798,7 @@ def register_public_leveling(bot: Any, tree: Any) -> None:
 
 
 __all__ = [
-    "levels_group", "open_levels_panel", "open_per_level_announce_panel",
-    "open_statroles_panel", "register_public_leveling",
+    "levels_group", "open_announce_pack_panel", "open_levels_panel",
+    "open_per_level_announce_panel", "open_statroles_panel",
+    "register_public_leveling",
 ]
