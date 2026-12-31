@@ -278,6 +278,13 @@ HELP_GUIDES: dict[str, HelpGuide] = {
          "Members: join the hub and you are moved into your own channel. Its owner can rename it, set its user limit, and lock or unlock it from the panel; if the owner has left, someone still in the channel can claim it."),
         "Temp channels are tracked in the server settings, so a restart cleans up empty leftovers instead of stranding them; channels with people in them are kept.",
         "Only server managers can set the hub. Channel controls belong to each channel's owner (managers can help)."),
+    "vc_callouts": HelpGuide(
+        "A rotating pack of ready-made encouragement that gets people into voice chat, so nobody has to be the brave first join alone.",
+        ("Open VC Callouts from /dank home or search to see the pack, where callouts post, and the two automatic nudges.",
+         "Server managers: press Call the Crew to post the next callout right away, or pick a callout channel first with Set Callout Channel. Preview a Few shows samples without using any up.",
+         "Server managers: switch on the Dead-VC nudge (posts when every voice channel has been empty for 2 hours straight while at least 5 members are online, at most once every 6 hours) or the Alone-in-VC nudge (a warm shout-out when someone has sat alone in voice for 5 minutes, at most once per person every 3 hours). Both start off."),
+        "The pack rotates like a shuffled deck: every message is used once before any repeats. Callouts post in the picked channel, or the mod-log channel until one is picked.",
+        "Callouts never ping @everyone or any member. A manager may pick ONE role that gets pinged; that is the only ping a callout can ever make. Only server managers can post callouts or change these settings."),
     "ticket_transcripts": HelpGuide(
         "Closing a ticket can save a transcript of it automatically — an HTML copy and a text copy kept on the bot, plus the files posted in a log channel you pick.",
         ("Open Ticket Transcripts from /dank home or search to see whether automatic transcripts are on and which log channel is picked.",

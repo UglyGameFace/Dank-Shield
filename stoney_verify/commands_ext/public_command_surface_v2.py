@@ -356,6 +356,7 @@ _FEATURE_ROUTE_KEYS = frozenset(
         "reaction_roles",
         "custom_commands",
         "temp_voice",
+        "vc_callouts",
         "ticket_transcripts",
         "verification",
         "action_reminder_center",
@@ -572,6 +573,13 @@ async def _route_feature(interaction: discord.Interaction, feature_key: str) -> 
         # 24 of 25.
         from .public_temp_voice import open_temp_voice_panel
         return await open_temp_voice_panel(interaction)
+
+    if key == "vc_callouts":
+        # Plain coroutine (see #1019). VC callouts have no slash
+        # command of their own by design — this registry route is
+        # the only way in, keeping the /dank contract at 24 of 25.
+        from .public_vc_callouts import open_vc_callouts_panel
+        return await open_vc_callouts_panel(interaction)
 
     if key == "ticket_transcripts":
         # Plain coroutine (see #1019). Ticket transcripts have no

@@ -443,6 +443,15 @@ FEATURES: tuple[NavigationFeature, ...] = (
         True,
     ),
     NavigationFeature(
+        "vc_callouts",
+        "VC Callouts",
+        "📣",
+        "voice",
+        "A rotating pack of ready-made encouragement that gets people into voice chat: post one with Call the Crew, or switch on nudges for a dead voice chat or a member sitting alone in VC.",
+        ("vc callouts", "voice callouts", "call the crew", "callout", "callouts", "dead vc", "empty voice", "voice encouragement", "start the party", "vc nudge", "voice nudge"),
+        True,
+    ),
+    NavigationFeature(
         "status",
         "Status, Logs & Stats",
         "📡",
@@ -628,6 +637,19 @@ RECENT_UPDATES: tuple[RecentFeatureUpdate, ...] = (
     # describe merged improvements, and this note is written in the
     # same change that ships the feature, so the entry can be added
     # once the merge is live.
+    # 2026-12-31 (VC callouts): VC callouts are a NEW destination in
+    # the Voice & Accessibility section, registered here with a help
+    # guide and a home/search route to the plain
+    # open_vc_callouts_panel coroutine. Owner-directed: a rotating
+    # pack of ready-made voice-chat encouragement (Call the Crew
+    # plus two default-off automatic nudges), because members are
+    # afraid to be the first one alone in VC. No new /dank slash
+    # child was added (the contract stays at 24 of 25, one slot in
+    # reserve) and the feature is not in RECENT_UPDATES yet — the
+    # same reasoning as the temp voice note above. Owner clearance
+    # (2026-12-31): "Yes — go ahead with processing the content in
+    # ~/workspace/dank-vc-callouts-20261231/repo despite this newest
+    # flag".
     # 2026-12-31 (starboard/giveaways visibility): the starboard (G6) and
     # giveaways (G7) panels already shipped as /dank groups but had no
     # navigation-registry feature, help guide, or home/search route, so
@@ -959,6 +981,7 @@ FEATURE_GROUPS: dict[str, str] = {
     "reaction_roles": "Roles & notifications",
     "custom_commands": "Server tools",
     "temp_voice": "Voice channels",
+    "vc_callouts": "Voice channels",
     "ticket_transcripts": "Tickets & support",
 }
 
