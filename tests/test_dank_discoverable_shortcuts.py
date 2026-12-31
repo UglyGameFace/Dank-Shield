@@ -13,7 +13,7 @@ from stoney_verify.navigation_registry import feature_by_key
 def test_shortcuts_are_useful_curated_registered_and_permission_owned():
     shortcuts = dict((name, key) for name, _, key, _section in surface.DANK_SHORTCUTS)
     assert set(shortcuts) == {
-        "community", "design", "diagnostics", "help", "logs", "pings",
+        "alerts", "analytics", "community", "design", "diagnostics", "help", "levels", "logs", "pings",
         "profile", "protection", "seasonal-names", "share", "stats", "status", "voice-safety", "welcome",
     }
     assert len(shortcuts) + 5 <= 25

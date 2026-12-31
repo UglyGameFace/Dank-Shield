@@ -42,6 +42,27 @@ HELP_GUIDES: dict[str, HelpGuide] = {
          "Run the safety check, then confirm. Extra items that are not in the backup are kept unless you separately arm their deletion on the confirm screen."),
         "A fresh safety backup of the server as it is right now is saved before the first change, and a stopped restore can be resumed from the backup list.",
         "Restores change real channels and roles. Deletions are permanent and cannot be rolled back, and a backup holds structure only — never messages or member-specific permissions."),
+    "levels": HelpGuide(
+        "Members earn XP for chatting, climb levels, and appear on the server leaderboard.",
+        ("Open Levels & XP to see whether leveling is on, the leaderboard, and any level-up role rewards.",
+         "Members: use My Rank Card in the panel, or check the leaderboard to see where you stand. You can opt out any time.",
+         "Server managers: turn leveling on or off in the panel, and set role rewards so members get a role when they reach a level."),
+        "XP is earned at most once a minute per member, so the board rewards real conversation, not spam.",
+        "Leveling is off until a server manager turns it on for the server."),
+    "social_alerts": HelpGuide(
+        "Follow creators once and the server gets one post when they publish something new or go live.",
+        ("Open Creator & Stream Alerts and press Follow, then paste a feed link, a YouTube channel link or ID, or a Twitch name written as twitch:NAME.",
+         "Set the alert channel in the panel so alerts have somewhere to go, then turn alerts on.",
+         "Use the panel's list to check who the server follows, and Unfollow to stop a creator."),
+        "Each new post or stream is announced once — never twice — starting with the next new post after the follow.",
+        "Twitch alerts need the bot to have Twitch credentials configured; the panel says so in plain words when they are missing."),
+    "analytics": HelpGuide(
+        "See how the server has been doing over time instead of only right now.",
+        ("Open Server Analytics to see activity, growth, joins and leaves for the last 30 days.",
+         "Use the panel buttons for busiest times, top channels, and dead channels.",
+         "Press Export CSV if you want the daily numbers as a file."),
+        "Analytics are built from daily totals the bot records as the server is used, so history starts from when the bot is in the server.",
+        "Requires server management permissions."),
     "verification": HelpGuide(
         "Let members complete the server's verification steps and receive the right access.",
         ("Open Verification and review the server's current Unverified and access-role mappings.",
