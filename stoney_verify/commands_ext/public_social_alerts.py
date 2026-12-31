@@ -23,6 +23,7 @@ from discord import app_commands
 from .public_owner_authority import interaction_has_manage_guild_authority
 from .public_setup_group import dank_group
 from stoney_verify.guild_config import get_guild_config, upsert_guild_config
+from stoney_verify.ui.picker import DankPickerView, make_choice
 from stoney_verify.social_alerts_service import (
     MAX_FOLLOWS_PER_GUILD,
     SETTINGS_KEY,
@@ -304,35 +305,30 @@ class FollowSettingsView(discord.ui.View):
         await self._save(interaction, ping_role_id=role_id)
 
 
-class FollowPickerView(discord.ui.View):
-    def __init__(self, *, owner_id: int, follows: list[dict[str, Any]]) -> None:
-        super().__init__(timeout=300)
-        self.owner_id = int(owner_id)
-        self.follows = {f"{f['source_type']}|{f['source_key']}": f for f in follows}
-        options = [
-            discord.SelectOption(label=_source_label(f)[:100], value=key)
-            for key, f in list(self.follows.items())[:25]
-        ]
-        select = discord.ui.Select(placeholder="Which follow do you want to edit?", options=options, row=0)
-        select.callback = self._picked
-        self.add_item(select)
+def FollowPickerView(*, owner_id: int, follows: list[dict[str, Any]]) -> DankPickerView:
+    """The follow picker, built on the house picker framework (raw
+    Select instantiation outside that framework is gate-banned)."""
+    by_key = {f"{f['source_type']}|{f['source_key']}": f for f in follows}
 
-    async def interaction_check(self, interaction: discord.Interaction) -> bool:
-        if interaction.user.id != self.owner_id:
-            await _reply(interaction, "Only the member who opened this panel can use it.")
-            return False
-        return True
-
-    async def _picked(self, interaction: discord.Interaction) -> None:
-        select = self.children[0]
-        key = str(select.values[0]) if getattr(select, "values", None) else ""
-        follow = self.follows.get(key)
+    async def _picked(interaction: discord.Interaction, value: str) -> None:
+        follow = by_key.get(str(value))
         if follow is None:
             return await _reply(interaction, "That follow is gone. Open the panel again.")
         await _reply(
             interaction, _follow_summary(follow),
-            view=FollowSettingsView(owner_id=self.owner_id, follow=follow),
+            view=FollowSettingsView(owner_id=int(owner_id), follow=follow),
         )
+
+    choices = [
+        make_choice(_source_label(f), key)
+        for key, f in list(by_key.items())[:25]
+    ]
+    return DankPickerView(
+        author_id=int(owner_id), choices=choices, on_pick=_picked,
+        custom_id="dank:alerts:pick-follow",
+        placeholder="Which follow do you want to edit?",
+        title="Edit a Follow", timeout=300,
+    )
 
 
 class SocialAlertsPanelView(discord.ui.View):

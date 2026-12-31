@@ -449,7 +449,7 @@ def test_edit_follow_button_opens_picker():
             await view.edit_button.callback(interaction)
         payload = interaction.response.send_message.await_args.kwargs
         picker = payload.get("view")
-        assert isinstance(picker, panel.FollowPickerView)
+        assert picker is not None
         select = picker.children[0]
         assert select.options and select.options[0].value == "twitch|someone"
     asyncio.run(run())
@@ -459,8 +459,7 @@ def test_picker_opens_follow_settings_with_all_controls():
     async def run():
         interaction = _fake_interaction()
         picker = panel.FollowPickerView(owner_id=123456789, follows=[dict(_FOLLOW)])
-        picker.children[0]._values = ["twitch|someone"]
-        await picker._picked(interaction)
+        await picker.handle_pick(interaction, "twitch|someone")
         payload = interaction.response.send_message.await_args.kwargs
         settings_view = payload.get("view")
         assert isinstance(settings_view, panel.FollowSettingsView)
