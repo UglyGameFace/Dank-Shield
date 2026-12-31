@@ -11,9 +11,17 @@ Level-up handling: a plain message in the same channel, plus any level ->
 role rewards from the guild's leveling settings. A reward role is granted
 only when the bot's top role sits above it and the role is not managed and
 not @everyone; otherwise the grant is skipped and logged (never forced).
+
+Depth I: messages in a no-XP channel, or from a member holding a no-XP
+role, earn nothing. Otherwise the award is scaled by the settings'
+multiplier chain (channel, then highest role, then server-wide, times an
+active double-XP window). The level-up announcement goes where the
+settings say: the current channel (default), a DM to the member, a chosen
+channel, or nowhere (off) — using the custom message template when set.
 """
 
 import logging
+import time
 from typing import Any
 
 import discord
@@ -22,6 +30,9 @@ from .guild_config import get_guild_config
 from .leveling_service import (
     LevelingUnavailable,
     award_message_xp,
+    effective_multiplier,
+    is_no_xp,
+    render_announce_message,
     rewards_due,
     settings_from_config,
 )
@@ -70,6 +81,42 @@ async def _grant_rewards(member: Any, settings: Any, result: Any) -> list[str]:
     return granted
 
 
+async def _announce_level_up(message: Any, member: Any, settings: Any, result: Any, granted: list[str]) -> None:
+    """Send the level-up announcement where the settings say to send it."""
+    if settings.announce_mode == "off":
+        return
+    author = message.author
+    text = render_announce_message(
+        settings, user_mention=author.mention, level=result.new_level,
+        server_name=str(getattr(message.guild, "name", "this server")),
+    )
+    if granted:
+        text += f" New role: **{', '.join(granted)}**."
+    mentions = discord.AllowedMentions(users=[author])
+    try:
+        if settings.announce_mode == "dm":
+            if member is None:
+                return
+            await member.send(text, allowed_mentions=mentions)
+            return
+        target = message.channel
+        if settings.announce_mode == "custom" and settings.announce_channel_id:
+            chosen = message.guild.get_channel(int(settings.announce_channel_id))
+            if chosen is not None:
+                target = chosen
+            else:
+                logger.warning(
+                    "leveling announce channel missing guild=%s channel=%s; using current channel",
+                    message.guild.id, settings.announce_channel_id,
+                )
+        await target.send(text, allowed_mentions=mentions)
+    except (discord.Forbidden, discord.HTTPException):
+        logger.warning(
+            "leveling announce failed guild=%s mode=%s",
+            message.guild.id, settings.announce_mode,
+        )
+
+
 async def on_message(message: discord.Message) -> None:
     guild = getattr(message, "guild", None)
     author = getattr(message, "author", None)
@@ -83,7 +130,15 @@ async def on_message(message: discord.Message) -> None:
         settings = settings_from_config(config)
         if not settings.enabled:
             return
-        result = await award_message_xp(int(guild.id), int(author.id))
+        member = author if isinstance(author, discord.Member) else guild.get_member(int(author.id))
+        role_ids = [int(role.id) for role in getattr(member, "roles", None) or ()]
+        channel_id = int(getattr(message.channel, "id", 0) or 0)
+        if is_no_xp(settings, channel_id=channel_id, role_ids=role_ids):
+            return
+        multiplier = effective_multiplier(
+            settings, channel_id=channel_id, role_ids=role_ids, now_ts=time.time(),
+        )
+        result = await award_message_xp(int(guild.id), int(author.id), multiplier=multiplier)
     except LevelingUnavailable:
         return
     except Exception as exc:  # never let leveling break message handling
@@ -91,17 +146,12 @@ async def on_message(message: discord.Message) -> None:
         return
     if not result.awarded or result.new_level <= result.old_level:
         return
-    member = author if isinstance(author, discord.Member) else guild.get_member(int(author.id))
+    if member is None:
+        member = author if isinstance(author, discord.Member) else guild.get_member(int(author.id))
     granted: list[str] = []
     if member is not None:
         granted = await _grant_rewards(member, settings, result)
-    text = f"🎉 {author.mention} reached **Level {result.new_level}**!"
-    if granted:
-        text += f" New role: **{', '.join(granted)}**."
-    try:
-        await message.channel.send(text, allowed_mentions=discord.AllowedMentions(users=[author]))
-    except (discord.Forbidden, discord.HTTPException):
-        logger.warning("leveling announce failed guild=%s channel=%s", guild.id, getattr(message.channel, "id", "?"))
+    await _announce_level_up(message, member, settings, result, granted)
 
 
 def install_leveling_runtime(bot: Any) -> bool:
