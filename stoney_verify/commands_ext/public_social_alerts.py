@@ -23,20 +23,25 @@ from discord import app_commands
 from .public_owner_authority import interaction_has_manage_guild_authority
 from .public_setup_group import dank_group
 from stoney_verify.guild_config import get_guild_config, upsert_guild_config
+from stoney_verify.ui.picker import DankPickerView, make_choice
 from stoney_verify.social_alerts_service import (
     MAX_FOLLOWS_PER_GUILD,
     SETTINGS_KEY,
+    TEMPLATE_VARIABLES,
+    TWITCH_END_MODES,
     FollowCapReached,
     SocialAlertsSettings,
     SocialAlertsUnavailable,
     add_follow,
     classify_input,
     list_follows,
+    parse_keywords,
     parse_settings,
     remove_follow,
     settings_from_config,
     settings_payload,
     twitch_configured,
+    update_follow_settings,
 )
 
 _REGISTERED = False
@@ -68,8 +73,32 @@ async def _save_settings(guild_id: int, settings: SocialAlertsSettings) -> bool:
 
 
 def _source_label(follow: dict[str, Any]) -> str:
-    kind = {"rss": "Feed", "youtube": "YouTube", "twitch": "Twitch"}.get(str(follow["source_type"]), "Feed")
-    return f"{kind}: {follow['display_name']}"
+    kind = {"rss": "Feed", "youtube": "YouTube", "twitch": "Twitch", "bluesky": "Bluesky"}.get(str(follow["source_type"]), "Feed")
+    extras = []
+    if str(follow.get("alert_template") or "").strip():
+        extras.append("custom message")
+    if int(follow.get("ping_role_id") or 0) > 0:
+        extras.append("role ping")
+    if parse_keywords(follow.get("keywords")):
+        extras.append("keywords")
+    suffix = f" ({', '.join(extras)})" if extras else ""
+    return f"{kind}: {follow['display_name']}{suffix}"
+
+
+def _follow_summary(follow: dict[str, Any]) -> str:
+    template = str(follow.get("alert_template") or "").strip()
+    keywords = parse_keywords(follow.get("keywords"))
+    ping = int(follow.get("ping_role_id") or 0)
+    lines = [
+        f"**{_source_label(follow)}**",
+        f"Custom message: {template if template else 'the standard alert'}",
+        f"Ping role: <@&{ping}>" if ping else "Ping role: none",
+        f"Keywords: {', '.join(keywords) if keywords else 'all posts alert'}",
+    ]
+    if str(follow.get("source_type")) == "twitch":
+        mode = str(follow.get("twitch_end_mode") or "summary")
+        lines.append(f"When the stream ends: {mode}")
+    return "\n".join(lines)
 
 
 def _panel_embed(guild: discord.Guild, settings: SocialAlertsSettings, follows: list[dict[str, Any]] | None) -> discord.Embed:
@@ -99,6 +128,13 @@ def _panel_embed(guild: discord.Guild, settings: SocialAlertsSettings, follows: 
         ),
         following,
         (
+            "Make an alert your own",
+            "Use **Edit a Follow** to give any follow a custom message "
+            f"({' '.join(TEMPLATE_VARIABLES)} are filled in for you), a role to ping "
+            "(never @everyone), and keywords so only matching posts alert. "
+            "Bluesky handles work too: paste bluesky:NAME or a bsky.app profile link.",
+        ),
+        (
             "Twitch",
             "Connected ✅ — Twitch follows alert when the streamer goes live."
             if twitch_configured() else
@@ -108,7 +144,7 @@ def _panel_embed(guild: discord.Guild, settings: SocialAlertsSettings, follows: 
     ]
     for name, value in fields:
         embed.add_field(name=name, value=value, inline=False)
-    embed.set_footer(text="Paste a feed link, a YouTube channel link or ID, or twitch:NAME to follow.")
+    embed.set_footer(text="Paste a feed link, a YouTube channel link or ID, twitch:NAME, or bluesky:NAME to follow.")
     return embed
 
 
@@ -161,6 +197,140 @@ class FollowModal(discord.ui.Modal, title="Follow a creator"):
         await _reply(interaction, await _do_follow(interaction, str(self.link.value)))
 
 
+class _FollowTextModal(discord.ui.Modal):
+    """One text setting for one follow (custom message or keywords)."""
+
+    value = discord.ui.TextInput(label="Value", max_length=500, required=False)
+
+    def __init__(self, *, owner_id: int, follow: dict[str, Any], field: str, title: str, label: str, current: str) -> None:
+        super().__init__(title=title)
+        self.owner_id = int(owner_id)
+        self.follow = follow
+        self.field = field
+        self.value.label = label
+        self.value.default = current
+
+    async def on_submit(self, interaction: discord.Interaction) -> None:
+        if interaction.guild is None or interaction.user.id != self.owner_id:
+            return await _reply(interaction, "Only the member who opened this panel can use it.")
+        if not _manager(interaction):
+            return await _reply(interaction, "Only server managers can change follow settings.")
+        try:
+            saved = await update_follow_settings(
+                interaction.guild.id, str(self.follow["source_type"]),
+                str(self.follow["source_key"]), **{self.field: str(self.value.value or "")},
+            )
+        except SocialAlertsUnavailable:
+            return await _reply(interaction, "Alert storage is not ready yet. Nothing was saved.")
+        if not saved:
+            return await _reply(interaction, "That follow is gone. Nothing was saved.")
+        await _reply(interaction, f"✅ Saved. {_follow_summary({**self.follow, self.field: str(self.value.value or '')})}")
+
+
+class FollowSettingsView(discord.ui.View):
+    """Per-follow extras: custom message, keywords, ping role, and (for
+    Twitch) what happens to the alert when the stream ends."""
+
+    def __init__(self, *, owner_id: int, follow: dict[str, Any]) -> None:
+        super().__init__(timeout=300)
+        self.owner_id = int(owner_id)
+        self.follow = follow
+        if str(follow.get("source_type")) != "twitch":
+            self.remove_item(self.end_mode_button)
+        else:
+            mode = str(follow.get("twitch_end_mode") or "summary")
+            self.end_mode_button.label = f"Stream Ends: {mode.title()}"
+
+    async def interaction_check(self, interaction: discord.Interaction) -> bool:
+        if interaction.user.id != self.owner_id:
+            await _reply(interaction, "Only the member who opened this panel can use it.")
+            return False
+        return True
+
+    async def _save(self, interaction: discord.Interaction, **fields: Any) -> None:
+        if not _manager(interaction):
+            return await _reply(interaction, "Only server managers can change follow settings.")
+        try:
+            saved = await update_follow_settings(
+                interaction.guild.id, str(self.follow["source_type"]),
+                str(self.follow["source_key"]), **fields,
+            )
+        except SocialAlertsUnavailable:
+            return await _reply(interaction, "Alert storage is not ready yet. Nothing was saved.")
+        if not saved:
+            return await _reply(interaction, "That follow is gone. Nothing was saved.")
+        self.follow = {**self.follow, **fields}
+        await _reply(interaction, f"✅ Saved.\n{_follow_summary(self.follow)}")
+
+    @discord.ui.button(label="Set Custom Message", emoji="✏️", style=discord.ButtonStyle.primary, row=0)
+    async def message_button(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
+        if not _manager(interaction):
+            return await _reply(interaction, "Only server managers can change follow settings.")
+        await interaction.response.send_modal(_FollowTextModal(
+            owner_id=self.owner_id, follow=self.follow, field="alert_template",
+            title="Custom alert message",
+            label=f"Message — variables: {' '.join(TEMPLATE_VARIABLES)}",
+            current=str(self.follow.get("alert_template") or ""),
+        ))
+
+    @discord.ui.button(label="Set Keywords", emoji="🔎", style=discord.ButtonStyle.secondary, row=0)
+    async def keywords_button(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
+        if not _manager(interaction):
+            return await _reply(interaction, "Only server managers can change follow settings.")
+        await interaction.response.send_modal(_FollowTextModal(
+            owner_id=self.owner_id, follow=self.follow, field="keywords",
+            title="Alert keywords",
+            label="Only alert when a post mentions (comma-separated, blank = all)",
+            current=str(self.follow.get("keywords") or ""),
+        ))
+
+    @discord.ui.button(label="Stream Ends: Summary", emoji="📴", style=discord.ButtonStyle.secondary, row=1)
+    async def end_mode_button(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
+        current = str(self.follow.get("twitch_end_mode") or "summary")
+        nxt = TWITCH_END_MODES[(TWITCH_END_MODES.index(current) + 1) % len(TWITCH_END_MODES)] \
+            if current in TWITCH_END_MODES else "summary"
+        button.label = f"Stream Ends: {nxt.title()}"
+        await self._save(interaction, twitch_end_mode=nxt)
+
+    @discord.ui.button(label="Clear Extras", emoji="🧹", style=discord.ButtonStyle.secondary, row=1)
+    async def clear_button(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
+        await self._save(interaction, alert_template="", ping_role_id=0, keywords="")
+
+    @discord.ui.select(
+        cls=discord.ui.RoleSelect, placeholder="Ping this role on alerts (pick none to clear)",
+        min_values=0, max_values=1, row=2,
+    )
+    async def ping_role_select(self, interaction: discord.Interaction, select: discord.ui.RoleSelect) -> None:
+        role_id = int(select.values[0].id) if select.values else 0
+        await self._save(interaction, ping_role_id=role_id)
+
+
+def FollowPickerView(*, owner_id: int, follows: list[dict[str, Any]]) -> DankPickerView:
+    """The follow picker, built on the house picker framework (raw
+    Select instantiation outside that framework is gate-banned)."""
+    by_key = {f"{f['source_type']}|{f['source_key']}": f for f in follows}
+
+    async def _picked(interaction: discord.Interaction, value: str) -> None:
+        follow = by_key.get(str(value))
+        if follow is None:
+            return await _reply(interaction, "That follow is gone. Open the panel again.")
+        await _reply(
+            interaction, _follow_summary(follow),
+            view=FollowSettingsView(owner_id=int(owner_id), follow=follow),
+        )
+
+    choices = [
+        make_choice(_source_label(f), key)
+        for key, f in list(by_key.items())[:25]
+    ]
+    return DankPickerView(
+        author_id=int(owner_id), choices=choices, on_pick=_picked,
+        custom_id="dank:alerts:pick-follow",
+        placeholder="Which follow do you want to edit?",
+        title="Edit a Follow", timeout=300,
+    )
+
+
 class SocialAlertsPanelView(discord.ui.View):
     def __init__(self, *, owner_id: int) -> None:
         super().__init__(timeout=300)
@@ -182,6 +352,21 @@ class SocialAlertsPanelView(discord.ui.View):
     async def list_button(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         embed, _settings = await _panel_payload(interaction)
         await _reply(interaction, None, embed=embed)
+
+    @discord.ui.button(label="Edit a Follow", emoji="🎛️", style=discord.ButtonStyle.secondary, row=0)
+    async def edit_button(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
+        if not _manager(interaction):
+            return await _reply(interaction, "Only server managers can change follow settings.")
+        try:
+            follows = await list_follows(interaction.guild.id)
+        except SocialAlertsUnavailable:
+            return await _reply(interaction, "Alert storage is not ready yet.")
+        if not follows:
+            return await _reply(interaction, "This server is not following anyone yet. Use Follow a Creator first.")
+        await _reply(
+            interaction, "Pick the follow to edit — custom message, ping role, keywords, and more.",
+            view=FollowPickerView(owner_id=self.owner_id, follows=follows),
+        )
 
     @discord.ui.button(label="Turn On / Off", emoji="🔁", style=discord.ButtonStyle.secondary, row=1)
     async def toggle_button(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
