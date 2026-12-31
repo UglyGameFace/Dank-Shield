@@ -109,16 +109,18 @@ async def _panel_embed(guild: discord.Guild, guild_id: int, user_id: int) -> dis
     try:
         account = await get_account(guild_id, user_id)
         claimed = daily_already_claimed(account.last_daily_day, server_day())
-        embed.add_field(name="Your balance", value=f"{account.balance} {name}", inline=True)
-        embed.add_field(name="Daily bonus", value="Already claimed today — come back tomorrow." if claimed else f"Ready: {settings.daily_amount} {name}", inline=True)
+        daily_text = "Already claimed today — come back tomorrow." if claimed else f"Ready: {settings.daily_amount} {name}"
+        embed.add_field(name="Your balance", value=f"{account.balance} {name}\nDaily bonus: {daily_text}", inline=False)
         items = await list_items(guild_id, limit=10)
     except EconomyUnavailable:
         embed.add_field(name="Storage", value="Economy storage is not ready yet, so no money can move right now.", inline=False)
         return embed
-    if items:
-        embed.add_field(name="Store", value="\n".join(_item_line(i, guild, settings) for i in items)[:1024], inline=False)
-    else:
-        embed.add_field(name="Store", value="Nothing for sale yet. A server manager can add items in Store Manager.", inline=False)
+    store_text = (
+        "\n".join(_item_line(i, guild, settings) for i in items)[:1024]
+        if items
+        else "Nothing for sale yet. A server manager can add items in Store Manager."
+    )
+    embed.add_field(name="Store", value=store_text, inline=False)
     return embed
 
 

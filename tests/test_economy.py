@@ -517,7 +517,7 @@ def test_panel_embed_states_rules_and_balance(monkeypatch):
     embed = asyncio.run(panel._panel_embed(guild, 111, 8))
     assert "same award that earns XP" in embed.description
     fields = {f.name: f.value for f in embed.fields}
-    assert fields["Your balance"] == "42 coins"
+    assert "42 coins" in fields["Your balance"]
     assert "Hat" in fields["Store"]
 
 
