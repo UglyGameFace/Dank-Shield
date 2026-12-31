@@ -23,7 +23,7 @@ from unittest.mock import AsyncMock, patch
 import discord
 from discord import app_commands
 
-from stoney_verify.commands_ext import public_analytics, public_custom_commands, public_giveaways, public_leveling, public_reaction_roles, public_social_alerts, public_starboard
+from stoney_verify.commands_ext import public_analytics, public_custom_commands, public_giveaways, public_leveling, public_reaction_roles, public_social_alerts, public_starboard, public_temp_voice
 from stoney_verify.commands_ext import public_command_surface_v2 as surface
 
 
@@ -201,6 +201,46 @@ def test_custom_commands_route_lists_saved_items():
         text = " ".join(str(f.value) for f in embed.fields)
         assert "!rules" in text
         assert "invite link" in text
+    asyncio.run(run())
+
+
+def test_temp_voice_opener_is_a_plain_coroutine():
+    # Temporary voice channels (G12) have no slash command by design —
+    # the registry route is the only way in — so the opener itself is
+    # the contract: a plain coroutine function, never a Command object.
+    assert inspect.iscoroutinefunction(public_temp_voice.open_temp_voice_panel)
+
+
+def test_temp_voice_route_produces_initial_response():
+    async def run():
+        interaction = _fake_interaction()
+        with patch.object(public_temp_voice, "get_guild_config", new=AsyncMock(return_value={})):
+            await surface._route_feature(interaction, "temp_voice")
+        interaction.response.send_message.assert_awaited_once()
+        payload = interaction.response.send_message.await_args.kwargs
+        assert payload.get("embed") is not None
+        assert payload.get("view") is not None
+        # The panel view stays within the per-view button limit.
+        assert len(payload["view"].children) <= 9
+    asyncio.run(run())
+
+
+def test_temp_voice_route_lists_hub_and_live_channels():
+    async def run():
+        interaction = _fake_interaction()
+        config = {"temp_voice_v1": {
+            "hub_channel_id": 555,
+            "channels": [{"channel_id": 500, "owner_id": 42, "name": "Sam's channel", "user_limit": 5, "locked": True}],
+        }}
+        with patch.object(public_temp_voice, "get_guild_config", new=AsyncMock(return_value=config)):
+            await surface._route_feature(interaction, "temp_voice")
+        interaction.response.send_message.assert_awaited_once()
+        payload = interaction.response.send_message.await_args.kwargs
+        embed = payload.get("embed")
+        assert embed is not None
+        text = " ".join(str(f.value) for f in embed.fields)
+        assert "Sam's channel" in text
+        assert "locked" in text
     asyncio.run(run())
 
 

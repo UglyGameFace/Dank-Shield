@@ -355,6 +355,7 @@ _FEATURE_ROUTE_KEYS = frozenset(
         "giveaways",
         "reaction_roles",
         "custom_commands",
+        "temp_voice",
         "verification",
         "action_reminder_center",
         "welcome",
@@ -562,6 +563,14 @@ async def _route_feature(interaction: discord.Interaction, feature_key: str) -> 
         # only way in, keeping the /dank contract at 24 of 25.
         from .public_custom_commands import open_custom_commands_panel
         return await open_custom_commands_panel(interaction)
+
+    if key == "temp_voice":
+        # Plain coroutine (see #1019). Temporary voice channels have
+        # no slash command of their own by design — this registry
+        # route is the only way in, keeping the /dank contract at
+        # 24 of 25.
+        from .public_temp_voice import open_temp_voice_panel
+        return await open_temp_voice_panel(interaction)
 
     if key == "verification":
         from .public_verify_command_center import open_verify_command_center

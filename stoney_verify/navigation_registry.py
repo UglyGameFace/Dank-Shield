@@ -425,6 +425,15 @@ FEATURES: tuple[NavigationFeature, ...] = (
         True,
     ),
     NavigationFeature(
+        "temp_voice",
+        "Temporary Voice Channels",
+        "🔊",
+        "voice",
+        "Pick one hub voice channel: members who join it get their own temp voice channel, can rename it, set its limit and lock it, and the channel deletes itself when it empties.",
+        ("temp voice", "temporary voice", "temporary voice channels", "join to create", "join-to-create", "voice hub", "temp channel", "voice channel creator", "personal voice channel"),
+        True,
+    ),
+    NavigationFeature(
         "status",
         "Status, Logs & Stats",
         "📡",
@@ -575,6 +584,15 @@ RECENT_UPDATES: tuple[RecentFeatureUpdate, ...] = (
     # New entries describe merged improvements, and this note is
     # written in the same change that ships the feature, so the entry
     # can be added once the merge is live.
+    # 2026-12-31 (temp voice G12): temporary voice channels are a NEW
+    # destination in the Voice & Accessibility section, registered
+    # here with a help guide and a home/search route to the plain
+    # open_temp_voice_panel coroutine. No new /dank slash child was
+    # added (the contract stays at 24 of 25, one slot in reserve) and
+    # the feature is not in RECENT_UPDATES yet — What's New entries
+    # describe merged improvements, and this note is written in the
+    # same change that ships the feature, so the entry can be added
+    # once the merge is live.
     # 2026-12-31 (starboard/giveaways visibility): the starboard (G6) and
     # giveaways (G7) panels already shipped as /dank groups but had no
     # navigation-registry feature, help guide, or home/search route, so
@@ -905,6 +923,7 @@ FEATURE_GROUPS: dict[str, str] = {
     "giveaways": "Starboard & giveaways",
     "reaction_roles": "Roles & notifications",
     "custom_commands": "Server tools",
+    "temp_voice": "Voice channels",
 }
 
 

@@ -270,6 +270,13 @@ HELP_GUIDES: dict[str, HelpGuide] = {
          "Use the built-in diagnostic or controlled test path before depending on alerts."),
         "Voice monitoring applies only when configured and permitted.",
         "Do not assume it is recording or detecting voice until the live receiver is verified."),
+    "temp_voice": HelpGuide(
+        "Members who join one hub voice channel get their own temporary voice channel, which deletes itself when it empties.",
+        ("Open Temporary Voice Channels from /dank home or search to see the hub and every temp channel live right now.",
+         "Server managers: press Set Hub Channel and pick the voice channel members should join to create their channel.",
+         "Members: join the hub and you are moved into your own channel. Its owner can rename it, set its user limit, and lock or unlock it from the panel; if the owner has left, someone still in the channel can claim it."),
+        "Temp channels are tracked in the server settings, so a restart cleans up empty leftovers instead of stranding them; channels with people in them are kept.",
+        "Only server managers can set the hub. Channel controls belong to each channel's owner (managers can help)."),
     "status": HelpGuide(
         "See whether the bot is responding, run read-only health checks, set log destinations, and manage server counters.",
         ("Open Status, Logs & Stats and choose Bot Status to review the service state, runtime information and any warnings.",
