@@ -149,6 +149,66 @@ def test_gate_flags_new_multi_file_custom_id(tmp_path):
     assert [v.name for v in scan.multi_file_custom_ids] == ["dank:test:shared"]
 
 
+def test_gate_flags_multi_file_custom_id_defined_by_attribute_assignment(tmp_path):
+    # Hardening audit F6: a definition made by attribute assignment
+    # (``self.select.custom_id = "..."``) was invisible to the gate,
+    # which only counted keyword-argument definitions. Both plain and
+    # annotated assignment must count, against keyword definitions too.
+    keyword_body = (
+        "import discord\n\n\n"
+        "class A:\n"
+        "    button = discord.ui.button(custom_id='dank:test:attr-shared')\n"
+    )
+    assign_body = (
+        "import discord\n\n\n"
+        "class B:\n"
+        "    def __init__(self, select):\n"
+        "        self.select = select\n"
+        "        self.select.custom_id = 'dank:test:attr-shared'\n"
+    )
+    ann_assign_body = (
+        "import discord\n\n\n"
+        "def make(button):\n"
+        "    button.custom_id: str = 'dank:test:attr-shared'\n"
+        "    return button\n"
+    )
+    scan = _scan(
+        tmp_path,
+        {"one.py": keyword_body, "two.py": assign_body, "three.py": ann_assign_body},
+    )
+    assert [v.name for v in scan.multi_file_custom_ids] == ["dank:test:attr-shared"]
+
+
+def test_gate_ignores_non_literal_attribute_custom_id_assignment(tmp_path):
+    # Dynamic assignments are not literal definitions; the gate must not
+    # invent a collision (or crash) on them.
+    body = (
+        "import discord\n\n\n"
+        "def make(button, dynamic_id):\n"
+        "    button.custom_id = dynamic_id\n"
+        "    return button\n"
+    )
+    scan = _scan(tmp_path, {"one.py": body, "two.py": body})
+    assert scan.multi_file_custom_ids == []
+    assert scan.ok, [str(v) for v in scan.violations]
+
+
+def test_permission_repair_target_duplicate_is_reviewed_intentional():
+    # The one multi-file duplicate the attribute-assignment scan newly
+    # surfaces in the real package is registered as intentional: one
+    # logical Fix Access "target" slot rendered by mutually exclusive
+    # views (see the inventory note in construction_gates.py).
+    assert "dank_permission_repair:target" in gates.REVIEWED_MULTI_FILE_CUSTOM_IDS
+    scan = gates.scan_package()
+    assert scan.multi_file_custom_ids_reviewed["dank_permission_repair:target"] == [
+        "permission_repair_core.py",
+        "permission_repair_ui.py",
+    ]
+    assert all(
+        v.name != "dank_permission_repair:target" for v in scan.multi_file_custom_ids
+    )
+
+
 def test_clean_synthetic_package_passes(tmp_path):
     scan = _scan(
         tmp_path,

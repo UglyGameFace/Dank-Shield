@@ -118,12 +118,26 @@ RAW_SELECT_ALLOWLIST: dict[tuple[str, str], str] = {
 # transcripts.py where verify_ui.VerifyView is the registered owner.
 # A multi-file custom_id NOT in this set is a new collision risk and
 # fails the gate until reviewed onto this list with a reason.
+#
+# Added 2026-12-31 (hardening audit F6): ``dank_permission_repair:target``.
+# One logical "target" slot in the Fix Access flow, rendered three ways
+# that never coexist on one message and are never persistent-registered:
+# the core channel select (permission_repair_core._TargetChannelSelect,
+# defined by attribute assignment), the UI browser button
+# (permission_repair_ui._TargetBrowserButton), and the shared resource
+# browser's picker select (permission_repair_ui.TargetChannelPickerView).
+# The canonical UI view (permission_repair_ui.TargetPermissionRepairView,
+# bound over the core class in permission_repair.py) removes the core
+# select before adding its button, and the picker replaces the repair
+# view on the same message via edit_message — so at most one owner of
+# this id is live per message at any time.
 # ---------------------------------------------------------------------------
 
 REVIEWED_MULTI_FILE_CUSTOM_IDS = frozenset(
     {
         "dank:embed_studio:delete_post:v1",
         "dank:embed_studio:repost:v1",
+        "dank_permission_repair:target",
         "dank_setup_custom:close",
         "dank_setup_custom:continue_quick",
         "dank_setup_custom:home",
@@ -193,6 +207,32 @@ def _call_name(node: ast.Call) -> str:
     if isinstance(func, ast.Name):
         return func.id
     return ""
+
+
+def _attribute_assigned_custom_id(node: ast.AST) -> str | None:
+    """Literal value of an attribute-assignment custom_id definition.
+
+    Catches ``self.foo.custom_id = "..."`` / ``button.custom_id = "..."``
+    (plain and annotated assignment) — definitions the keyword-argument
+    scan alone misses (hardening audit F6: the core Fix Access target
+    select was invisible to the gate for exactly this reason).
+    """
+
+    if isinstance(node, ast.Assign):
+        targets: list[ast.expr] = list(node.targets)
+        value = node.value
+    elif isinstance(node, ast.AnnAssign):
+        targets = [node.target]
+        value = node.value
+    else:
+        return None
+    if not (isinstance(value, ast.Constant) and isinstance(value.value, str)):
+        return None
+    for target in targets:
+        for part in ast.walk(target):
+            if isinstance(part, ast.Attribute) and part.attr == "custom_id":
+                return value.value
+    return None
 
 
 def _base_name(node: ast.expr) -> str:
@@ -343,10 +383,16 @@ def scan_package(root: Path | None = None) -> PackageScan:
                         scan.raw_selects.append(entry)
 
             # B2 (static side): literal custom_id definitions per file.
+            # Both definition shapes count: the keyword argument
+            # (``Button(custom_id="...")`` / ``@ui.button(custom_id=...)``)
+            # and attribute assignment (``item.custom_id = "..."``).
             if isinstance(node, ast.keyword) and node.arg == "custom_id":
                 value = node.value
                 if isinstance(value, ast.Constant) and isinstance(value.value, str):
                     custom_id_files.setdefault(value.value, set()).add(file_rel)
+            attribute_custom_id = _attribute_assigned_custom_id(node)
+            if attribute_custom_id is not None:
+                custom_id_files.setdefault(attribute_custom_id, set()).add(file_rel)
 
     for custom_id, files in sorted(custom_id_files.items()):
         if len(files) <= 1:
