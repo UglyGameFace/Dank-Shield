@@ -63,12 +63,14 @@ def test_control_center_navigation_has_stable_semantic_component_ids() -> None:
     home_ids = _custom_ids(CompactDankHomeView(1))
     assert len(home_ids) == len(set(home_ids))
     # Slice 3 home: routed centre buttons + Check + Help + All Features
-    # + Close, all with stable semantic ids.
+    # + Close, all with stable semantic ids. 2026-12-31: the Roles
+    # task id left home with its button (moved into its section) and
+    # the Voice section entry took a stable id of its own.
     assert set(home_ids) == {
         "dank:home:task:tickets:v1",
         "dank:home:task:verification:v1",
-        "dank:home:task:roles_profiles:v1",
         "dank:home:task:setup_center:v1",
+        "dank:home:voice:v1",
         "dank:home:check:v1",
         "dank:navigation:all:v1",
         "dank:navigation:help:v1",

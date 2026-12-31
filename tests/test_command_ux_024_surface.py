@@ -53,7 +53,7 @@ def _select_values(view: discord.ui.View, custom_id: str) -> set[str]:
 def test_home_uses_categories_without_hiding_feature_destinations() -> None:
     view = CompactDankHomeView(1)
     labels = _labels(view)
-    assert {"Tickets", "Verify", "Roles", "Setup", "Check", "Help", "All Features", "Close"} <= labels
+    assert {"Tickets", "Verify", "Setup", "Check", "Help", "Voice", "All Features", "Close"} <= labels
 
     # Slice 3: the section catalogue lives behind All Features.
     from stoney_verify.commands_ext.public_command_surface_v2 import FeatureDirectoryView

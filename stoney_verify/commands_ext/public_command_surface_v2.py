@@ -107,8 +107,8 @@ def _home_embed(status: Any = None) -> discord.Embed:
             "━━━━━━━━━━━━━━━━━━━━\n"
             "🎫 **Tickets** — open or manage support tickets\n"
             "✅ **Verify** — check verification status\n"
-            "🎭 **Roles** — pick or manage roles\n"
             "⚙️ **Setup** — set up and change server settings\n"
+            "🔊 **Voice** — temporary voice channels, VC callouts, captions, and voice safety\n"
             "🩺 **Check** — see whether everything is working\n"
             "❓ **Help** — plain how-to guides\n"
             "🧭 **All Features** — every tool, grouped by section\n\n"
@@ -1142,6 +1142,30 @@ class _HelpNavigationButton(discord.ui.Button):
         await _route_feature(interaction, "help")
 
 
+class _VoiceSectionButton(discord.ui.Button):
+    """Direct home entry into the Voice & Accessibility section.
+
+    2026-12-31: the owner opened /dank home and could not find Voice
+    at all — the section existed, but only behind All Features ->
+    Choose a Section (a dropdown). This button opens the registry's
+    "voice" category view in place, one press from home. The label is
+    the plain word owners look for; the section it opens keeps the
+    registry's full "Voice & Accessibility" name.
+    """
+
+    def __init__(self, *, row: int) -> None:
+        super().__init__(
+            label="Voice",
+            emoji="🔊",
+            style=discord.ButtonStyle.secondary,
+            custom_id="dank:home:voice:v1",
+            row=row,
+        )
+
+    async def callback(self, interaction: discord.Interaction) -> None:
+        await _open_category(interaction, "voice")
+
+
 class _HomeButton(discord.ui.Button):
     def __init__(self, *, row: int, label: str = "Home") -> None:
         super().__init__(
@@ -1197,10 +1221,15 @@ class _CategoryNavButton(discord.ui.Button):
 
 # The home panel's feature buttons, in spec §4.1 order.
 # (label, emoji, canonical feature key, staff_only)
+# 2026-12-31 (home Voice entry): "Roles" lost its direct home button
+# so the staff home stays at the 10-control cap with a Voice section
+# entry added (see CompactDankHomeView). Roles & Profiles is NOT
+# gone: it stays reachable from home via All Features -> Choose a
+# Section -> Members, Roles & Profiles, via Find Feature, and via
+# Help — the roles_profiles route itself is unchanged.
 HOME_BUTTONS: tuple[tuple[str, str, str, bool], ...] = (
     ("Tickets", "🎫", "tickets", False),
     ("Verify", "✅", "verification", False),
-    ("Roles", "🎭", "roles_profiles", False),
     ("Safety", "🛡️", "protection", True),
     ("Members", "👥", "members_moderation", True),
     ("Setup", "⚙️", "setup_center", False),
@@ -1403,6 +1432,13 @@ class CompactDankHomeView(_OwnedView):
     controls (Safety, Members) are the only audience difference — same
     layout, same order otherwise. Attention is text in the embed pointing
     at Check, never buttons, so the home's shape never changes.
+
+    2026-12-31 restructure (owner report: "voice isn't on the home
+    page"): a Voice button now opens the Voice & Accessibility
+    section directly from home. To hold the 10-control cap, the
+    Roles task button moved into its section (All Features -> Choose
+    a Section -> Members, Roles & Profiles); every feature reachable
+    before stays reachable, and the Voice section is one press away.
     """
 
     def __init__(self, owner_id: int, *, status: Any = None, is_staff: bool | None = None) -> None:
@@ -1430,6 +1466,11 @@ class CompactDankHomeView(_OwnedView):
             row += 1
             placed_in_row = 0
         self.add_item(_HelpNavigationButton(row=row))
+        placed_in_row += 1
+        if placed_in_row >= 4:
+            row += 1
+            placed_in_row = 0
+        self.add_item(_VoiceSectionButton(row=row))
         row += 1
         self.add_item(_AllFeaturesButton(row=row))
         self.add_item(_CloseNavigationButton(row=row))
