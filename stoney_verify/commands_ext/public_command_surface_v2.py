@@ -351,6 +351,8 @@ _FEATURE_ROUTE_KEYS = frozenset(
         "social_alerts",
         "analytics",
         "economy",
+        "starboard",
+        "giveaways",
         "verification",
         "action_reminder_center",
         "welcome",
@@ -532,6 +534,18 @@ async def _route_feature(interaction: discord.Interaction, feature_key: str) -> 
         # discord.py Command object, which is not callable — see #1019).
         from .public_economy import open_economy_panel
         return await open_economy_panel(interaction)
+
+    if key == "starboard":
+        # Plain coroutine, NOT the group-decorated panel_command (a
+        # discord.py Command object, which is not callable — see #1019).
+        from .public_starboard import open_starboard_panel
+        return await open_starboard_panel(interaction)
+
+    if key == "giveaways":
+        # Plain coroutine, NOT the group-decorated panel_command (a
+        # discord.py Command object, which is not callable — see #1019).
+        from .public_giveaways import open_giveaways_panel
+        return await open_giveaways_panel(interaction)
 
     if key == "verification":
         from .public_verify_command_center import open_verify_command_center

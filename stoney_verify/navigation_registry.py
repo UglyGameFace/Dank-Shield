@@ -332,6 +332,22 @@ FEATURES: tuple[NavigationFeature, ...] = (
         True,
     ),
     NavigationFeature(
+        "starboard",
+        "Starboard",
+        "⭐",
+        "community",
+        "Save the server's best messages in one channel: when a message earns enough star reactions, it is reposted to the starboard.",
+        ("starboard", "star", "stars", "star board", "best messages", "top messages", "highlighted messages"),
+    ),
+    NavigationFeature(
+        "giveaways",
+        "Giveaways",
+        "🎉",
+        "community",
+        "Run giveaways with one-press entry: post a prize, members press Enter once, and winners are drawn for you when the time runs out.",
+        ("giveaways", "giveaway", "prize draw", "raffle", "enter giveaway", "win a prize", "prizes"),
+    ),
+    NavigationFeature(
         "tickets",
         "Tickets",
         "🎫",
@@ -519,6 +535,15 @@ RECENT_UPDATES: tuple[RecentFeatureUpdate, ...] = (
     # respond"). No destination was added, removed or renamed, and no
     # advertised feature changed — this repairs the already-advertised
     # panels, so no new entry here.
+    # 2026-12-31 (starboard/giveaways visibility): the starboard (G6) and
+    # giveaways (G7) panels already shipped as /dank groups but had no
+    # navigation-registry feature, help guide, or home/search route, so
+    # they were invisible from /dank home. They are now registered
+    # destinations in the Community section with guides and routes to
+    # their plain open_*_panel coroutines. No new /dank slash child was
+    # added (the contract stays at 24 of 25, one slot in reserve), and
+    # the panels themselves are unchanged — this makes already-shipped
+    # features findable, so no new entry here.
     # 2026-11-28: unverified reminders, manual reminder sends, and the
     # after-final-reminder kick/ban were silently skipped for every server
     # using ID verification, because all four paths gated on Simple Verify.
@@ -836,6 +861,8 @@ FEATURE_GROUPS: dict[str, str] = {
     "levels": "Profiles & celebrations",
     "economy": "Economy & store",
     "social_alerts": "Creator alerts",
+    "starboard": "Starboard & giveaways",
+    "giveaways": "Starboard & giveaways",
 }
 
 
