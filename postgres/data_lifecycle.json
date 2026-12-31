@@ -456,10 +456,11 @@
         "kind",
         "day",
         "hour",
+        "user_id",
         "created_at"
       ],
       "contains_message_content": false,
-      "retention_rule": "Retain as the rollup source material; an operator may prune rows older than one year — a pruned day's already-rolled-up aggregates stay because rollup never touches a day with no events left. No message content is ever stored, only counts metadata (channel, kind, day, hour)",
+      "retention_rule": "Retain as the rollup source material; an operator may prune rows older than one year — a pruned day's already-rolled-up aggregates stay because rollup never touches a day with no events left. No message content is ever stored, only counts metadata (channel, kind, day, hour, and from migration 202612310004 the author's id so per-member aggregates can roll up; rows from before that migration carry user_id 0 = unknown)",
       "cleanup_interval_seconds": 86400,
       "max_candidates_per_cleanup": 100,
       "expiry_index": "idx_dank_analytics_events_guild_day",
@@ -516,6 +517,29 @@
       "migration": "postgres/migrations/202612300003_historical_analytics.sql",
       "retention_class": "operational_control",
       "historical_reuse": "Answer busiest-time questions over any past window from stored aggregates",
+      "review_interval_days": 180
+    },
+    "public.dank_analytics_member_daily": {
+      "feature": "Historical analytics: per-guild per-day per-member message counts (top members)",
+      "owner": "stoney_verify.analytics_service",
+      "purpose": "Stores one aggregate row per (guild, day, member) — message counts only, never content — rolled up from the event ledger so the analytics panel can name the server's most active members over a window",
+      "stored_fields": [
+        "guild_id",
+        "day",
+        "user_id",
+        "messages",
+        "updated_at"
+      ],
+      "contains_message_content": false,
+      "retention_rule": "Kept indefinitely by default, alongside the other daily aggregates: per-day rows are tiny and are the long-lived server history. Member counting starts with the 202612310004 migration (events recorded before it carry user_id 0 and never enter this table)",
+      "cleanup_interval_seconds": 86400,
+      "max_candidates_per_cleanup": 100,
+      "expiry_index": "primary key (guild_id, day, user_id)",
+      "preserve_when": "The guild's analytics history is wanted",
+      "backup_class": "operational_counters",
+      "migration": "postgres/migrations/202612310004_analytics_depth.sql",
+      "retention_class": "operational_control",
+      "historical_reuse": "Answer most-active-member questions over any past window from stored aggregates",
       "review_interval_days": 180
     },
     "public.dank_starboard_posts": {
