@@ -390,6 +390,74 @@
       "historical_reuse": "Show long-lived levels, ranks, and leaderboards across restarts without recomputing from message history (which the bot does not store)",
       "review_interval_days": 180
     },
+    "public.dank_analytics_voice_daily": {
+      "feature": "Historical analytics: per-guild per-day per-channel per-member voice minutes",
+      "owner": "stoney_verify.analytics_service",
+      "purpose": "Stores whole-minute voice totals per (guild, day, channel, member) credited by the shared voice-activity tracker so the analytics panel can show total voice time, busiest voice channel, and most-active voice member",
+      "stored_fields": [
+        "guild_id",
+        "day",
+        "channel_id",
+        "user_id",
+        "minutes",
+        "updated_at"
+      ],
+      "contains_message_content": false,
+      "retention_rule": "Kept indefinitely by default, alongside the other daily aggregates: per-day rows are tiny and are the long-lived server history. Counting starts with migration 202612310005; the AFK channel never counts",
+      "cleanup_interval_seconds": 86400,
+      "max_candidates_per_cleanup": 100,
+      "expiry_index": "primary key (guild_id, day, channel_id, user_id)",
+      "preserve_when": "The guild's analytics history is wanted",
+      "backup_class": "operational_counters",
+      "migration": "postgres/migrations/202612310005_voice_sweep.sql",
+      "retention_class": "operational_control",
+      "historical_reuse": "Answer voice-activity questions over any past window from stored aggregates",
+      "review_interval_days": 180
+    },
+    "public.dank_leveling_weekly": {
+      "feature": "Member leveling / XP: per-guild per-week earned-XP gains for the weekly leaderboard",
+      "owner": "stoney_verify.leveling_service",
+      "purpose": "Stores earned XP gains per (guild, Monday week start, member) — message and voice awards only, never staff corrections — so the levels panel can run a weekly XP race and name each week's winners",
+      "stored_fields": [
+        "guild_id",
+        "week_start",
+        "user_id",
+        "xp_gained",
+        "updated_at"
+      ],
+      "contains_message_content": false,
+      "retention_rule": "Kept indefinitely by default: one small row per member per week is the long-lived record of weekly winners. A member's rows are removed on their opt-out erasure request",
+      "cleanup_interval_seconds": 86400,
+      "max_candidates_per_cleanup": 100,
+      "expiry_index": "primary key (guild_id, week_start, user_id)",
+      "preserve_when": "Member is still in the guild, or the guild keeps leveling enabled/history",
+      "backup_class": "member_engagement_record",
+      "migration": "postgres/migrations/202612310005_voice_sweep.sql",
+      "retention_class": "member_preference",
+      "historical_reuse": "Show past weekly winners without recomputing from award history (which the bot does not store)",
+      "review_interval_days": 180
+    },
+    "public.dank_leveling_weekly_posts": {
+      "feature": "Member leveling / XP: weekly winners post claim markers",
+      "owner": "stoney_verify.leveling_service",
+      "purpose": "Stores one claim row per (guild, week) so the weekly winners announcement is posted exactly once even across restarts and duplicate workers",
+      "stored_fields": [
+        "guild_id",
+        "week_start",
+        "posted_at"
+      ],
+      "contains_message_content": false,
+      "retention_rule": "Kept indefinitely by default: one tiny row per guild per week is the proof a winners post already happened",
+      "cleanup_interval_seconds": 86400,
+      "max_candidates_per_cleanup": 100,
+      "expiry_index": "primary key (guild_id, week_start)",
+      "preserve_when": "The guild keeps leveling enabled/history",
+      "backup_class": "operational_counters",
+      "migration": "postgres/migrations/202612310005_voice_sweep.sql",
+      "retention_class": "operational_control",
+      "historical_reuse": "Prove a week's winners were already announced before posting again",
+      "review_interval_days": 180
+    },
     "public.dank_social_follows": {
       "feature": "Social / stream alerts: creators and feeds a guild follows, with poll schedule and per-feed failure backoff",
       "owner": "stoney_verify.social_alerts_service",

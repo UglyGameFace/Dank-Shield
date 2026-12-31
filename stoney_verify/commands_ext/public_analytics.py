@@ -18,8 +18,9 @@ hour x weekday Heatmap.
 
 Honest limits, stated in the panel itself: counting starts the day
 this feature goes live (there is no backfill of old messages), times
-are UTC, and voice time is not tracked (the bot has no general
-voice-activity counter). A server with no counted days yet gets
+are UTC. Voice time IS tracked since the deepening voice sweep
+(Slice 6): whole minutes per channel and member, AFK channel
+excluded, shown by the Voice Time view. A server with no counted days yet gets
 "Not enough data yet — check back tomorrow." instead of zeros
 presented as fact.
 """
@@ -40,12 +41,14 @@ from stoney_verify.analytics_service import (
     daily_csv,
     dead_channels,
     fetch_member_window,
+    fetch_voice_window,
     fetch_window,
     format_hour,
     render_heatmap,
     rollup_recent,
     summarize,
     summarize_members,
+    summarize_voice,
 )
 from stoney_verify.ui.picker import DankChannelSelect
 
@@ -85,6 +88,22 @@ async def _load_members(interaction: discord.Interaction, days: int):
         return None
 
 
+async def _load_voice(interaction: discord.Interaction, days: int):
+    """Fetch per-channel/per-member voice rows. None = not ready."""
+    try:
+        return await fetch_voice_window(interaction.guild.id, days=days)
+    except AnalyticsUnavailable:
+        return None
+
+
+def _voice_minutes_text(minutes: int) -> str:
+    minutes = int(minutes)
+    hours, rest = divmod(minutes, 60)
+    if hours:
+        return f"{hours}h {rest}m" if rest else f"{hours}h"
+    return f"{minutes}m"
+
+
 ALL_TIME_DAYS = 3650  # the "all" window: aggregates are kept indefinitely
 
 
@@ -92,7 +111,7 @@ def _base_embed(guild: discord.Guild) -> discord.Embed:
     embed = discord.Embed(title="📊 Server Analytics", color=discord.Color.blurple())
     embed.set_footer(
         text="Counting started when this feature went live — older messages are not backfilled. "
-             "Times are UTC. Voice time is not tracked."
+             "Times are UTC. Voice time is counted in whole minutes from the voice update onward."
     )
     return embed
 
@@ -187,6 +206,31 @@ def _top_members_embed(guild: discord.Guild, member_rows: list) -> discord.Embed
         for rank, (user_id, count) in enumerate(top, start=1)
     ]
     embed.description = "**Top members (last 30 days)**\n" + "\n".join(lines)
+    return embed
+
+
+def _voice_embed(guild: discord.Guild, voice_rows: list) -> discord.Embed:
+    embed = _base_embed(guild)
+    summary = summarize_voice(voice_rows)
+    if not summary["total_minutes"]:
+        embed.description = (
+            "No voice time counted yet in the last 30 days. Voice time is counted in "
+            "whole minutes from when the voice update shipped — time in the AFK "
+            "channel does not count."
+        )
+        return embed
+    lines = [
+        f"**Total voice time (last 30 days):** {_voice_minutes_text(summary['total_minutes'])} "
+        f"across {summary['active_members']} member(s)."
+    ]
+    if summary["top_channel"]:
+        channel_id, minutes = summary["top_channel"]
+        lines.append(f"Busiest voice channel: {_channel_name(guild, channel_id)} — {_voice_minutes_text(minutes)}")
+    if summary["top_member"]:
+        user_id, minutes = summary["top_member"]
+        lines.append(f"Most time in voice: <@{user_id}> — {_voice_minutes_text(minutes)}")
+    lines.append("Time in the AFK channel does not count.")
+    embed.description = "\n".join(lines)
     return embed
 
 
@@ -333,6 +377,13 @@ class AnalyticsMoreView(_OwnerGate, discord.ui.View):
     async def heatmap_button(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         await self._show(interaction, 90, _heatmap_embed)
 
+    @discord.ui.button(label="Voice Time", emoji="🎙️", style=discord.ButtonStyle.secondary, row=1)
+    async def voice_button(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
+        rows = await _load_voice(interaction, 30)
+        if rows is None:
+            return await _reply(interaction, None, embed=_not_ready_embed(interaction.guild))
+        await _reply(interaction, None, embed=_voice_embed(interaction.guild, rows))
+
     @discord.ui.button(label="Dead Channels", emoji="🕸️", style=discord.ButtonStyle.secondary, row=1)
     async def dead_button(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         loaded = await _load(interaction, 30)
@@ -400,6 +451,9 @@ async def panel_command(interaction: discord.Interaction) -> None:
 def register_public_analytics(bot: Any, tree: Any) -> None:
     global _REGISTERED
     install_analytics_runtime(bot)
+    from stoney_verify.voice_activity_runtime import install_voice_activity_runtime
+
+    install_voice_activity_runtime(bot)
     if _REGISTERED:
         return
     try:

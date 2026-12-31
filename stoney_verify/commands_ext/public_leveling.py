@@ -53,6 +53,8 @@ from stoney_verify.leveling_service import (
     set_opt_out,
     settings_from_config,
     settings_payload,
+    week_start_for,
+    weekly_leaderboard,
 )
 
 _REGISTERED = False
@@ -121,7 +123,8 @@ def _panel_embed(guild: discord.Guild, settings: LevelingSettings) -> discord.Em
     embed = discord.Embed(
         title="⭐ Levels & XP",
         description=(
-            "Members earn 15–25 XP for chatting, at most once a minute.\n"
+            "Members earn 15–25 XP for chatting, at most once a minute, "
+            "and XP for every minute spent in voice chat.\n"
             "Each new level takes 100 XP more than the last "
             "(Level 2 at 100 XP, Level 3 at 300 XP, Level 4 at 600 XP)."
         ),
@@ -137,8 +140,25 @@ def _panel_embed(guild: discord.Guild, settings: LevelingSettings) -> discord.Em
     else:
         embed.add_field(name="Level-up role rewards", value="None set. Managers: `/dank levels reward-set`", inline=False)
     _add_depth1_fields(embed, guild, settings)
+    _add_voice_fields(embed, guild, settings)
     embed.set_footer(text="Use /dank levels rank to see a rank card. Members can opt out any time.")
     return embed
+
+
+def _add_voice_fields(embed: discord.Embed, guild: discord.Guild, settings: LevelingSettings) -> None:
+    """Voice sweep summary field, kept in its own builder section."""
+    if int(settings.voice_xp_per_minute) > 0:
+        voice = f"**{settings.voice_xp_per_minute} XP per minute** in voice chat (the AFK channel does not count)."
+    else:
+        voice = "Off — time in voice earns no XP (voice time is still counted in Server Analytics)."
+    if settings.reward_mode == "replace":
+        rewards = "Replace — members keep only their highest level reward role."
+    else:
+        rewards = "Stack — members keep every reward role they earn."
+    if settings.remove_rewards_on_drop:
+        rewards += " If a member's level drops below a reward, that role is taken back."
+    embed.add_field(name="Voice XP", value=voice, inline=False)
+    embed.add_field(name="Reward roles", value=rewards, inline=False)
 
 
 def _add_depth1_fields(embed: discord.Embed, guild: discord.Guild, settings: LevelingSettings) -> None:
@@ -176,6 +196,28 @@ def _add_depth1_fields(embed: discord.Embed, guild: discord.Guild, settings: Lev
     if settings.announce_message:
         announce += f"\nCustom message: “{settings.announce_message}”"
     embed.add_field(name="Level-up messages", value=announce, inline=False)
+
+
+def _weekly_embed(guild: discord.Guild, this_week: list[dict[str, Any]], last_week: list[dict[str, Any]]) -> discord.Embed:
+    embed = discord.Embed(title=f"📅 {guild.name} — This Week's XP Race", color=discord.Color.teal())
+    if this_week:
+        lines = []
+        for row in this_week:
+            member = guild.get_member(int(row["user_id"]))
+            name = member.display_name if member else f"Member {row['user_id']}"
+            lines.append(f"**{row['rank']}.** {name} — {row['xp_gained']} XP earned this week")
+        embed.description = "\n".join(lines)
+    else:
+        embed.description = "No XP earned yet this week. Chat or join voice to start the race."
+    if last_week:
+        lines = []
+        for row in last_week[:3]:
+            member = guild.get_member(int(row["user_id"]))
+            name = member.display_name if member else f"Member {row['user_id']}"
+            lines.append(f"**{row['rank']}.** {name} — {row['xp_gained']} XP")
+        embed.add_field(name="Last week's winners", value="\n".join(lines), inline=False)
+    embed.set_footer(text="Weeks run Monday to Sunday (UTC). Staff XP corrections do not count toward the race.")
+    return embed
 
 
 def _leaderboard_embed(guild: discord.Guild, rows: list[dict[str, Any]]) -> discord.Embed:
@@ -318,6 +360,19 @@ class LevelingPanelView(_OwnedView):
     async def rank_button(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         await _show_rank(interaction, interaction.user)
 
+    @discord.ui.button(label="Weekly Leaderboard", emoji="📅", style=discord.ButtonStyle.secondary, row=0)
+    async def weekly_button(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
+        from datetime import datetime, timedelta, timezone
+
+        today = datetime.now(timezone.utc).date()
+        this_start = week_start_for(today)
+        try:
+            this_week = await weekly_leaderboard(interaction.guild.id, week_start=this_start, limit=10)
+            last_week = await weekly_leaderboard(interaction.guild.id, week_start=this_start - timedelta(days=7), limit=3)
+        except LevelingUnavailable:
+            return await _reply(interaction, "Leveling storage is not ready yet.")
+        await _reply(interaction, embed=_weekly_embed(interaction.guild, this_week, last_week), content=None)
+
     @discord.ui.button(label="Turn On / Off", emoji="🔁", style=discord.ButtonStyle.secondary, row=1)
     async def toggle_button(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         if not await _require_manager(interaction):
@@ -450,6 +505,22 @@ class LevelingRulesView(_OwnedView):
             "📣 **Level-Up Messages** — choose where the level-up post goes and what it says.\n"
             "The message can use {user}, {level} and {server}.",
             view=AnnounceView(owner_id=interaction.user.id),
+        )
+
+    @discord.ui.button(label="Voice XP & Rewards", emoji="🎙️", style=discord.ButtonStyle.secondary, row=2)
+    async def voice_button(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
+        if not await _require_manager(interaction):
+            return
+        settings = await _load_settings(interaction.guild.id)
+        await _reply(
+            interaction,
+            "🎙️ **Voice XP & Reward Roles**\n"
+            f"Voice XP: **{settings.voice_xp_per_minute} XP per minute** in voice (AFK channel never counts). "
+            "Voice XP uses the same multipliers and No-XP lists as chat.\n"
+            f"Reward roles: **{'Replace — only the highest reward role is kept' if settings.reward_mode == 'replace' else 'Stack — every earned reward role is kept'}**.\n"
+            f"Take rewards back when a level drops: **{'On' if settings.remove_rewards_on_drop else 'Off'}** "
+            "(Replace mode always keeps roles in line with the member's level).",
+            view=VoiceRewardsView(owner_id=interaction.user.id),
         )
 
 
@@ -785,6 +856,71 @@ class AnnounceView(_OwnedView):
 # Staff XP tools: pick a member, then add / remove / set level / reset.
 # ---------------------------------------------------------------------------
 
+class _VoiceRateModal(discord.ui.Modal):
+    def __init__(self) -> None:
+        super().__init__(title="Voice XP per minute")
+        self.rate_input = discord.ui.TextInput(
+            label="XP per minute in voice (0 to 100; 0 = off)",
+            min_length=1, max_length=3, required=True,
+        )
+        self.add_item(self.rate_input)
+
+    async def on_submit(self, interaction: discord.Interaction) -> None:
+        if not await _require_manager(interaction):
+            return
+        try:
+            value = int(str(self.rate_input.value).strip())
+        except (TypeError, ValueError):
+            return await _reply(interaction, "Type a whole number, like 5.")
+        if not 0 <= value <= 100:
+            return await _reply(interaction, "Voice XP can be 0 to 100 XP per minute.")
+        settings = await _load_settings(interaction.guild.id)
+        updated = replace(settings, voice_xp_per_minute=value)
+        await _save_and_confirm(
+            interaction, updated,
+            f"✅ Voice XP is now **{value} XP per minute**." if value else "✅ Voice XP is now **off**. Voice time is still counted in Server Analytics.",
+        )
+
+
+class VoiceRewardsView(_OwnedView):
+    @discord.ui.button(label="Set Voice XP Rate", emoji="🎙️", style=discord.ButtonStyle.primary, row=0)
+    async def rate_button(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
+        if not await _require_manager(interaction):
+            return
+        await interaction.response.send_modal(_VoiceRateModal())
+
+    @discord.ui.button(label="Reward Roles: Stack / Replace", emoji="🔀", style=discord.ButtonStyle.secondary, row=0)
+    async def mode_button(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
+        if not await _require_manager(interaction):
+            return
+        settings = await _load_settings(interaction.guild.id)
+        updated = replace(settings, reward_mode="replace" if settings.reward_mode == "stack" else "stack")
+        if not await _save_settings(interaction.guild.id, updated):
+            return await _reply(interaction, "Couldn't save that change. Try again.")
+        await _reply(
+            interaction,
+            "✅ Reward roles now use **Replace** — members keep only their highest reward role. "
+            "Roles line up the next time a member's level changes."
+            if updated.reward_mode == "replace" else
+            "✅ Reward roles now use **Stack** — members keep every reward role they earn.",
+        )
+
+    @discord.ui.button(label="Take Rewards Back on Level Drop: On / Off", emoji="↩️", style=discord.ButtonStyle.secondary, row=1)
+    async def drop_button(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
+        if not await _require_manager(interaction):
+            return
+        settings = await _load_settings(interaction.guild.id)
+        updated = replace(settings, remove_rewards_on_drop=not settings.remove_rewards_on_drop)
+        if not await _save_settings(interaction.guild.id, updated):
+            return await _reply(interaction, "Couldn't save that change. Try again.")
+        await _reply(
+            interaction,
+            "✅ When a member's level drops below a reward, that role is now **taken back**."
+            if updated.remove_rewards_on_drop else
+            "✅ Reward roles are now **kept** even if a member's level drops (unless Replace mode is on).",
+        )
+
+
 class AdminMemberPickView(_OwnedView):
     @discord.ui.select(cls=discord.ui.UserSelect, placeholder="Pick the member…", min_values=1, max_values=1, row=0)
     async def pick(self, interaction: discord.Interaction, select: discord.ui.UserSelect) -> None:
@@ -834,6 +970,23 @@ async def _run_admin_adjust(
         return await _reply(interaction, "Leveling storage is not ready yet. Nothing was changed.")
     except ValueError as exc:
         return await _reply(interaction, f"That change was not made: {exc}")
+    # Keep reward roles in line with the member's new level (this is
+    # the path where levels DROP, so replace mode / remove-on-drop
+    # take roles back here).
+    role_note = ""
+    try:
+        member = interaction.guild.get_member(int(member_id)) if interaction.guild is not None else None
+        if member is not None:
+            from stoney_verify.leveling_runtime import sync_reward_roles
+
+            settings = await _load_settings(interaction.guild.id)
+            granted, removed = await sync_reward_roles(member, settings, int(outcome["new_level"]))
+            if granted:
+                role_note += f" Granted: {', '.join(granted)}."
+            if removed:
+                role_note += f" Taken back: {', '.join(removed)}."
+    except Exception:
+        role_note = ""
     details = (
         f"XP {outcome['old_xp']} → {outcome['new_xp']} · "
         f"Level {outcome['old_level']} → {outcome['new_level']}"
@@ -841,7 +994,7 @@ async def _run_admin_adjust(
     logged = await _log_admin_xp_action(
         interaction, action=labels[action], target_name=f"{member_name} ({member_id})", details=details,
     )
-    message = f"✅ {labels[action]} for **{member_name}**: {details}."
+    message = f"✅ {labels[action]} for **{member_name}**: {details}.{role_note}"
     if not logged:
         message += "\n⚠️ The change was made, but I could not post it to the mod-log channel (none is set up, or I cannot post there)."
     await _reply(interaction, message)
@@ -975,6 +1128,9 @@ async def reward_remove_command(interaction: discord.Interaction, level: app_com
 def register_public_leveling(bot: Any, tree: Any) -> None:
     global _REGISTERED
     install_leveling_runtime(bot)
+    from stoney_verify.voice_activity_runtime import install_voice_activity_runtime
+
+    install_voice_activity_runtime(bot)
     if _REGISTERED:
         return
     try:

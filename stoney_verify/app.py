@@ -1156,6 +1156,13 @@ async def _start_workers_once() -> None:
         print("⚠️ Analytics worker could not start:", type(e).__name__)
 
     try:
+        from .voice_activity_runtime import start_voice_activity_worker
+        start_voice_activity_worker(bot)
+        print("🎙️ Voice activity worker started (voice minutes + voice XP sweep, 60s)")
+    except Exception as e:
+        print("⚠️ Voice activity worker could not start:", type(e).__name__)
+
+    try:
         from .giveaway_runtime import start_giveaway_worker
         start_giveaway_worker(bot)
         print("🎉 Giveaway worker started (timed draws + startup reconcile, 30s)")

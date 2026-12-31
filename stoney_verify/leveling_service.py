@@ -34,21 +34,40 @@ Level curve (simple, stated in the panel copy too): reaching level ``n``
 (n >= 2) costs ``100 * (n - 1)`` XP for that step, so the total XP needed
 for level ``n`` is ``50 * n * (n - 1)``. Level 1 is the starting level.
 Message XP: one award of 15-25 XP per member per 60 seconds (anti-farm
-cooldown). Voice XP is not shipped: there is no generic voice-activity
-hook in the codebase (voice state is owned by toke sessions and live
-captions), so leveling listens to messages only.
+cooldown).
+
+Voice sweep (deepening Slice 6, 2026-12-31): the shared voice-activity
+tracker (``voice_activity_service``) credits whole minutes in voice;
+each credited minute earns ``voice_xp_per_minute`` XP (default 5,
+0 = voice XP off) scaled by the multiplier chain minus channel
+multipliers (role / server-wide / double-XP still apply). Voice awards
+use their own path with NO message cooldown — the one-minute credit
+cadence is the rate limit — and never touch the message cooldown
+stamp. The same settings payload also gains the reward mode
+(``stack`` keeps every earned reward role; ``replace`` keeps only the
+highest) and ``remove_rewards_on_drop`` (staff XP removals take back
+reward roles the member no longer qualifies for; replace mode always
+keeps roles in sync by definition). Weekly XP gains are recorded in
+``dank_leveling_weekly`` (earned awards only — staff corrections are
+not gains) for the weekly leaderboard; ``dank_leveling_weekly_posts``
+claim-marks each week's winners post so it happens exactly once.
 """
 
 import asyncio
 import random
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from typing import Any, Mapping, Optional
 
 from .verification_reminder_postgres import _connect
 
 SETTINGS_KEY = "leveling_settings_v1"
 TABLE = "public.dank_member_levels"
+WEEKLY_TABLE = "public.dank_leveling_weekly"
+WEEKLY_POSTS_TABLE = "public.dank_leveling_weekly_posts"
+REWARD_MODES = ("stack", "replace")
+VOICE_XP_DEFAULT_PER_MINUTE = 5
+VOICE_XP_MAX_PER_MINUTE = 100
 COOLDOWN_SECONDS = 60
 XP_MIN = 15
 XP_MAX = 25
@@ -127,6 +146,11 @@ class LevelingSettings:
     announce_mode: str = "channel"  # one of ANNOUNCE_MODES
     announce_channel_id: Optional[int] = None
     announce_message: str = ""  # empty = DEFAULT_ANNOUNCE_TEMPLATE
+    # Voice sweep additions (default to stack mode + no drop removal,
+    # i.e. exactly the pre-sweep reward behaviour).
+    voice_xp_per_minute: int = VOICE_XP_DEFAULT_PER_MINUTE
+    reward_mode: str = "stack"  # one of REWARD_MODES
+    remove_rewards_on_drop: bool = False
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "rewards", dict(self.rewards or {}))
@@ -213,6 +237,14 @@ def parse_settings(raw: Any) -> LevelingSettings:
     except (TypeError, ValueError):
         announce_channel_id = None
     announce_message = str(raw.get("announce_message") or "").strip()[:MAX_ANNOUNCE_TEMPLATE_LENGTH]
+    try:
+        voice_rate = int(raw.get("voice_xp_per_minute"))
+    except (TypeError, ValueError):
+        voice_rate = VOICE_XP_DEFAULT_PER_MINUTE
+    voice_rate = max(0, min(VOICE_XP_MAX_PER_MINUTE, voice_rate))
+    reward_mode = str(raw.get("reward_mode") or "stack").strip().lower()
+    if reward_mode not in REWARD_MODES:
+        reward_mode = "stack"
     return LevelingSettings(
         enabled=raw.get("enabled") is True,
         rewards=rewards,
@@ -225,6 +257,9 @@ def parse_settings(raw: Any) -> LevelingSettings:
         announce_mode=announce_mode,
         announce_channel_id=announce_channel_id,
         announce_message=announce_message,
+        voice_xp_per_minute=voice_rate,
+        reward_mode=reward_mode,
+        remove_rewards_on_drop=raw.get("remove_rewards_on_drop") is True,
     )
 
 
@@ -239,6 +274,9 @@ def settings_payload(settings: LevelingSettings) -> dict[str, Any]:
         "channel_multipliers": {str(k): float(v) for k, v in sorted(settings.channel_multipliers.items())},
         "announce_mode": settings.announce_mode,
         "announce_message": settings.announce_message,
+        "voice_xp_per_minute": int(settings.voice_xp_per_minute),
+        "reward_mode": str(settings.reward_mode),
+        "remove_rewards_on_drop": bool(settings.remove_rewards_on_drop),
     }
     if settings.announce_channel_id:
         payload["announce_channel_id"] = int(settings.announce_channel_id)
@@ -264,6 +302,47 @@ def rewards_due(old_level: int, new_level: int, rewards: Mapping[int, int]) -> l
         for level in sorted(rewards)
         if int(old_level) < level <= int(new_level)
     ]
+
+
+def reward_roles_for_level(level: int, rewards: Mapping[int, int], mode: str) -> set[int]:
+    """The reward role ids a member at ``level`` should hold.
+
+    stack: every reward at or below the level. replace: only the
+    single highest reward at or below the level."""
+    earned = [lvl for lvl in rewards if int(lvl) <= int(level)]
+    if not earned:
+        return set()
+    if str(mode or "stack").strip().lower() == "replace":
+        return {int(rewards[max(earned)])}
+    return {int(rewards[lvl]) for lvl in earned}
+
+
+def reward_role_changes(
+    held_role_ids: Any, level: int, settings: LevelingSettings,
+) -> tuple[set[int], set[int]]:
+    """(role ids to grant, role ids to remove) syncing reward roles.
+
+    Only roles that appear in the rewards map are ever touched.
+    Removals happen in replace mode whenever a held reward role is
+    not the one the member's level earns, and in stack mode only
+    when ``remove_rewards_on_drop`` is on and the member no longer
+    qualifies for that reward."""
+    held = set()
+    for role_id in held_role_ids or ():
+        try:
+            held.add(int(role_id))
+        except (TypeError, ValueError):
+            continue
+    reward_role_ids = {int(role) for role in settings.rewards.values()}
+    should_hold = reward_roles_for_level(level, settings.rewards, settings.reward_mode)
+    to_add = should_hold - held
+    to_remove: set[int] = set()
+    for role_id in held & reward_role_ids:
+        if role_id in should_hold:
+            continue
+        if settings.reward_mode == "replace" or settings.remove_rewards_on_drop:
+            to_remove.add(role_id)
+    return to_add, to_remove
 
 
 # ---------------------------------------------------------------------------
@@ -366,6 +445,7 @@ class AwardResult:
     xp: int
     old_level: int
     new_level: int
+    amount: int = 0  # XP actually added by this award (0 when not awarded)
 
 
 def _apply_award_core(
@@ -384,7 +464,7 @@ def _apply_award_core(
         if elapsed < COOLDOWN_SECONDS:
             return AwardResult(False, int(xp), old_level, old_level)
     new_xp = int(xp) + int(amount)
-    return AwardResult(True, new_xp, old_level, level_for_xp(new_xp))
+    return AwardResult(True, new_xp, old_level, level_for_xp(new_xp), amount=int(amount))
 
 
 def apply_award(
@@ -505,6 +585,30 @@ def award_message_xp_sync(
     return result
 
 
+def award_voice_xp_sync(
+    guild_id: int, user_id: int, *, amount: int, now: Optional[datetime] = None,
+) -> AwardResult:
+    """Voice XP: no message cooldown (the per-minute credit cadence is
+    the rate limit) and the message cooldown stamp is left untouched,
+    so chatting and voice never block each other."""
+    guild_id, user_id = _validate_ids(guild_id, user_id)
+    moment = now or datetime.now(timezone.utc)
+    if moment.tzinfo is None:
+        raise ValueError("now must be timezone-aware")
+    row = _fetch_row_sync(guild_id, user_id, for_update=True)
+    current = row or {"xp": 0, "last_award_at": None, "opted_out": False}
+    result = _apply_award_core(
+        xp=current["xp"], last_award_at=None, opted_out=current["opted_out"],
+        amount=int(amount), now=moment, validate_range=False,
+    )
+    if result.awarded:
+        _save_row_sync(
+            guild_id, user_id, xp=result.xp,
+            last_award_at=current["last_award_at"], opted_out=current["opted_out"],
+        )
+    return result
+
+
 def admin_adjust_xp_sync(guild_id: int, user_id: int, *, action: str, value: int = 0) -> dict[str, Any]:
     """Staff XP change (add / remove / set_level / reset) on one member.
 
@@ -588,8 +692,104 @@ def set_opt_out_sync(guild_id: int, user_id: int, *, opted_out: bool) -> None:
     )
 
 
+# ---------------------------------------------------------------------------
+# Weekly gains (voice sweep): earned XP per member per week
+# ---------------------------------------------------------------------------
+
+def week_start_for(day: date) -> date:
+    """The Monday (UTC week start) of the week containing ``day``."""
+    return day - timedelta(days=day.weekday())
+
+
+def record_weekly_gain_sync(guild_id: int, user_id: int, *, amount: int, day: date) -> None:
+    guild_id, user_id = _validate_ids(guild_id, user_id)
+    if int(amount) <= 0:
+        return
+    try:
+        with _connect() as db, db.cursor() as cur:
+            cur.execute(
+                f"insert into {WEEKLY_TABLE} (guild_id, week_start, user_id, xp_gained) "
+                "values (%s, %s, %s, %s) "
+                "on conflict (guild_id, week_start, user_id) "
+                "do update set xp_gained = " + WEEKLY_TABLE + ".xp_gained + excluded.xp_gained, updated_at = now()",
+                (guild_id, week_start_for(day), user_id, int(amount)),
+            )
+    except Exception as exc:
+        raise LevelingUnavailable("Leveling storage unavailable") from None
+
+
+def weekly_leaderboard_sync(guild_id: int, *, week_start: date, limit: int = 10) -> list[dict[str, Any]]:
+    if type(guild_id) is not int or guild_id <= 0:
+        raise ValueError("Valid guild id required")
+    limit = max(1, min(25, int(limit)))
+    try:
+        with _connect() as db, db.cursor() as cur:
+            cur.execute(
+                f"select user_id, xp_gained from {WEEKLY_TABLE} "
+                "where guild_id=%s and week_start=%s and xp_gained > 0 "
+                "order by xp_gained desc, user_id asc limit %s",
+                (guild_id, week_start, limit),
+            )
+            rows = [{"user_id": int(r[0]), "xp_gained": int(r[1])} for r in cur.fetchall()]
+    except Exception as exc:
+        raise LevelingUnavailable("Leveling storage unavailable") from None
+    return [{**row, "rank": index + 1} for index, row in enumerate(rows)]
+
+
+def weekly_post_guilds_sync(week_start: date) -> list[int]:
+    """Guilds with weekly gains in ``week_start`` and no winners post yet."""
+    try:
+        with _connect() as db, db.cursor() as cur:
+            cur.execute(
+                f"select distinct w.guild_id from {WEEKLY_TABLE} w "
+                f"left join {WEEKLY_POSTS_TABLE} p "
+                "on p.guild_id = w.guild_id and p.week_start = w.week_start "
+                "where w.week_start=%s and p.guild_id is null order by w.guild_id asc",
+                (week_start,),
+            )
+            return [int(r[0]) for r in cur.fetchall()]
+    except Exception as exc:
+        raise LevelingUnavailable("Leveling storage unavailable") from None
+
+
+def claim_weekly_post_sync(guild_id: int, week_start: date) -> bool:
+    """True exactly once per (guild, week): this caller posts the winners."""
+    if type(guild_id) is not int or guild_id <= 0:
+        raise ValueError("Valid guild id required")
+    try:
+        with _connect() as db, db.cursor() as cur:
+            cur.execute(
+                f"insert into {WEEKLY_POSTS_TABLE} (guild_id, week_start) values (%s, %s) "
+                "on conflict (guild_id, week_start) do nothing",
+                (guild_id, week_start),
+            )
+            return int(cur.rowcount or 0) == 1
+    except Exception as exc:
+        raise LevelingUnavailable("Leveling storage unavailable") from None
+
+
 async def award_message_xp(guild_id: int, user_id: int, **kwargs: Any) -> AwardResult:
     return await asyncio.to_thread(award_message_xp_sync, guild_id, user_id, **kwargs)
+
+
+async def award_voice_xp(guild_id: int, user_id: int, **kwargs: Any) -> AwardResult:
+    return await asyncio.to_thread(award_voice_xp_sync, guild_id, user_id, **kwargs)
+
+
+async def record_weekly_gain(guild_id: int, user_id: int, **kwargs: Any) -> None:
+    return await asyncio.to_thread(record_weekly_gain_sync, guild_id, user_id, **kwargs)
+
+
+async def weekly_leaderboard(guild_id: int, **kwargs: Any) -> list[dict[str, Any]]:
+    return await asyncio.to_thread(weekly_leaderboard_sync, guild_id, **kwargs)
+
+
+async def weekly_post_guilds(week_start: date) -> list[int]:
+    return await asyncio.to_thread(weekly_post_guilds_sync, week_start)
+
+
+async def claim_weekly_post(guild_id: int, week_start: date) -> bool:
+    return await asyncio.to_thread(claim_weekly_post_sync, guild_id, week_start)
 
 
 async def get_member(guild_id: int, user_id: int) -> Optional[dict[str, Any]]:
@@ -619,13 +819,21 @@ async def leveling_ready() -> bool:
 __all__ = [
     "ADMIN_MAX_SET_LEVEL", "ADMIN_XP_MAX_AMOUNT", "ANNOUNCE_MODES",
     "COOLDOWN_SECONDS", "DEFAULT_ANNOUNCE_TEMPLATE", "MULTIPLIER_MAX",
-    "MULTIPLIER_MIN", "SETTINGS_KEY", "TABLE", "XP_MAX", "XP_MIN",
+    "MULTIPLIER_MIN", "REWARD_MODES", "SETTINGS_KEY", "TABLE",
+    "VOICE_XP_DEFAULT_PER_MINUTE", "VOICE_XP_MAX_PER_MINUTE",
+    "WEEKLY_POSTS_TABLE", "WEEKLY_TABLE", "XP_MAX", "XP_MIN",
     "AwardResult", "DoubleXpWindow", "LevelingSettings", "LevelingUnavailable",
     "admin_adjust_xp", "admin_adjust_xp_sync", "apply_award",
-    "apply_scaled_award", "award_message_xp", "base_multiplier",
-    "effective_multiplier", "get_member", "is_no_xp", "leaderboard",
+    "apply_scaled_award", "award_message_xp", "award_voice_xp",
+    "award_voice_xp_sync", "base_multiplier", "claim_weekly_post",
+    "claim_weekly_post_sync", "effective_multiplier", "get_member",
+    "is_no_xp", "leaderboard",
     "level_for_xp", "level_progress", "leveling_ready", "parse_settings",
-    "rank_of", "render_announce_message", "rewards_due",
+    "rank_of", "record_weekly_gain", "record_weekly_gain_sync",
+    "render_announce_message", "reward_role_changes",
+    "reward_roles_for_level", "rewards_due",
     "scaled_award_amount", "set_opt_out", "settings_from_config",
-    "settings_payload", "sort_leaderboard", "xp_after_admin", "xp_for_level",
+    "settings_payload", "sort_leaderboard", "week_start_for",
+    "weekly_leaderboard", "weekly_leaderboard_sync", "weekly_post_guilds",
+    "weekly_post_guilds_sync", "xp_after_admin", "xp_for_level",
 ]
