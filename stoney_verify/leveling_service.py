@@ -122,6 +122,9 @@ MULTIPLIER_MAX = 5.0
 MAX_NO_XP_ENTRIES = 50
 ANNOUNCE_MODES = ("channel", "dm", "custom", "off")
 DEFAULT_ANNOUNCE_TEMPLATE = "🎉 {user} reached **Level {level}**!"
+# Appended to PACK announcements at milestone levels only (R6
+# follow-up) — see announce_message_for.
+MILESTONE_FLAIR = "🏆 **Milestone level!** That one took real work — huge achievement! 🎉"
 MAX_ANNOUNCE_TEMPLATE_LENGTH = 500
 ADMIN_XP_MAX_AMOUNT = 1_000_000
 ADMIN_MAX_SET_LEVEL = 1000
@@ -742,9 +745,17 @@ def announce_message_for(
             settings, user_mention=user_mention, level=level, server_name=server_name,
         ), None
     template, updated = draw_pack_template(settings, rng=rng)
-    return render_template(
+    text = render_template(
         template, user_mention=user_mention, level=level, server_name=server_name,
-    ), updated
+    )
+    if int(level) > 0 and int(level) % 10 == 0:
+        # Milestone flair (R6 follow-up): a round-number level drawn
+        # from a pack gets an extra celebratory line, so hitting 10,
+        # 20, ... 100 feels bigger than an ordinary level. Pack-only
+        # by design — the owner's own custom and per-level words
+        # above render exactly as written.
+        text = f"{text}\n{MILESTONE_FLAIR}"
+    return text, updated
 
 
 def preview_pack_messages(
