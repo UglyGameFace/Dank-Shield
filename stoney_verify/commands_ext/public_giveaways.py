@@ -20,6 +20,13 @@ role, ignored roles, a winner role, a minimum Dank level, the
 winner-DM toggle, and an optional start delay (a scheduled start;
 the end time counts from when it starts). Nothing is created or
 posted until the manager presses Post on that step.
+
+Remainders R1 (2026-12-31): a manager can also **edit a live
+giveaway** from this panel — prize, winner count, or time left —
+from the Edit button. Entries are never changed by an edit, every
+edit is recorded on the giveaway and shown in this panel's Edit
+history, and a giveaway whose winners have been drawn refuses
+edits in plain words.
 """
 
 from dataclasses import dataclass, field
@@ -51,6 +58,8 @@ from stoney_verify.giveaway_service import (
     clamp_winner_count,
     count_entries,
     create_giveaway,
+    edit_giveaway,
+    get_giveaway,
     list_giveaways,
     parse_duration_minutes,
     parse_role_id,
@@ -85,6 +94,27 @@ def _giveaway_line(giveaway: Giveaway, entries: int | None = None) -> str:
         return f"🎉 **{giveaway.prize}** — {giveaway.winner_count} winner(s){count} · ends {when}"
     winners = ", ".join(f"<@{int(w)}>" for w in giveaway.winners) or "no entries"
     return f"✅ **{giveaway.prize}** — winner(s): {winners}"
+
+
+def _edit_history_lines(giveaways: list[Giveaway]) -> list[str]:
+    lines: list[str] = []
+    for giveaway in giveaways:
+        for entry in giveaway.edit_history:
+            changes = "; ".join(str(c) for c in (entry.get("changes") or []))
+            if not changes:
+                continue
+            editor = int(entry.get("editor_id") or 0)
+            who = f" by <@{editor}>" if editor else ""
+            lines.append(f"**{giveaway.prize}** — {changes}{who}")
+    return lines
+
+
+def _add_edits_field(embed: discord.Embed, giveaways: list[Giveaway]) -> None:
+    """The in-panel edit history: every edit a manager made to a
+    live giveaway, in plain words, newest giveaways first."""
+    lines = _edit_history_lines(giveaways)
+    if lines:
+        embed.add_field(name="Edit history", value="\n".join(lines)[:1024], inline=False)
 
 
 def _add_scheduled_field(embed: discord.Embed, scheduled: list[Giveaway]) -> None:
@@ -129,6 +159,7 @@ async def _panel_embed(guild: discord.Guild, guild_id: int) -> discord.Embed:
         embed.add_field(name="Running now", value="No giveaway is running. A server manager can start one below.", inline=False)
     if finished:
         embed.add_field(name="Finished lately", value="\n".join(_giveaway_line(g) for g in finished)[:1024], inline=False)
+    _add_edits_field(embed, [*active, *scheduled, *finished])
     return embed
 
 
@@ -422,6 +453,84 @@ class CreateGiveawayModal(discord.ui.Modal, title="Create a giveaway"):
         )
 
 
+class EditGiveawayModal(discord.ui.Modal, title="Edit this giveaway"):
+    prize = discord.ui.TextInput(label="Prize", max_length=200, required=False, placeholder="The prize members are entering for")
+    winners = discord.ui.TextInput(label=f"How many winners? (1–{MAX_WINNERS})", max_length=3, required=False, placeholder="Leave blank to keep as it is")
+    time_left = discord.ui.TextInput(label="New time left from now (e.g. 90, 2h, 1d)", max_length=10, required=False, placeholder="Leave blank to keep the end time")
+
+    def __init__(self, *, owner_id: int, giveaway: Giveaway) -> None:
+        super().__init__()
+        self.owner_id = int(owner_id)
+        self.giveaway = giveaway
+        self.prize.default = giveaway.prize
+        self.winners.default = str(giveaway.winner_count)
+
+    async def on_submit(self, interaction: discord.Interaction) -> None:
+        if interaction.guild is None or interaction.user.id != self.owner_id:
+            return await _reply(interaction, "Only the member who opened this panel can use it.")
+        if not _manager(interaction):
+            return await _reply(interaction, "Only server managers can edit giveaways.")
+        duration_minutes: Optional[int] = None
+        time_text = str(self.time_left.value or "").strip()
+        if time_text:
+            duration_minutes = parse_duration_minutes(time_text)
+            if duration_minutes is None:
+                return await _reply(interaction, "That time didn't parse. Use minutes like 90, or 2h, or 1d — or leave it blank to keep the end time. Nothing was changed.")
+        prize_text = str(self.prize.value or "").strip()
+        winners_text = str(self.winners.value or "").strip()
+        try:
+            result = await edit_giveaway(
+                self.giveaway.giveaway_id,
+                editor_id=int(interaction.user.id),
+                prize=prize_text or None,
+                winner_count=winners_text or None,
+                duration_minutes=duration_minutes,
+            )
+        except GiveawayUnavailable:
+            return await _reply(interaction, "Giveaway storage is not ready yet, so this giveaway wasn't edited.")
+        if not result.edited or result.giveaway is None:
+            return await _reply(interaction, result.message)
+        updated = result.giveaway
+        changes = ""
+        if updated.edit_history:
+            changes = "; ".join(str(c) for c in (updated.edit_history[-1].get("changes") or []))
+        entries: Optional[int] = None
+        try:
+            entries = await count_entries(updated.giveaway_id)
+        except GiveawayUnavailable:
+            entries = None
+        await _refresh_entry_message(interaction, updated, entries)
+        entry_note = f" Entries are unchanged ({entries} entered)." if entries is not None else " Entries are unchanged."
+        await _reply(
+            interaction,
+            f"✅ Giveaway updated: **{updated.prize}** — {changes}.{entry_note}",
+            embed=await _panel_embed(interaction.guild, interaction.guild.id),
+            view=GiveawaysPanelView(owner_id=self.owner_id),
+        )
+
+
+async def _refresh_entry_message(interaction: discord.Interaction, giveaway: Giveaway, entries: Optional[int]) -> None:
+    """Best-effort refresh of the public entry message after an edit,
+    so the prize / winner count / end time members see match the
+    stored giveaway. A deleted message or missing channel never
+    blocks the edit itself (the edit is already saved)."""
+    if not giveaway.message_id or entries is None:
+        return
+    guild = interaction.guild
+    channel = guild.get_channel(int(giveaway.channel_id)) if guild is not None and hasattr(guild, "get_channel") else None
+    if channel is None or not hasattr(channel, "fetch_message"):
+        return
+    try:
+        message = await channel.fetch_message(int(giveaway.message_id))
+        await message.edit(
+            embed=build_giveaway_embed(giveaway, entries),
+            view=GiveawayEnterView(giveaway.giveaway_id),
+            allowed_mentions=discord.AllowedMentions.none(),
+        )
+    except Exception:
+        pass
+
+
 def _giveaway_pick_view(*, owner_id: int, action: str, giveaways: list[Giveaway]) -> DankPickerView:
     """The house picker listing giveaways for an End or Reroll press."""
 
@@ -430,6 +539,17 @@ def _giveaway_pick_view(*, owner_id: int, action: str, giveaways: list[Giveaway]
             return await _reply(interaction, "Only server managers can manage giveaways.")
         giveaway_id = int(value)
         bot = getattr(interaction, "client", None)
+        if action == "edit":
+            try:
+                giveaway = await get_giveaway(giveaway_id)
+            except GiveawayUnavailable:
+                return await _reply(interaction, "Giveaway storage is not ready yet.")
+            if giveaway is None:
+                return await _reply(interaction, "That giveaway could not be found.")
+            if giveaway.status == "ended":
+                return await _reply(interaction, "This giveaway has already ended and its winners have been drawn, so it can't be edited. Start a new giveaway instead.")
+            await interaction.response.send_modal(EditGiveawayModal(owner_id=int(interaction.user.id), giveaway=giveaway))
+            return
         if action == "end":
             finished = await draw_giveaway(bot, giveaway_id)
             if finished is None:
@@ -448,7 +568,7 @@ def _giveaway_pick_view(*, owner_id: int, action: str, giveaways: list[Giveaway]
         make_choice(
             g.prize or "Giveaway",
             str(g.giveaway_id),
-            description=("Ends " + g.ends_at.strftime("%b %d %H:%M UTC")) if action == "end" and isinstance(g.ends_at, datetime) else ("Reroll this giveaway" if action == "reroll" else "End this giveaway now"),
+            description=("Ends " + g.ends_at.strftime("%b %d %H:%M UTC")) if action in ("end", "edit") and isinstance(g.ends_at, datetime) else ("Reroll this giveaway" if action == "reroll" else "End this giveaway now"),
             emoji="🎉",
         )
         for g in giveaways[:25]
@@ -504,6 +624,20 @@ class GiveawaysPanelView(discord.ui.View):
         if not finished:
             return await _reply(interaction, "No finished giveaway to reroll yet.")
         await _reply(interaction, "Pick the finished giveaway to reroll:", view=_giveaway_pick_view(owner_id=self.owner_id, action="reroll", giveaways=finished))
+
+    @discord.ui.button(label="Edit a Giveaway", emoji="✏️", style=discord.ButtonStyle.primary, row=1)
+    async def edit_button(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
+        if not _manager(interaction):
+            return await _reply(interaction, "Only server managers can edit giveaways.")
+        try:
+            active = await list_giveaways(interaction.guild.id, status=STATUS_ACTIVE, limit=25)
+            scheduled = await list_giveaways(interaction.guild.id, status=STATUS_SCHEDULED, limit=25)
+        except GiveawayUnavailable:
+            return await _reply(interaction, "Giveaway storage is not ready yet.")
+        editable = [*active, *scheduled]
+        if not editable:
+            return await _reply(interaction, "No live giveaway to edit right now. A giveaway whose winners have been drawn can't be edited.")
+        await _reply(interaction, "Pick the live giveaway to edit — its entries stay exactly as they are:", view=_giveaway_pick_view(owner_id=self.owner_id, action="edit", giveaways=editable))
 
     @discord.ui.button(label="Refresh", emoji="📋", style=discord.ButtonStyle.secondary, row=1)
     async def refresh_button(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:

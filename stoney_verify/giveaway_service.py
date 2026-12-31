@@ -42,6 +42,19 @@ Deepening Slice 4 (2026-12-31) adds, all optional and set at creation:
   until the worker claims the start, posts the entry message, and
   flips it to ``active``. Its end time counts from the start.
 * Winners cap raised 20 -> 50 (Dyno parity).
+
+Remainders R1 (2026-12-31) adds **edit-after-publish**: a manager can
+change the prize, the winner count, or the end time of a giveaway
+that has not been drawn yet (active or scheduled). Entries are never
+touched by an edit. Every edit appends one entry to the giveaway's
+``edit_history`` (JSONB list, newest last), which the panel shows.
+An ended giveaway refuses edits — its winners are already drawn.
+The edit is one conditional UPDATE under a row lock in the same
+transaction, so it races safely with the draw worker's atomic
+active -> ended claim: whichever lands first wins, and the other
+side sees the new state. The end time lives on the same row the
+worker reads for due draws, so an edited end time is picked up by
+the existing worker — there is no second scheduler.
 """
 
 import asyncio
@@ -64,6 +77,12 @@ MAX_PRIZE_LENGTH = 200
 MAX_BONUS_ENTRIES = 10
 MAX_IGNORED_ROLES = 25
 MAX_MIN_LEVEL = 1000
+MAX_EDIT_HISTORY = 25
+
+EDIT_ENDED_MESSAGE = (
+    "This giveaway has already ended and its winners have been drawn, "
+    "so it can't be edited. Start a new giveaway instead."
+)
 
 STATUS_ACTIVE = "active"
 STATUS_ENDED = "ended"
@@ -183,6 +202,115 @@ def clamp_min_level(value: Any) -> int:
     except (TypeError, ValueError):
         return 0
     return max(0, min(MAX_MIN_LEVEL, number))
+
+
+def clean_edit_history(value: Any) -> tuple[dict[str, Any], ...]:
+    """Parse the stored edit-history list (JSONB or in-memory).
+
+    Each entry keeps ``editor_id`` (int), ``edited_at`` (ISO text)
+    and ``changes`` (list of plain-words change strings). Junk is
+    dropped, never guessed at; the list is capped at the newest
+    ``MAX_EDIT_HISTORY`` entries."""
+    if isinstance(value, str):
+        try:
+            value = json.loads(value) if value.strip() else []
+        except ValueError:
+            return ()
+    if not isinstance(value, (list, tuple)):
+        return ()
+    cleaned: list[dict[str, Any]] = []
+    for item in value:
+        if not isinstance(item, Mapping):
+            continue
+        try:
+            editor_id = int(item.get("editor_id") or 0)
+        except (TypeError, ValueError):
+            editor_id = 0
+        changes = [str(c) for c in (item.get("changes") or []) if str(c).strip()]
+        if not changes:
+            continue
+        cleaned.append({
+            "editor_id": editor_id,
+            "edited_at": str(item.get("edited_at") or ""),
+            "changes": changes,
+        })
+    return tuple(cleaned[-MAX_EDIT_HISTORY:])
+
+
+def _format_end(value: Any) -> str:
+    return value.strftime("%b %d %H:%M UTC") if isinstance(value, datetime) else str(value or "")
+
+
+@dataclass(frozen=True)
+class EditPlan:
+    allowed: bool
+    message: str
+    prize: str = ""
+    winner_count: int = 0
+    ends_at: Optional[datetime] = None
+    changes: tuple[str, ...] = ()
+
+
+def plan_giveaway_edit(
+    giveaway: "Giveaway",
+    *,
+    prize: Any = None,
+    winner_count: Any = None,
+    ends_at: Optional[datetime] = None,
+    now: Optional[datetime] = None,
+) -> EditPlan:
+    """Pure edit validation for one not-yet-drawn giveaway.
+
+    ``None`` for a field means "leave it as it is". Anything invalid
+    refuses the whole edit with a plain-words message and changes
+    nothing — edits are never silently clamped. The winner count
+    must stay within 1..MAX_WINNERS and never below the number of
+    winners already drawn."""
+    if giveaway.status == STATUS_ENDED:
+        return EditPlan(False, EDIT_ENDED_MESSAGE)
+    if giveaway.status not in (STATUS_ACTIVE, STATUS_SCHEDULED):
+        return EditPlan(False, "This giveaway can't be edited in its current state.")
+    moment = now or datetime.now(timezone.utc)
+    changes: list[str] = []
+    new_prize = giveaway.prize
+    if prize is not None:
+        cleaned = clean_prize(prize)
+        if not cleaned:
+            return EditPlan(False, "Give the giveaway a prize first — the prize can't be blank.")
+        if cleaned != giveaway.prize:
+            changes.append(f"Prize: {giveaway.prize} → {cleaned}")
+            new_prize = cleaned
+    new_winners = int(giveaway.winner_count)
+    if winner_count is not None:
+        parsed: Optional[int] = None
+        if isinstance(winner_count, bool):
+            parsed = None
+        elif isinstance(winner_count, int):
+            parsed = winner_count
+        else:
+            try:
+                parsed = int(str(winner_count).strip())
+            except (TypeError, ValueError):
+                parsed = None
+        if parsed is None or parsed < MIN_WINNERS or parsed > MAX_WINNERS:
+            return EditPlan(False, f"The winner count must be a whole number between {MIN_WINNERS} and {MAX_WINNERS}. Nothing was changed.")
+        if parsed < len(giveaway.winners):
+            return EditPlan(False, f"The winner count can't go below the {len(giveaway.winners)} winner(s) already drawn. Nothing was changed.")
+        if parsed != new_winners:
+            changes.append(f"Winners: {new_winners} → {parsed}")
+            new_winners = parsed
+    new_ends = giveaway.ends_at
+    if ends_at is not None:
+        if giveaway.status == STATUS_SCHEDULED and giveaway.starts_at is not None and ends_at <= giveaway.starts_at:
+            return EditPlan(False, "The new end time must be after this giveaway starts. Nothing was changed.")
+        if giveaway.status == STATUS_ACTIVE and ends_at <= moment:
+            return EditPlan(False, "The new end time must be in the future — give a time from now, like 30, 2h, or 1d. Nothing was changed.")
+        if ends_at != giveaway.ends_at:
+            changes.append(f"End time: {_format_end(giveaway.ends_at)} → {_format_end(ends_at)}")
+            new_ends = ends_at
+    if not changes:
+        return EditPlan(False, "Nothing changed — change the prize, the winner count, or the time left first.")
+    return EditPlan(True, "Giveaway updated.", prize=new_prize, winner_count=new_winners, ends_at=new_ends, changes=tuple(changes))
 
 
 def entry_weight(bonus_entries: Mapping[int, int], member_role_ids: Sequence[int]) -> int:
@@ -328,6 +456,7 @@ class Giveaway:
     dm_winners: bool = True
     starts_at: Optional[datetime] = None
     min_level: int = 0
+    edit_history: tuple[Mapping[str, Any], ...] = ()
 
 
 def _row_to_giveaway(row: Any) -> Giveaway:
@@ -351,6 +480,7 @@ def _row_to_giveaway(row: Any) -> Giveaway:
         dm_winners=row[16] is not False,
         starts_at=row[17],
         min_level=clamp_min_level(row[18]),
+        edit_history=clean_edit_history(row[19]) if len(row) > 19 else (),
     )
 
 
@@ -358,7 +488,7 @@ _COLUMNS = (
     "giveaway_id, guild_id, channel_id, message_id, host_id, prize, "
     "winner_count, required_role_id, ends_at, status, winners, "
     "created_at, ended_at, ignored_role_ids, bonus_entries, "
-    "winner_role_id, dm_winners, starts_at, min_level"
+    "winner_role_id, dm_winners, starts_at, min_level, edit_history"
 )
 
 
@@ -599,6 +729,77 @@ def _replace_winners_sync(giveaway_id: int, winners: Sequence[int]) -> Optional[
         raise GiveawayUnavailable("giveaway storage not ready") from exc
 
 
+@dataclass(frozen=True)
+class EditResult:
+    giveaway: Optional[Giveaway]
+    edited: bool
+    message: str
+
+
+def _edit_giveaway_sync(
+    giveaway_id: int,
+    *,
+    editor_id: int,
+    prize: Any = None,
+    winner_count: Any = None,
+    duration_minutes: Any = None,
+    now: Optional[datetime] = None,
+) -> EditResult:
+    """Apply one edit to a not-yet-drawn giveaway, atomically.
+
+    The row is locked (``for update``) and re-checked inside the
+    transaction, then written with a conditional UPDATE that still
+    requires a not-drawn status — so an edit can never land on a
+    giveaway the draw worker has just claimed, and the worker (which
+    reads ``ends_at`` from this same row on its next pass) is the
+    only scheduler involved. Entries are never touched."""
+    moment = now or datetime.now(timezone.utc)
+    try:
+        with _connect() as db, db.cursor() as cur:
+            cur.execute(
+                f"select {_COLUMNS} from {GIVEAWAYS_TABLE} where giveaway_id=%s for update",
+                (int(giveaway_id),),
+            )
+            row = cur.fetchone()
+            if row is None:
+                return EditResult(None, False, "This giveaway could not be found.")
+            current = _row_to_giveaway(row)
+            ends_at: Optional[datetime] = None
+            if duration_minutes is not None:
+                try:
+                    minutes = int(duration_minutes)
+                except (TypeError, ValueError):
+                    minutes = 0
+                if minutes < MIN_DURATION_MINUTES or minutes > MAX_DURATION_MINUTES:
+                    return EditResult(current, False, "The time left must be between 1 minute and 30 days — like 30, 2h, or 1d. Nothing was changed.")
+                base = current.starts_at if (current.status == STATUS_SCHEDULED and current.starts_at is not None) else moment
+                ends_at = base + timedelta(minutes=minutes)
+            plan = plan_giveaway_edit(current, prize=prize, winner_count=winner_count, ends_at=ends_at, now=moment)
+            if not plan.allowed:
+                return EditResult(current, False, plan.message)
+            entry = {
+                "editor_id": int(editor_id),
+                "edited_at": moment.isoformat(),
+                "changes": list(plan.changes),
+            }
+            history = [dict(item) for item in current.edit_history] + [entry]
+            history = history[-MAX_EDIT_HISTORY:]
+            cur.execute(
+                f"update {GIVEAWAYS_TABLE} set prize=%s, winner_count=%s, ends_at=%s, edit_history=%s::jsonb "
+                f"where giveaway_id=%s and status in (%s, %s) returning {_COLUMNS}",
+                (plan.prize, plan.winner_count, plan.ends_at, json.dumps(history),
+                 int(giveaway_id), STATUS_ACTIVE, STATUS_SCHEDULED),
+            )
+            updated = cur.fetchone()
+            if updated is None:  # the draw claimed it first
+                return EditResult(current, False, EDIT_ENDED_MESSAGE)
+            return EditResult(_row_to_giveaway(updated), True, plan.message)
+    except GiveawayUnavailable:
+        raise
+    except Exception as exc:
+        raise GiveawayUnavailable("giveaway storage not ready") from exc
+
+
 async def create_giveaway(
     guild_id: int, channel_id: int, host_id: int, prize: str,
     winner_count: int, required_role_id: int, ends_at: datetime,
@@ -658,6 +859,22 @@ async def replace_winners(giveaway_id: int, winners: Sequence[int]) -> Optional[
     return await asyncio.to_thread(_replace_winners_sync, int(giveaway_id), list(winners))
 
 
+async def edit_giveaway(
+    giveaway_id: int,
+    *,
+    editor_id: int,
+    prize: Any = None,
+    winner_count: Any = None,
+    duration_minutes: Any = None,
+    now: Optional[datetime] = None,
+) -> EditResult:
+    return await asyncio.to_thread(
+        _edit_giveaway_sync, int(giveaway_id), editor_id=int(editor_id),
+        prize=prize, winner_count=winner_count,
+        duration_minutes=duration_minutes, now=now,
+    )
+
+
 def ends_at_from_now(minutes: int, *, now: Optional[datetime] = None) -> datetime:
     base = now or datetime.now(timezone.utc)
     return base + timedelta(minutes=max(MIN_DURATION_MINUTES, min(MAX_DURATION_MINUTES, int(minutes))))
@@ -668,13 +885,17 @@ __all__ = [
     "MAX_DURATION_MINUTES", "MAX_IGNORED_ROLES", "MAX_MIN_LEVEL",
     "MAX_PRIZE_LENGTH",
     "MAX_WINNERS", "MIN_DURATION_MINUTES", "MIN_WINNERS", "STATUS_ACTIVE",
-    "STATUS_ENDED", "STATUS_SCHEDULED", "EntryDecision", "Giveaway",
+    "STATUS_ENDED", "STATUS_SCHEDULED", "EDIT_ENDED_MESSAGE", "EditPlan",
+    "EditResult", "EntryDecision", "Giveaway",
     "GiveawayUnavailable",
-    "add_entry", "claim_start", "clean_bonus_entries", "clean_prize",
+    "add_entry", "claim_start", "clean_bonus_entries", "clean_edit_history",
+    "clean_prize",
     "clean_role_ids", "clamp_min_level", "clamp_winner_count", "count_entries",
-    "create_giveaway", "due_giveaways", "due_starts", "ends_at_from_now",
+    "create_giveaway", "due_giveaways", "due_starts", "edit_giveaway",
+    "ends_at_from_now",
     "entry_decision", "entry_weight",
     "finish_giveaway", "get_giveaway", "giveaways_ready_sync", "has_entry",
     "list_entries", "list_giveaways", "parse_duration_minutes", "parse_role_id",
+    "plan_giveaway_edit",
     "pick_winners", "pick_winners_weighted", "replace_winners", "set_message_id",
 ]
