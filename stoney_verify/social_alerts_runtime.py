@@ -28,8 +28,11 @@ from .social_alerts_service import (
     FeedItem,
     SocialAlertsUnavailable,
     format_alert,
+    format_stream_ended,
+    parse_bluesky_feed,
     parse_feed,
     process_feed_items,
+    process_twitch_items,
     record_feed_failure_sync,
     settings_from_config,
     twitch_configured,
@@ -111,8 +114,20 @@ async def fetch_twitch_items(login: str) -> list[FeedItem]:
             item_id=f"twitch-stream-{stream_id}",
             title=label,
             link=f"https://www.twitch.tv/{login}",
+            game=game,
         ))
     return items
+
+
+async def fetch_bluesky_items(feed_url: str) -> tuple[str, list[FeedItem]]:
+    """Fetch + parse one Bluesky author feed (key-free public API)."""
+    async with aiohttp.ClientSession(timeout=_FETCH_TIMEOUT) as session:
+        async with session.get(feed_url, headers={"User-Agent": _USER_AGENT}) as response:
+            if response.status != 200:
+                raise ValueError(f"feed returned HTTP {response.status}")
+            payload = await response.json(content_type=None)
+    parsed = parse_bluesky_feed(payload)
+    return parsed.title, parsed.items
 
 
 async def _poll_one(bot: Any, follow: dict[str, Any]) -> None:
@@ -143,6 +158,8 @@ async def _poll_one(bot: Any, follow: dict[str, Any]) -> None:
                 )
                 return
             items = await fetch_twitch_items(str(follow["source_key"]))
+        elif source_type == "bluesky":
+            feed_title, items = await fetch_bluesky_items(str(follow["feed_url"]))
         else:
             feed_title, items = await fetch_feed_items(str(follow["feed_url"]))
     except Exception as exc:
@@ -156,14 +173,53 @@ async def _poll_one(bot: Any, follow: dict[str, Any]) -> None:
         return
 
     display = str(follow.get("display_name") or feed_title or follow["source_key"])
+    template = str(follow.get("alert_template") or "")
+    ping_role_id = int(follow.get("ping_role_id") or 0)
+    # Only the follow's own ping role may ever be mentioned — never
+    # @everyone/@here, and no other roles.
+    mentions = discord.AllowedMentions(
+        everyone=False, roles=[discord.Object(id=ping_role_id)] if ping_role_id else False,
+    )
 
     async def _send(item: FeedItem) -> None:
         # The real Discord send: if it raises, the claim core releases
         # the item's claim so it is retried next poll, never marked seen.
         await channel.send(
-            format_alert(display, item),
-            allowed_mentions=discord.AllowedMentions.none(),
+            format_alert(display, item, template=template, ping_role_id=ping_role_id),
+            allowed_mentions=mentions,
         )
+
+    if source_type == "twitch":
+        async def _send_twitch(item: FeedItem) -> int | None:
+            message = await channel.send(
+                format_alert(display, item, template=template, ping_role_id=ping_role_id),
+                allowed_mentions=mentions,
+            )
+            return int(message.id)
+
+        async def _edit_twitch(message_id: int, item: FeedItem, ended: bool) -> None:
+            try:
+                message = await channel.fetch_message(int(message_id))
+            except Exception:
+                return  # alert message is gone; nothing to update
+            text = (
+                format_stream_ended(display, item) if ended else
+                format_alert(display, item, template=template, ping_role_id=ping_role_id)
+            )
+            await message.edit(content=text, allowed_mentions=discord.AllowedMentions.none())
+
+        async def _delete_twitch(message_id: int) -> None:
+            try:
+                message = await channel.fetch_message(int(message_id))
+                await message.delete()
+            except Exception:
+                return  # already gone
+
+        await process_twitch_items(
+            follow, items, send=_send_twitch, edit=_edit_twitch,
+            delete=_delete_twitch, channel_id=int(channel.id),
+        )
+        return
 
     outcome = await process_feed_items(follow, items, _send, feed_title=feed_title)
     if outcome.send_failed:
@@ -206,4 +262,7 @@ def start_social_alerts_worker(bot: Any) -> asyncio.Task[None]:
     return _TASK
 
 
-__all__ = ["fetch_feed_items", "fetch_twitch_items", "start_social_alerts_worker"]
+__all__ = [
+    "fetch_bluesky_items", "fetch_feed_items", "fetch_twitch_items",
+    "start_social_alerts_worker",
+]
