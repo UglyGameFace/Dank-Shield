@@ -504,12 +504,14 @@ async def _main_payload(guild: discord.Guild) -> tuple[discord.Embed, discord.ui
 
     started = bool(state.setup_choice)
     ready = bool(total and done >= total)
-    completed = bool(ready and state.completed)
     issues = [line for line in str(progress).splitlines() if line.startswith(("⚠️", "🚫", "❌"))]
 
     # Status and next step come from the one shared setup-phase
     # derivation, so this panel can never disagree with home/Check
-    # about what state this server's setup is in.
+    # about what state this server's setup is in. The view's completed
+    # state comes from the same phase: a fully configured server gets
+    # the summary as its primary action, and the guided test stays
+    # available under Check Configuration as an optional walkthrough.
     phase = setup_phase(
         started=started,
         done=done,
@@ -517,6 +519,7 @@ async def _main_payload(guild: discord.Guild) -> tuple[discord.Embed, discord.ui
         completed=bool(state.completed),
         next_step=str(next_step or ""),
     )
+    completed = bool(phase.is_complete)
     status = phase.status_label
     next_text = phase.next_step
 
@@ -1173,8 +1176,10 @@ async def _finish(
     embed = discord.Embed(
         title="✅ Setup Finished",
         description=(
-            "The enabled features were confirmed. Future setup changes "
-            "automatically return this server to **Ready for real testing**."
+            "The enabled features were confirmed. Setup counts as "
+            "complete while every required item stays configured — if "
+            "one is removed, Home and Setup will name exactly what is "
+            "missing."
         ),
         color=discord.Color.green(),
     )

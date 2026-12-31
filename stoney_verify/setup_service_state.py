@@ -117,21 +117,47 @@ class SetupServiceState:
 # ---------------------------------------------------------------------------
 # Setup phase — the ONE setup-state vocabulary every surface shares.
 #
-# Setup state is a phase, not a flag: a server can have every required
-# item done and still not be "finished" (the guided test has not been
-# run / the finish step has not been pressed). Before 2026-12-27 the
-# home/Check surfaces read only the ``setup_completed`` flag and called
-# that state "Setup isn't finished yet" with a "Finish setup" route
-# button, while the Setup panel called the same state "Ready for real
-# testing" and offered "Start Guided Test" — two panels contradicting
-# each other in the same server at the same moment. Every surface that
-# states setup state (Setup panel, staff home, Check, and any route
-# button pointing at Setup) must derive its status label, next step,
-# and primary action label from ``setup_phase`` so they cannot drift.
+# Setup state is a phase, not a flag, and the phase is derived from
+# VERIFIED CONFIGURATION: ``done``/``total`` come from the Setup panel's
+# ``_setup_progress``, which checks that each required item is actually
+# present in the saved configuration (plan chosen, feature roles and
+# channels set, bot permissions granted). When every required item is
+# verified present, the server IS set up and the phase is "complete".
+#
+# Until 2026-12-31 the phase additionally required the
+# ``setup_completed`` flag, which only the guided test's Finish press
+# writes after a staff member attests every enabled flow — so the
+# attestation, not the configuration, was the gate. A production
+# server ran tickets, ID verify, SpamGuard and logs live for weeks
+# while home still announced "1 thing needs you / Ready for real
+# testing · 0 of 4 flows confirmed", because the checklist had never
+# been marked; the flag is also fragile (custom-service saves rewrite
+# it to False — that server's record held a ``setup_completed_at``
+# timestamp with the flag false). Owner order 2026-12-31: completion derives from configuration
+# truth. The guided test remains inside Setup as an optional
+# walkthrough; finishing it is still recorded (``setup_completed`` /
+# ``setup_completed_at`` via ``mark_setup_completed``) but no longer
+# changes the phase, and an unconfirmed flow never surfaces as "needs
+# attention" for a configured feature. A feature that is enabled but
+# missing a required piece still lands in "in_progress", whose next
+# step names the exact missing piece.
+#
+# Before 2026-12-27 the home/Check surfaces read only the
+# ``setup_completed`` flag and called that state "Setup isn't finished
+# yet" with a "Finish setup" route button, while the Setup panel
+# called the same state "Ready for real testing" and offered "Start
+# Guided Test" — two panels contradicting each other in the same
+# server at the same moment. Every surface that states setup state
+# (Setup panel, staff home, Check, and any route button pointing at
+# Setup) must derive its status label, next step, and primary action
+# label from ``setup_phase`` so they cannot drift.
 # ---------------------------------------------------------------------------
 
 SETUP_PHASE_NOT_STARTED = "not_started"
 SETUP_PHASE_IN_PROGRESS = "in_progress"
+# Retained for compatibility with older imports. ``setup_phase`` no
+# longer produces this phase: since 2026-12-31 a fully configured
+# server is simply complete (see the phase notes above).
 SETUP_PHASE_READY_FOR_TESTING = "ready_for_testing"
 SETUP_PHASE_COMPLETE = "complete"
 
@@ -169,9 +195,15 @@ def setup_phase(
 
     ``started`` = a setup plan was chosen (``SetupServiceState.setup_choice``);
     ``done``/``total`` = required-item progress (the Setup panel's
-    ``_setup_progress``); ``completed`` = the finished flag
-    (``SetupServiceState.completed``). ``next_step`` is only used for the
-    in-progress phase, where the concrete next item comes from progress.
+    ``_setup_progress`` — verified configuration, not self-report);
+    ``completed`` = the guided-test finish record
+    (``SetupServiceState.completed``). Since 2026-12-31 ``completed``
+    no longer gates the phase: when every required item is verified
+    present the setup is complete, whether or not anyone ran the
+    optional guided-test walkthrough. The parameter stays so existing
+    callers keep passing the record through the one derivation.
+    ``next_step`` is only used for the in-progress phase, where the
+    concrete next item comes from progress.
     """
 
     done = max(0, int(done or 0))
@@ -186,21 +218,12 @@ def setup_phase(
             done=done,
             total=total,
         )
-    if ready and completed:
+    if ready:
         return SetupPhase(
             phase=SETUP_PHASE_COMPLETE,
             status_label="Setup complete",
             next_step="Choose a section below whenever you need to change something.",
             primary_action_label=SETUP_ACTION_SUMMARY,
-            done=done,
-            total=total,
-        )
-    if ready:
-        return SetupPhase(
-            phase=SETUP_PHASE_READY_FOR_TESTING,
-            status_label="Ready for real testing",
-            next_step="Test each enabled feature in Discord, then finish setup.",
-            primary_action_label=SETUP_ACTION_TEST,
             done=done,
             total=total,
         )

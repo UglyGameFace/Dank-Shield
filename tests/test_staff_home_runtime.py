@@ -15,7 +15,12 @@ from stoney_verify.tickets_new import repository as tickets
 
 
 def _phase_for(setup_done):
-    """Translate the old flag fixture into the shared setup phase."""
+    """Translate the old flag fixture into the shared setup phase.
+
+    "Not done" now means genuinely incomplete configuration (an
+    in-progress phase): since 2026-12-31 an all-items-done phase is
+    complete whether or not the guided-test finish was ever pressed.
+    """
 
     from stoney_verify.setup_service_state import setup_phase
 
@@ -23,7 +28,13 @@ def _phase_for(setup_done):
         return None
     if setup_done:
         return setup_phase(started=True, done=10, total=10, completed=True)
-    return setup_phase(started=True, done=10, total=10, completed=False)
+    return setup_phase(
+        started=True,
+        done=4,
+        total=10,
+        completed=False,
+        next_step="Pick the staff role.",
+    )
 
 
 def _status(**overrides) -> home_status.HomeStatus:

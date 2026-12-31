@@ -1048,7 +1048,6 @@ async def _product_main_setup_payload(
     state = service_state_from_config(cfg)
     started = bool(state.setup_choice)
     ready = bool(total and done >= total)
-    completed = bool(ready and state.completed)
     issues = [
         line.strip()
         for line in str(progress_text or "").splitlines()
@@ -1066,6 +1065,10 @@ async def _product_main_setup_payload(
         completed=bool(state.completed),
         next_step=str(next_step or ""),
     )
+    # The view's completed state derives from the same phase, so this
+    # fallback presentation can never disagree with the compact panel
+    # or home/Check about whether this server is set up.
+    completed = bool(phase.is_complete)
     status = phase.status_label
     recommended = phase.next_step
 
@@ -2272,7 +2275,7 @@ async def _finish_setup(interaction: discord.Interaction) -> None:
     embed.add_field(
         name="Changing Something Later",
         value=(
-            "Any future setup edit automatically changes this server back to **Ready for real testing** until you test and finish it again."
+            "Setup counts as complete while every required item stays configured. Remove a required piece and Home and Setup will name exactly what is missing — no re-testing is required."
         ),
         inline=False,
     )

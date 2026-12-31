@@ -53,7 +53,15 @@ def _status(**overrides) -> home_status.HomeStatus:
     elif setup_done:
         phase = setup_phase(started=True, done=10, total=10, completed=True)
     else:
-        phase = setup_phase(started=True, done=10, total=10, completed=False)
+        # Genuinely incomplete configuration. (An all-items-done phase
+        # is complete since 2026-12-31, finished flag or not.)
+        phase = setup_phase(
+            started=True,
+            done=4,
+            total=10,
+            completed=False,
+            next_step="Pick the staff role.",
+        )
     return home_status.HomeStatus(setup=phase, **values)
 
 
@@ -138,10 +146,9 @@ def test_attention_is_text_and_never_changes_the_controls() -> None:
     )
     needs = next(f for f in embed.fields if f.name == "Needs attention")
     assert "press 🩺 Check" in needs.value
-    # One shared setup vocabulary (2026-12-27 consistency fix): the
-    # all-items-done, not-yet-finished state is "Ready for real testing"
-    # on every surface, never "isn't finished".
-    assert "Ready for real testing" in needs.value
+    # One shared setup vocabulary: a genuinely incomplete setup names
+    # its remaining count on every surface, in the phase's own words.
+    assert "6 required items left" in needs.value
 
 
 def test_every_home_route_key_is_a_registered_feature() -> None:
@@ -267,13 +274,13 @@ def test_check_panel_reports_blockers_and_attention_with_fix_routes(monkeypatch)
         embed = payload["embed"]
         assert "Some things need attention" in embed.description
         assert "duplicate custom_id" in embed.description
-        assert "Ready for real testing" in embed.description
+        assert "6 required items left" in embed.description
 
         check_view = payload["view"]
         fix = _button(check_view, "dank:home:check:fix:setup_center:v1")
         # The route button names the Setup home's real primary control
         # for this phase — the action the user will actually find.
-        assert fix.label == "Start Guided Test"
+        assert fix.label == "Continue Setup"
         press = _interaction()
         await fix.callback(press)
         assert press.response.done

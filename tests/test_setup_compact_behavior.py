@@ -87,7 +87,11 @@ def test_compact_home_uses_one_status_field_and_one_direct_area_picker(
         for child in view.children
         if isinstance(child, discord.ui.Button)
     ]
-    assert "Start Guided Test" in button_text
+    # Fully configured (4/4) is complete since 2026-12-31, even with
+    # completed=False: the summary leads, and the guided test is an
+    # optional walkthrough behind Check Configuration, not the primary.
+    assert "View Setup Summary" in button_text
+    assert "Start Guided Test" not in button_text
     assert "Test Features" not in button_text
 
 

@@ -13,11 +13,7 @@ from typing import Any, Awaitable, Callable, Optional, TypeVar
 
 import discord
 
-from ..setup_service_state import (
-    SETUP_ACTION_TEST,
-    SETUP_PHASE_READY_FOR_TESTING,
-    SetupPhase,
-)
+from ..setup_service_state import SetupPhase
 
 T = TypeVar("T")
 
@@ -46,22 +42,15 @@ class HomeStatus:
     protection: Optional[str] = None
     open_tickets: Optional[int] = None
     pending_verification: Optional[int] = None
-    # Guided-test progress for the ready_for_testing phase, read from
-    # the same durable record the guided test writes (guild config's
-    # setup_guided_test_confirmed, intersected with the flows the
-    # guild's current feature set requires). Zero/empty when unknown.
-    setup_flows_total: int = 0
-    setup_flows_confirmed_count: int = 0
-    setup_remaining_flow_labels: tuple[str, ...] = ()
-
     @property
     def setup_done(self) -> Optional[bool]:
         """Derived completion: True only in the complete phase.
 
-        Setup state is a phase (see ``setup_service_state.setup_phase``),
-        never the raw ``setup_completed`` flag on its own — a server with
-        every required item done but the guided test not yet run is
-        "Ready for real testing", not "not finished".
+        Setup state is a phase (see ``setup_service_state.setup_phase``)
+        derived from verified configuration — a server with every
+        required item configured is complete, whether or not the
+        optional guided test was ever run, and a server missing a
+        required item is not complete no matter what was attested.
         """
 
         if self.setup is None:
@@ -87,48 +76,20 @@ class HomeStatus:
         items: list[AttentionItem] = []
         if self.setup is not None and not self.setup.is_complete:
             # Same words the Setup panel itself uses for this phase
-            # (setup_phase is the one source). In ready_for_testing the
-            # item also carries the guided-test progress the Setup
-            # surfaces show, and its button goes straight to the panel
-            # that resolves it — the guided test at the first
-            # unconfirmed flow, or Finish Setup once every flow is
-            # confirmed — never back to a panel that cannot close it.
-            if (
-                self.setup.phase == SETUP_PHASE_READY_FOR_TESTING
-                and self.setup_flows_total
-            ):
-                base = f"Setup — {self.setup.status_label}: {self.setup.next_step}"
-                if not self.setup_remaining_flow_labels:
-                    items.append(
-                        AttentionItem(
-                            base
-                            + f" Guided test: all {self.setup_flows_total} flows "
-                            "confirmed — press Finish Setup to finish.",
-                            "setup_finish",
-                            "Finish Setup",
-                        )
-                    )
-                else:
-                    items.append(
-                        AttentionItem(
-                            base
-                            + f" Guided test: {self.setup_flows_confirmed_count} of "
-                            f"{self.setup_flows_total} flows confirmed. "
-                            "Still to confirm: "
-                            + ", ".join(self.setup_remaining_flow_labels)
-                            + ".",
-                            "setup_guided_test",
-                            SETUP_ACTION_TEST,
-                        )
-                    )
-            else:
-                items.append(
-                    AttentionItem(
-                        f"Setup — {self.setup.status_label}: {self.setup.next_step}",
-                        "setup_center",
-                        self.setup.primary_action_label,
-                    )
+            # (setup_phase is the one source). A non-complete phase is
+            # always a genuine gap — no plan chosen, or a required item
+            # missing — and next_step names the exact piece, so this
+            # item is always actionable truth. A fully configured
+            # server is in the complete phase, so the guided test's
+            # optional checklist can never appear here (2026-12-31:
+            # it previously nagged fully configured servers forever).
+            items.append(
+                AttentionItem(
+                    f"Setup — {self.setup.status_label}: {self.setup.next_step}",
+                    "setup_center",
+                    self.setup.primary_action_label,
                 )
+            )
         if self.pending_verification:
             count = int(self.pending_verification)
             people = "person is" if count == 1 else "people are"
@@ -210,48 +171,26 @@ async def load_home_status(
 
         return len(await list_open_tickets_for_guild(guild_id=int(guild.id)))
 
-    async def load_setup_phase(cfg: Any) -> Optional[tuple[SetupPhase, int, int, tuple[str, ...]]]:
+    async def load_setup_phase(cfg: Any) -> Optional[SetupPhase]:
         # The Setup panel's own progress computation, fed through the one
         # shared phase derivation — home/Check must never restate setup
-        # state from the finished flag alone. Guided-test progress comes
-        # from the same durable record and required-flow derivation the
-        # guided test itself uses, so Check names the same remaining
-        # flows the test panel names.
+        # state from the finished flag alone. The phase derives from
+        # verified configuration, so home needs nothing from the guided
+        # test's attestation record.
         from ..setup_service_state import service_state_from_config, setup_phase
-        from ..setup_ui.public_setup_compact import (
-            TEST_SPECS,
-            _persisted_confirmed_from_config,
-            required_test_keys,
-        )
         from .public_setup_recommend import _setup_progress
 
         progress_text, done, total, next_step = await _setup_progress(guild)
         if str(progress_text or "").startswith("🚫") or int(total or 0) <= 0:
             return None
         state = service_state_from_config(cfg)
-        phase = setup_phase(
+        return setup_phase(
             started=bool(state.setup_choice),
             done=int(done or 0),
             total=int(total or 0),
             completed=bool(state.completed),
             next_step=str(next_step or ""),
         )
-        launch_state = {
-            "tickets": bool(state.tickets),
-            "verification": bool(state.verification_enabled),
-            "basic_verify": bool(state.simple_verify),
-            "voice_verify": bool(state.voice_verify),
-            "id_verify": bool(state.id_verify),
-            "spam_guard": bool(state.spam_guard),
-            "logs": bool(state.logs),
-            "completed": bool(state.completed),
-        }
-        keys = required_test_keys(launch_state)
-        confirmed = _persisted_confirmed_from_config(cfg, launch_state)
-        remaining = tuple(
-            TEST_SPECS[key][0] for key in keys if key not in confirmed
-        )
-        return phase, len(keys), len(confirmed), remaining
 
     cfg, open_tickets = await asyncio.gather(
         _bounded(load_config, timeout),
@@ -260,14 +199,9 @@ async def load_home_status(
     protection = None
     setup = None
     pending = None
-    flows_total = 0
-    flows_confirmed = 0
-    remaining_labels: tuple[str, ...] = ()
     if cfg is not None:
         protection = await _bounded(lambda: load_protection_mode(cfg), timeout)
-        setup_bundle = await _bounded(lambda: load_setup_phase(cfg), timeout)
-        if setup_bundle is not None:
-            setup, flows_total, flows_confirmed, remaining_labels = setup_bundle
+        setup = await _bounded(lambda: load_setup_phase(cfg), timeout)
         try:
             pending = pending_verification_count(guild, cfg)
         except Exception:
@@ -279,9 +213,6 @@ async def load_home_status(
         protection=protection,
         open_tickets=open_tickets,
         pending_verification=pending,
-        setup_flows_total=int(flows_total or 0),
-        setup_flows_confirmed_count=int(flows_confirmed or 0),
-        setup_remaining_flow_labels=tuple(remaining_labels or ()),
     )
 
 
