@@ -9,6 +9,7 @@ owners.
 """
 
 import asyncio
+import dataclasses
 import os
 import re
 import unicodedata
@@ -17,9 +18,10 @@ from typing import Any, Awaitable, Callable, Mapping
 import discord
 
 from ..panel_lifecycle import PRIVATE_MENU_TTL_SECONDS
-from ..ui.picker import DankPickerView, DankRoleSelect, make_choice
+from ..ui.picker import DankChannelSelect, DankPickerView, DankRoleSelect, make_choice
 from .. import anti_nuke as anti_nuke_service
 from .. import panic_mode_runtime
+from ..services import security_depth_service
 
 from ..guild_config import get_guild_config, invalidate_guild_config, upsert_guild_config
 from ..interaction_guard import log_interaction_failure, run_guarded_interaction, safe_send_interaction
@@ -491,6 +493,7 @@ _PROTECTION_SECTIONS: tuple[tuple[str, str, str], ...] = (
     ("filters", "Content Filters", "Manage Automod words and test matching"),
     ("spam", "Spam Guard", "Manage rate limits and spam response"),
     ("antinuke", "AntiNuke", "Control destructive-action detection and recovery"),
+    ("raid", "Raid, Panic & Honeypot", "Acting raid mode, panic automation and the trap channel"),
     ("tools", "Other Tools", "Open voice safety and server counters"),
 )
 
@@ -503,6 +506,10 @@ _PROTECTION_SECTION_BUTTONS = {
         "antinuke_toggle", "antinuke_mode", "antinuke_strict_lockdown",
         "antinuke_trusted", "antinuke_thresholds", "antinuke_preset",
         "antinuke_restore_member", "panic_mode",
+    ),
+    "raid": (
+        "panic_auto", "panic_auto_lift", "raid_mode",
+        "raid_settings", "honeypot",
     ),
     "tools": ("voice_safety", "live_stats"),
 }
@@ -627,6 +634,12 @@ def _protection_embed(
             ),
             inline=False,
         )
+    elif section == "raid":
+        embed.description = (
+            "Deeper defences that act on their own — each one is off "
+            "until you turn it on here."
+        )
+        _add_security_depth_fields(embed, cfg)
     else:
         embed.description = (
             "**Voice Safety** opens opt-in voice moderation and consent settings.\n"
@@ -641,6 +654,40 @@ def _protection_embed(
         )
     embed.set_footer(text="Only this section is shown • Select another section for more")
     return embed
+
+
+def _add_security_depth_fields(embed: discord.Embed, cfg: Any) -> None:
+    """Slice 8 status fields for the Raid, Panic & Honeypot section.
+
+    Kept in its own builder so the section embed stays within the
+    mobile panel field budget.
+    """
+    settings = security_depth_service.settings_from_config(cfg)
+    lift = settings.panic_auto_lift_minutes
+    embed.add_field(
+        name="Panic automation & raid mode",
+        value=(
+            f"Panic auto-trigger on containment: **{'On' if settings.panic_auto_trigger else 'Off'}** "
+            f"• Auto-lift: **{f'{lift} minutes' if lift > 0 else 'Never — lift by hand'}**\n"
+            f"Acting raid mode: **{'On' if settings.raid_mode_enabled else 'Off — RaidGuard only alerts'}**\n"
+            f"On a raid alert: invites pause for **{settings.raid_duration_minutes} minutes** "
+            f"and accounts younger than **{settings.raid_min_account_age_days} day(s)** are kicked on join. "
+            "Auto-trigger only fires after a containment that actually neutralized the actor."
+        ),
+        inline=False,
+    )
+    embed.add_field(
+        name="Honeypot & quarantine",
+        value=(
+            f"Honeypot channel: **{f'<#{settings.honeypot_channel_id}>' if settings.honeypot_channel_id else 'Not set'}** "
+            f"• Action: **{'Kick' if settings.honeypot_action == 'kick' else f'Timeout {settings.honeypot_timeout_minutes} minutes'}**\n"
+            "Anyone who is not staff and posts in the trap channel is punished "
+            "and reported to the mod log. When AntiNuke contains someone, the "
+            "roles they held are saved and the incident post carries a "
+            "**Restore Roles** button for staff — always on, no setting needed."
+        ),
+        inline=False,
+    )
 
 
 async def _ack_protection_entry(interaction: discord.Interaction) -> None:
@@ -2575,6 +2622,349 @@ class _ProtectionSectionOpenButton(discord.ui.Button):
 
 
 
+# ---------------------------------------------------------------------------
+# Security depth (deepening Slice 8): raid section controls.
+#
+# These buttons are built dynamically in ProtectionCenterView.__init__
+# instead of @discord.ui.button decorators: the class already carries
+# 23 decorated buttons and Discord caps a view at 25 children.
+# ---------------------------------------------------------------------------
+
+_SECURITY_DEPTH_BUTTONS = {
+    "panic_auto": ("Panic Auto-Trigger", "🚨"),
+    "panic_auto_lift": ("Panic Auto-Lift", "⏱️"),
+    "raid_mode": ("Raid Mode", "🛡️"),
+    "raid_settings": ("Raid Settings", "⚙️"),
+    "honeypot": ("Honeypot", "🍯"),
+}
+
+
+def _decorate_security_depth_button(button: discord.ui.Button, cfg: Any) -> None:
+    settings = security_depth_service.settings_from_config(cfg)
+    name = getattr(button, "action_name", "")
+    if name == "panic_auto":
+        button.label = f"Panic Auto-Trigger: {'ON' if settings.panic_auto_trigger else 'OFF'}"
+        button.style = discord.ButtonStyle.danger if settings.panic_auto_trigger else discord.ButtonStyle.secondary
+    elif name == "panic_auto_lift":
+        lift = settings.panic_auto_lift_minutes
+        button.label = f"Auto-Lift: {lift}m" if lift > 0 else "Auto-Lift: Never"
+    elif name == "raid_mode":
+        button.label = f"Raid Mode: {'ON' if settings.raid_mode_enabled else 'OFF'}"
+        button.style = discord.ButtonStyle.danger if settings.raid_mode_enabled else discord.ButtonStyle.secondary
+    elif name == "honeypot":
+        button.label = "Honeypot: Set" if settings.honeypot_channel_id else "Honeypot: Not Set"
+
+
+async def _save_security_depth(guild_id: int, **patch: Any) -> security_depth_service.SecurityDepthSettings:
+    cfg = await get_guild_config(int(guild_id), refresh=True)
+    current = security_depth_service.settings_from_config(cfg)
+    updated = dataclasses.replace(current, **patch)
+    await upsert_guild_config(
+        int(guild_id),
+        {security_depth_service.SETTINGS_KEY: security_depth_service.settings_payload(updated)},
+    )
+    return updated
+
+
+async def _toggle_panic_auto(interaction: discord.Interaction) -> None:
+    if not await _require_antinuke_owner(interaction):
+        return
+    guild = interaction.guild
+    if guild is None:
+        await _send_ephemeral(interaction, "❌ This must be used inside a server.")
+        return
+    cfg = await get_guild_config(int(guild.id), refresh=True)
+    current = security_depth_service.settings_from_config(cfg)
+    updated = await _save_security_depth(int(guild.id), panic_auto_trigger=not current.panic_auto_trigger)
+    note = (
+        "🚨 Panic auto-trigger is now **ON**. After an AntiNuke containment, "
+        "Panic mode engages by itself."
+        if updated.panic_auto_trigger else
+        "Panic auto-trigger is now **OFF**. Panic mode only engages when a person presses it."
+    )
+    await _refresh_panel(interaction, content=note, section="raid")
+
+
+async def _toggle_raid_mode(interaction: discord.Interaction) -> None:
+    if not await _require_antinuke_owner(interaction):
+        return
+    guild = interaction.guild
+    if guild is None:
+        await _send_ephemeral(interaction, "❌ This must be used inside a server.")
+        return
+    cfg = await get_guild_config(int(guild.id), refresh=True)
+    current = security_depth_service.settings_from_config(cfg)
+    updated = await _save_security_depth(int(guild.id), raid_mode_enabled=not current.raid_mode_enabled)
+    note = (
+        "🛡️ Acting raid mode is now **ON**. A RaidGuard alert pauses invites "
+        "and kicks too-new accounts on join until the timer ends."
+        if updated.raid_mode_enabled else
+        "Acting raid mode is now **OFF**. RaidGuard goes back to alerting only."
+    )
+    await _refresh_panel(interaction, content=note, section="raid")
+
+
+class PanicAutoLiftModal(discord.ui.Modal):
+    def __init__(self, settings: security_depth_service.SecurityDepthSettings) -> None:
+        super().__init__(title="Panic Auto-Lift", timeout=300)
+        self.minutes = discord.ui.TextInput(
+            label="Lift panic mode after this many minutes",
+            placeholder="15 — or 0 for never (lift by hand)",
+            default=str(settings.panic_auto_lift_minutes),
+            required=True,
+            max_length=3,
+        )
+        self.add_item(self.minutes)
+
+    async def on_submit(self, interaction: discord.Interaction) -> None:
+        async def action() -> None:
+            if not await _require_antinuke_owner(interaction):
+                return
+            guild = interaction.guild
+            if guild is None:
+                await _send_ephemeral(interaction, "❌ This must be used inside a server.")
+                return
+            raw = str(self.minutes.value or "").strip()
+            if not raw.isdigit() or int(raw) > security_depth_service.PANIC_AUTO_LIFT_MAX:
+                await _send_ephemeral(
+                    interaction,
+                    f"❌ Use a whole number from 0 to {security_depth_service.PANIC_AUTO_LIFT_MAX} minutes.",
+                )
+                return
+            updated = await _save_security_depth(int(guild.id), panic_auto_lift_minutes=int(raw))
+            await _send_ephemeral(
+                interaction,
+                "⏱️ Panic auto-lift saved: "
+                + (f"panic mode lifts itself after **{updated.panic_auto_lift_minutes} minutes**."
+                   if updated.panic_auto_lift_minutes > 0 else
+                   "panic mode **never** lifts itself — a person lifts it by hand."),
+            )
+
+        await _guard_protection_action(interaction, "protection.panic_auto_lift", action, defer=True)
+
+
+class RaidSettingsModal(discord.ui.Modal):
+    def __init__(self, settings: security_depth_service.SecurityDepthSettings) -> None:
+        super().__init__(title="Raid Mode Settings", timeout=300)
+        self.min_age = discord.ui.TextInput(
+            label="Minimum account age (days, 1-90)",
+            default=str(settings.raid_min_account_age_days),
+            required=True,
+            max_length=2,
+        )
+        self.duration = discord.ui.TextInput(
+            label="Raid mode length (minutes, 5-240)",
+            default=str(settings.raid_duration_minutes),
+            required=True,
+            max_length=3,
+        )
+        self.add_item(self.min_age)
+        self.add_item(self.duration)
+
+    async def on_submit(self, interaction: discord.Interaction) -> None:
+        async def action() -> None:
+            if not await _require_antinuke_owner(interaction):
+                return
+            guild = interaction.guild
+            if guild is None:
+                await _send_ephemeral(interaction, "❌ This must be used inside a server.")
+                return
+            age_raw = str(self.min_age.value or "").strip()
+            dur_raw = str(self.duration.value or "").strip()
+            if not age_raw.isdigit() or not (1 <= int(age_raw) <= 90):
+                await _send_ephemeral(interaction, "❌ Minimum account age must be a whole number from 1 to 90 days.")
+                return
+            if not dur_raw.isdigit() or not (5 <= int(dur_raw) <= 240):
+                await _send_ephemeral(interaction, "❌ Raid mode length must be a whole number from 5 to 240 minutes.")
+                return
+            updated = await _save_security_depth(
+                int(guild.id),
+                raid_min_account_age_days=int(age_raw),
+                raid_duration_minutes=int(dur_raw),
+            )
+            await _send_ephemeral(
+                interaction,
+                f"🛡️ Raid settings saved: accounts younger than **{updated.raid_min_account_age_days} day(s)** "
+                f"are kicked during raid mode, which lasts **{updated.raid_duration_minutes} minutes**.",
+            )
+
+        await _guard_protection_action(interaction, "protection.raid_settings", action, defer=True)
+
+
+class HoneypotView(discord.ui.View):
+    """Trap-channel setup: pick the channel, choose the punishment."""
+
+    def __init__(self, *, author_id: int, settings: security_depth_service.SecurityDepthSettings) -> None:
+        super().__init__(timeout=PRIVATE_MENU_TTL_SECONDS)
+        self.author_id = int(author_id)
+        self.settings = settings
+        self.add_item(DankChannelSelect(
+            author_id=self.author_id,
+            on_pick=self._on_pick_channel,
+            placeholder="Choose the honeypot (trap) channel…",
+            channel_types=[discord.ChannelType.text],
+            row=0,
+        ))
+
+    async def interaction_check(self, interaction: discord.Interaction) -> bool:
+        if int(interaction.user.id) != self.author_id:
+            await safe_send_interaction(interaction, content="Open your own Protection Center to change the honeypot.", ephemeral=True, action_name="honeypot.owner_check")
+            return False
+        return True
+
+    async def _save_and_note(self, interaction: discord.Interaction, note: str, **patch: Any) -> None:
+        guild = interaction.guild
+        if guild is None:
+            await _send_ephemeral(interaction, "❌ This must be used inside a server.")
+            return
+        self.settings = await _save_security_depth(int(guild.id), **patch)
+        await self._edit(interaction, note)
+
+    async def _edit(self, interaction: discord.Interaction, note: str) -> None:
+        s = self.settings
+        embed = discord.Embed(
+            title="🍯 Honeypot Channel",
+            description=(
+                f"Channel: **{f'<#{s.honeypot_channel_id}>' if s.honeypot_channel_id else 'Not set'}**\n"
+                f"Action: **{'Kick' if s.honeypot_action == 'kick' else f'Timeout {s.honeypot_timeout_minutes} minutes'}**\n\n"
+                "Anyone who is not staff and posts in the trap channel is "
+                "punished and reported to the mod log. Pick a channel that "
+                "looks tempting but nobody should ever post in."
+            ),
+            color=discord.Color.orange(),
+        )
+        embed.set_footer(text=note)
+        for child in self.children:
+            custom_id = str(getattr(child, "custom_id", "") or "")
+            if custom_id == "dank_honeypot:action":
+                child.label = f"Action: {'Kick' if s.honeypot_action == 'kick' else 'Timeout'}"
+            elif custom_id == "dank_honeypot:clear":
+                child.disabled = not s.honeypot_channel_id
+        if interaction.response.is_done():
+            await interaction.edit_original_response(embed=embed, view=self)
+        else:
+            await interaction.response.edit_message(embed=embed, view=self)
+
+    async def _on_pick_channel(self, interaction: discord.Interaction, channel: Any) -> None:
+        if not await _require_antinuke_owner(interaction):
+            return
+        await self._save_and_note(
+            interaction,
+            f"✅ Honeypot channel set to #{getattr(channel, 'name', channel.id)}.",
+            honeypot_channel_id=int(channel.id),
+        )
+
+    @discord.ui.button(label="Action: Timeout", emoji="🔀", style=discord.ButtonStyle.secondary, custom_id="dank_honeypot:action", row=1)
+    async def action_button(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
+        _ = button
+        if not await _require_antinuke_owner(interaction):
+            return
+        new_action = "kick" if self.settings.honeypot_action == "timeout" else "timeout"
+        await self._save_and_note(
+            interaction,
+            f"✅ Honeypot action is now **{new_action}**.",
+            honeypot_action=new_action,
+        )
+
+    @discord.ui.button(label="Timeout Minutes", emoji="⏱️", style=discord.ButtonStyle.secondary, custom_id="dank_honeypot:timeout", row=1)
+    async def timeout_button(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
+        _ = button
+        await interaction.response.send_modal(HoneypotTimeoutModal(self))
+
+    @discord.ui.button(label="Clear Honeypot", emoji="🧹", style=discord.ButtonStyle.danger, custom_id="dank_honeypot:clear", row=1)
+    async def clear_button(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
+        _ = button
+        if not await _require_antinuke_owner(interaction):
+            return
+        await self._save_and_note(
+            interaction,
+            "✅ Honeypot cleared. No channel is trapped now.",
+            honeypot_channel_id=0,
+        )
+
+
+class HoneypotTimeoutModal(discord.ui.Modal):
+    def __init__(self, view: HoneypotView) -> None:
+        super().__init__(title="Honeypot Timeout Length", timeout=300)
+        self.view_ref = view
+        self.minutes = discord.ui.TextInput(
+            label="Timeout length in minutes (1-40320)",
+            default=str(view.settings.honeypot_timeout_minutes),
+            required=True,
+            max_length=5,
+        )
+        self.add_item(self.minutes)
+
+    async def on_submit(self, interaction: discord.Interaction) -> None:
+        if not await _require_antinuke_owner(interaction):
+            return
+        raw = str(self.minutes.value or "").strip()
+        if not raw.isdigit() or not (1 <= int(raw) <= 40320):
+            await _send_ephemeral(interaction, "❌ Use a whole number from 1 to 40320 minutes (28 days).")
+            return
+        await self.view_ref._save_and_note(
+            interaction,
+            f"✅ Honeypot timeout is now **{int(raw)} minutes**.",
+            honeypot_timeout_minutes=int(raw),
+        )
+
+
+async def _open_honeypot(interaction: discord.Interaction) -> None:
+    if not await _require_antinuke_owner(interaction):
+        return
+    guild = interaction.guild
+    if guild is None:
+        await _send_ephemeral(interaction, "❌ This must be used inside a server.")
+        return
+    cfg = await get_guild_config(int(guild.id), refresh=True)
+    settings = security_depth_service.settings_from_config(cfg)
+    view = HoneypotView(author_id=int(interaction.user.id), settings=settings)
+    await view._edit(interaction, "Pick the trap channel, then choose the punishment.")
+
+
+class _SecurityDepthButton(discord.ui.Button):
+    """One raid-section button, built per panel (see the note above)."""
+
+    def __init__(self, name: str) -> None:
+        label, emoji = _SECURITY_DEPTH_BUTTONS[name]
+        super().__init__(
+            label=label,
+            emoji=emoji,
+            style=discord.ButtonStyle.secondary,
+            custom_id=f"dank_protection:{name}",
+        )
+        self.action_name = name
+
+    async def callback(self, interaction: discord.Interaction) -> None:  # type: ignore[override]
+        name = self.action_name
+
+        async def action() -> None:
+            if name == "panic_auto":
+                await _toggle_panic_auto(interaction)
+            elif name == "raid_mode":
+                await _toggle_raid_mode(interaction)
+            elif name == "honeypot":
+                await _open_honeypot(interaction)
+            elif name in {"panic_auto_lift", "raid_settings"}:
+                guild = interaction.guild
+                if guild is None:
+                    await _send_ephemeral(interaction, "❌ This must be used inside a server.")
+                    return
+                cfg = await get_guild_config(int(guild.id), refresh=True)
+                settings = security_depth_service.settings_from_config(cfg)
+                if name == "panic_auto_lift":
+                    await interaction.response.send_modal(PanicAutoLiftModal(settings))
+                else:
+                    await interaction.response.send_modal(RaidSettingsModal(settings))
+
+        await _guard_protection_action(
+            interaction,
+            f"protection.security_depth.{name}",
+            action,
+            defer=name not in {"panic_auto_lift", "raid_settings", "honeypot"},
+        )
+
+
 class ProtectionCenterView(discord.ui.View):
     def __init__(
         self,
@@ -2601,7 +2991,11 @@ class ProtectionCenterView(discord.ui.View):
         self.add_item(_ProtectionSectionOpenButton(author_id=self.author_id, section=self.section))
         visible = _PROTECTION_SECTION_BUTTONS[self.section] + ("refresh", "close")
         for index, name in enumerate(visible):
-            item = existing[f"dank_protection:{name}"]
+            if name in _SECURITY_DEPTH_BUTTONS:
+                item = _SecurityDepthButton(name)
+                _decorate_security_depth_button(item, cfg)
+            else:
+                item = existing[f"dank_protection:{name}"]
             item.row = 1 + index // 4
             self.add_item(item)
 
@@ -2942,11 +3336,14 @@ async def protection_center(interaction: discord.Interaction) -> None:
 
 
 def register_public_protection_center_commands(bot: Any, tree: Any) -> None:
-    _ = bot, tree
+    _ = tree
     global _ATTACHED
     if _ATTACHED:
         return
     _ATTACHED = True
+    from ..security_depth_runtime import install_security_depth_runtime
+
+    install_security_depth_runtime(bot)
     from .public_voice_safety import register_voice_safety_consent
 
     register_voice_safety_consent(bot)

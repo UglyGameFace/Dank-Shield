@@ -1,0 +1,372 @@
+from __future__ import annotations
+
+"""Security depth runtime (deepening Slice 8, 2026-12-31).
+
+Wires the Slice 8 settings (``security_depth_service``) into the
+existing protection systems without replacing any of them:
+
+* ``maybe_auto_panic`` — called by the AntiNuke engine after a
+  containment; engages Panic mode when the guild turned the
+  auto-trigger on.
+* A 60-second worker — lifts Panic mode when its auto-lift timer
+  expires, ends expired raid modes (invites unpause), and
+  re-registers quarantine Restore buttons for unrestored saves
+  (the community-prison reconcile pattern, so the buttons survive
+  restarts).
+* ``maybe_activate_raid_mode`` + ``enforce_raid_join`` — called from
+  the join flow: a RaidGuard alert starts raid mode (invites pause,
+  state stamped), and while it runs, accounts younger than the
+  guild's minimum age are kicked on join.
+* ``on_message`` — the honeypot listener: a non-staff message in the
+  trap channel deletes the message, applies the configured action,
+  and posts a staff incident.
+
+Everything fails quietly after a warning: none of this may break
+joins, messages, or the AntiNuke engine it hangs off.
+"""
+
+import asyncio
+import logging
+from datetime import datetime, timedelta, timezone
+from typing import Any
+
+import discord
+
+from . import panic_mode_runtime
+from .guild_config import get_guild_config, upsert_guild_config
+from .member_recovery_runtime import _role_blocker
+from .modlog import _post_modlog
+from .services import security_depth_service as svc
+
+logger = logging.getLogger(__name__)
+
+_INSTALLED = False
+_TASK: asyncio.Task[None] | None = None
+TICK_SECONDS = 60
+RESTORE_BUTTON_PREFIX = "dank_quarantine:restore:"
+_registered_views: set[int] = set()
+
+
+async def _settings(guild_id: int) -> svc.SecurityDepthSettings:
+    return svc.settings_from_config(await get_guild_config(int(guild_id)))
+
+
+# ---------------------------------------------------------------------------
+# Panic auto-trigger + auto-lift
+# ---------------------------------------------------------------------------
+
+async def maybe_auto_panic(guild: Any) -> bool:
+    """Engage Panic mode after an AntiNuke containment, when enabled."""
+    try:
+        settings = await _settings(int(guild.id))
+        if not settings.panic_auto_trigger:
+            return False
+        state = await panic_mode_runtime.get_panic_state(int(guild.id))
+        if state["active"]:
+            return False
+        result = await panic_mode_runtime.engage_panic_mode(guild, actor=None)
+        return result.get("status") == "engaged"
+    except Exception as exc:
+        logger.warning("panic auto-trigger failed guild=%s: %s", getattr(guild, "id", "?"), type(exc).__name__)
+        return False
+
+
+# ---------------------------------------------------------------------------
+# Raid mode
+# ---------------------------------------------------------------------------
+
+async def maybe_activate_raid_mode(guild: Any) -> bool:
+    """Start raid mode after a RaidGuard alert, when enabled."""
+    try:
+        config = await get_guild_config(int(guild.id))
+        settings = svc.settings_from_config(config)
+        if not settings.raid_mode_enabled:
+            return False
+        now = datetime.now(timezone.utc)
+        if svc.raid_active(config, now=now):
+            return False
+        until = now + timedelta(minutes=int(settings.raid_duration_minutes))
+        await upsert_guild_config(int(guild.id), {svc.RAID_UNTIL_KEY: until.isoformat()})
+        await panic_mode_runtime._set_invites_paused(guild, True)
+        embed = discord.Embed(
+            title="🚨 Raid mode ON",
+            color=discord.Color.red(),
+            timestamp=now,
+        )
+        embed.add_field(
+            name="What happened",
+            value=(
+                f"RaidGuard detected a raid, so invites are paused and accounts "
+                f"younger than **{settings.raid_min_account_age_days} day(s)** are "
+                f"kicked on join. Raid mode ends by itself in "
+                f"**{settings.raid_duration_minutes} minutes**."
+            ),
+            inline=False,
+        )
+        embed.set_footer(text="Raid mode • Protection Center")
+        await _post_modlog(guild, embed)
+        return True
+    except Exception as exc:
+        logger.warning("raid mode activation failed guild=%s: %s", getattr(guild, "id", "?"), type(exc).__name__)
+        return False
+
+
+async def enforce_raid_join(member: Any) -> str:
+    """Kick a too-new account while raid mode is active. '' = no action."""
+    try:
+        guild = getattr(member, "guild", None)
+        if guild is None or bool(getattr(member, "bot", False)):
+            return ""
+        config = await get_guild_config(int(guild.id))
+        now = datetime.now(timezone.utc)
+        if not svc.raid_active(config, now=now):
+            return ""
+        settings = svc.settings_from_config(config)
+        age = svc.account_age_days(getattr(member, "created_at", None), now=now)
+        if age >= int(settings.raid_min_account_age_days):
+            return ""
+        await guild.kick(member, reason=f"Raid mode: account is {age} day(s) old (minimum {settings.raid_min_account_age_days})")
+        return (
+            f"🚨 **Raid mode kick:** {member} (`{member.id}`) — account is "
+            f"{age} day(s) old; raid mode minimum is {settings.raid_min_account_age_days}."
+        )
+    except Exception as exc:
+        logger.warning("raid join enforcement failed: %s", type(exc).__name__)
+        return ""
+
+
+async def _end_raid_mode(guild: Any) -> None:
+    await upsert_guild_config(int(guild.id), {svc.RAID_UNTIL_KEY: ""})
+    await panic_mode_runtime._set_invites_paused(guild, False)
+    embed = discord.Embed(
+        title="✅ Raid mode ended",
+        color=discord.Color.green(),
+        timestamp=datetime.now(timezone.utc),
+    )
+    embed.add_field(
+        name="What happened",
+        value="The raid timer ran out. Invites are unpaused and new accounts are no longer kicked on join.",
+        inline=False,
+    )
+    embed.set_footer(text="Raid mode • Protection Center")
+    await _post_modlog(guild, embed)
+
+
+# ---------------------------------------------------------------------------
+# Honeypot
+# ---------------------------------------------------------------------------
+
+def _is_staff(member: Any) -> bool:
+    perms = getattr(member, "guild_permissions", None)
+    return bool(perms and (perms.administrator or perms.manage_messages or perms.manage_guild))
+
+
+async def on_message(message: discord.Message) -> None:
+    guild = getattr(message, "guild", None)
+    author = getattr(message, "author", None)
+    channel = getattr(message, "channel", None)
+    if guild is None or author is None or channel is None:
+        return
+    # Members carry guild_permissions; webhook/user authors do not.
+    if bool(getattr(author, "bot", False)) or not hasattr(author, "guild_permissions"):
+        return
+    try:
+        settings = await _settings(int(guild.id))
+        if not settings.honeypot_channel_id or int(channel.id) != int(settings.honeypot_channel_id):
+            return
+        if _is_staff(author):
+            return
+        content = str(getattr(message, "content", "") or "")[:200]
+        try:
+            await message.delete()
+        except Exception:
+            pass
+        action_label = ""
+        try:
+            if settings.honeypot_action == "kick":
+                await guild.kick(author, reason="Honeypot channel: posted in the trap channel")
+                action_label = "kicked"
+            else:
+                await author.timeout(
+                    timedelta(minutes=int(settings.honeypot_timeout_minutes)),
+                    reason="Honeypot channel: posted in the trap channel",
+                )
+                action_label = f"timed out for {settings.honeypot_timeout_minutes} minutes"
+        except (discord.Forbidden, discord.HTTPException) as exc:
+            action_label = f"could not be punished ({type(exc).__name__})"
+        embed = discord.Embed(
+            title="🍯 Honeypot sprung",
+            color=discord.Color.orange(),
+            timestamp=datetime.now(timezone.utc),
+        )
+        embed.add_field(name="Member", value=f"{author} (`{author.id}`)", inline=False)
+        embed.add_field(name="Channel", value=f"<#{int(channel.id)}>", inline=False)
+        embed.add_field(name="Message", value=content or "(no text content)", inline=False)
+        embed.add_field(name="Action", value=action_label, inline=False)
+        embed.set_footer(text="Honeypot • Protection Center")
+        await _post_modlog(guild, embed)
+    except Exception as exc:  # the honeypot must never break message handling
+        logger.warning("honeypot failed guild=%s: %s", getattr(guild, "id", "?"), type(exc).__name__)
+
+
+# ---------------------------------------------------------------------------
+# Quarantine restore button (community-prison pattern)
+# ---------------------------------------------------------------------------
+
+class QuarantineRestoreView(discord.ui.View):
+    """Persistent Restore Roles button on a quarantine incident post."""
+
+    def __init__(self, guild_id: int, user_id: int):
+        super().__init__(timeout=None)
+        self.guild_id = int(guild_id)
+        self.user_id = int(user_id)
+        button = discord.ui.Button(
+            label="Restore Roles",
+            style=discord.ButtonStyle.success,
+            emoji="↩️",
+            custom_id=f"{RESTORE_BUTTON_PREFIX}{self.guild_id}:{self.user_id}",
+        )
+        button.callback = self._on_restore
+        self.add_item(button)
+
+    async def _on_restore(self, interaction: discord.Interaction) -> None:
+        guild_id, user_id = self.guild_id, self.user_id
+        try:
+            custom_id = str((getattr(interaction, "data", None) or {}).get("custom_id") or "")
+        except Exception:
+            custom_id = ""
+        if custom_id.startswith(RESTORE_BUTTON_PREFIX):
+            parts = custom_id[len(RESTORE_BUTTON_PREFIX):].split(":")
+            if len(parts) == 2 and all(p.isdigit() for p in parts):
+                guild_id, user_id = int(parts[0]), int(parts[1])
+        perms = getattr(interaction.user, "guild_permissions", None)
+        if not (perms and (perms.administrator or perms.manage_roles)):
+            return await interaction.response.send_message(
+                "Only staff who can manage roles can restore quarantined roles.", ephemeral=True,
+            )
+        guild = interaction.guild
+        if guild is None or int(guild.id) != guild_id:
+            return await interaction.response.send_message("Open this inside the same server.", ephemeral=True)
+        await interaction.response.defer(ephemeral=True)
+        try:
+            save = await svc.fetch_quarantine(guild_id, user_id)
+        except svc.QuarantineUnavailable:
+            return await interaction.followup.send("Quarantine storage is not ready yet.", ephemeral=True)
+        if save is None or save.get("restored_at") is not None:
+            return await interaction.followup.send("That quarantine record is already closed.", ephemeral=True)
+        member = guild.get_member(user_id)
+        if member is None:
+            return await interaction.followup.send(
+                "That member is not in the server right now. The saved roles stay on record — "
+                "press Restore Roles again after they rejoin.",
+                ephemeral=True,
+            )
+        granted, skipped = [], []
+        for role_id in save["role_ids"]:
+            role = guild.get_role(int(role_id))
+            blocker = _role_blocker(guild, role)
+            if blocker is not None:
+                skipped.append(f"{getattr(role, 'name', role_id)} ({blocker})")
+                continue
+            if role in member.roles:
+                continue
+            try:
+                await member.add_roles(role, reason="Quarantine restore (roles saved at containment)")
+                granted.append(role.name)
+            except (discord.Forbidden, discord.HTTPException) as exc:
+                skipped.append(f"{role.name} ({type(exc).__name__})")
+        try:
+            await svc.mark_quarantine_restored(guild_id, user_id)
+        except svc.QuarantineUnavailable:
+            pass
+        try:
+            for child in self.children:
+                child.disabled = True
+            await interaction.message.edit(view=self)
+        except Exception:
+            pass
+        text = f"↩️ Restored roles for <@{user_id}>: {', '.join(granted) if granted else 'none needed'}."
+        if skipped:
+            text += f" Skipped: {', '.join(skipped)}."
+        await interaction.followup.send(text, ephemeral=True)
+
+
+def register_quarantine_view(bot: Any, *, message_id: int, guild_id: int, user_id: int) -> None:
+    if int(message_id) in _registered_views:
+        return
+    add_view = getattr(bot, "add_view", None)
+    if callable(add_view):
+        add_view(QuarantineRestoreView(int(guild_id), int(user_id)), message_id=int(message_id))
+        _registered_views.add(int(message_id))
+
+
+# ---------------------------------------------------------------------------
+# Worker: panic auto-lift, raid expiry, quarantine view reconcile
+# ---------------------------------------------------------------------------
+
+async def _tick(bot: Any) -> None:
+    now = datetime.now(timezone.utc)
+    for guild in list(getattr(bot, "guilds", None) or ()):
+        try:
+            config = await get_guild_config(int(guild.id))
+            settings = svc.settings_from_config(config)
+            state = await panic_mode_runtime.get_panic_state(int(guild.id))
+            if state["active"] and svc.panic_lift_due(
+                engaged_at=state.get("engaged_at"), settings=settings, now=now,
+            ):
+                await panic_mode_runtime.lift_panic_mode(guild, actor=None)
+            until = svc.parse_until(config.get(svc.RAID_UNTIL_KEY)) if isinstance(config, dict) else None
+            if until is not None and now >= until:
+                await _end_raid_mode(guild)
+        except Exception as exc:
+            logger.warning("security depth tick failed guild=%s: %s", getattr(guild, "id", "?"), type(exc).__name__)
+    try:
+        for row in await svc.pending_quarantine():
+            register_quarantine_view(
+                bot,
+                message_id=int(row["modlog_message_id"]),
+                guild_id=int(row["guild_id"]),
+                user_id=int(row["user_id"]),
+            )
+    except svc.QuarantineUnavailable:
+        pass
+    except Exception as exc:
+        logger.warning("quarantine view reconcile failed: %s", type(exc).__name__)
+
+
+async def _worker(bot: Any) -> None:
+    while True:
+        await asyncio.sleep(TICK_SECONDS)
+        try:
+            await _tick(bot)
+        except Exception as exc:
+            logger.warning("security depth worker failed: %s", type(exc).__name__)
+
+
+def start_security_depth_worker(bot: Any) -> bool:
+    global _TASK
+    if _TASK is not None and not _TASK.done():
+        return True
+    try:
+        _TASK = asyncio.get_running_loop().create_task(_worker(bot))
+    except RuntimeError:
+        return False
+    return True
+
+
+def install_security_depth_runtime(bot: Any) -> bool:
+    global _INSTALLED
+    if _INSTALLED or bool(getattr(bot, "_dank_security_depth_installed", False)):
+        _INSTALLED = True
+        return True
+    bot.add_listener(on_message, "on_message")
+    bot._dank_security_depth_installed = True
+    _INSTALLED = True
+    return True
+
+
+__all__ = [
+    "QuarantineRestoreView", "enforce_raid_join", "install_security_depth_runtime",
+    "maybe_activate_raid_mode", "maybe_auto_panic", "on_message",
+    "register_quarantine_view", "start_security_depth_worker",
+]

@@ -67,6 +67,9 @@ SYNC_REGISTRAR_ALLOWLIST: dict[tuple[str, str], str] = {
     ("community_prison.py", "register_release_view"): (
         "called only from async imprison/worker flows with a live message"
     ),
+    ("security_depth_runtime.py", "register_quarantine_view"): (
+        "called only from the async security-depth worker tick, re-binding a live modlog message"
+    ),
     ("somewhere_420_role_headsup.py", "install_optout_view"): (
         "called from start_somewhere_420_worker, invoked inside async app._start_workers_once"
     ),
