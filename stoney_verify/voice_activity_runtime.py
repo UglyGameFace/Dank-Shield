@@ -213,9 +213,11 @@ async def _post_weekly_winners(bot: Any) -> None:
                 continue
             lines = [f"🏆 **Last week's XP winners in {guild.name}:**"]
             for row in rows:
-                member = guild.get_member(int(row["user_id"]))
-                name = member.display_name if member else f"Member {row['user_id']}"
-                lines.append(f"**{row['rank']}.** {name} — {row['xp_gained']} XP")
+                # Mention markup renders as the winner's username,
+                # tappable to their profile; the send below uses
+                # AllowedMentions.none(), so winners are named,
+                # never pinged.
+                lines.append(f"**{row['rank']}.** <@{int(row['user_id'])}> — {row['xp_gained']} XP")
             await channel.send("\n".join(lines), allowed_mentions=discord.AllowedMentions.none())
         except Exception as exc:
             logger.warning("weekly winners post failed guild=%s: %s", guild_id, type(exc).__name__)

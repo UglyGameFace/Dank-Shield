@@ -267,8 +267,10 @@ def test_weekly_embed_shows_race_and_winners():
         [{"user_id": 42, "xp_gained": 300, "rank": 1}],
         [{"user_id": 7, "xp_gained": 120, "rank": 1}],
     )
-    assert "M42" in embed.description and "300 XP" in embed.description
-    assert embed.fields and "M7" in embed.fields[0].value
+    # Rows name members with mention markup (clickable usernames),
+    # never the old display-name/raw-ID rendering.
+    assert "<@42>" in embed.description and "300 XP" in embed.description
+    assert embed.fields and "<@7>" in embed.fields[0].value
 
 
 # --- real route -> opener chains -------------------------------------------------------------------

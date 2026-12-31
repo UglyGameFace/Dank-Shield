@@ -289,18 +289,18 @@ def _weekly_embed(guild: discord.Guild, this_week: list[dict[str, Any]], last_we
     if this_week:
         lines = []
         for row in this_week:
-            member = guild.get_member(int(row["user_id"]))
-            name = member.display_name if member else f"Member {row['user_id']}"
-            lines.append(f"**{row['rank']}.** {name} — {row['xp_gained']} XP earned this week")
+            # Mention markup, never a raw ID: Discord renders it as
+            # the member's name, tappable to their profile, whether
+            # or not the member is in cache. These panels are sent
+            # with AllowedMentions.none(), so nobody gets pinged.
+            lines.append(f"**{row['rank']}.** <@{int(row['user_id'])}> — {row['xp_gained']} XP earned this week")
         embed.description = "\n".join(lines)
     else:
         embed.description = "No XP earned yet this week. Chat or join voice to start the race."
     if last_week:
         lines = []
         for row in last_week[:3]:
-            member = guild.get_member(int(row["user_id"]))
-            name = member.display_name if member else f"Member {row['user_id']}"
-            lines.append(f"**{row['rank']}.** {name} — {row['xp_gained']} XP")
+            lines.append(f"**{row['rank']}.** <@{int(row['user_id'])}> — {row['xp_gained']} XP")
         embed.add_field(name="Last week's winners", value="\n".join(lines), inline=False)
     embed.set_footer(text="Weeks run Monday to Sunday (UTC). Staff XP corrections do not count toward the race.")
     return embed
@@ -313,9 +313,9 @@ def _leaderboard_embed(guild: discord.Guild, rows: list[dict[str, Any]]) -> disc
         return embed
     lines = []
     for row in rows:
-        member = guild.get_member(int(row["user_id"]))
-        name = member.display_name if member else f"Member {row['user_id']}"
-        lines.append(f"**{row['rank']}.** {name} — Level {row['level']} · {row['xp']} XP")
+        # Mention markup (see _weekly_embed): always a clickable
+        # username, never a raw "Member <id>".
+        lines.append(f"**{row['rank']}.** <@{int(row['user_id'])}> — Level {row['level']} · {row['xp']} XP")
     embed.description = "\n".join(lines)
     return embed
 
