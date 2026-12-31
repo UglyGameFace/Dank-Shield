@@ -449,7 +449,7 @@ def test_merged_voice_safety_navigation_contract_from_pr_522() -> None:
     assert "Movie Night" not in cats["community"].description
     assert len(registry.CATEGORIES) <= 25
     assert all(len(c.description) <= 100 for c in registry.CATEGORIES)
-    assert {f.key for f in registry.features_for_category("voice")} == {"live_captions", "voice_safety", "soundboard_studio"}
+    assert {f.key for f in registry.features_for_category("voice")} == {"live_captions", "voice_safety", "soundboard_studio", "temp_voice"}
     entry = registry.feature_by_key("voice_safety")
     assert entry is not None and entry.manager_only is True
     assert {"AI Voice Safety", "Soundboard Studio"} <= _labels(surface.FeatureCategoryView(100, "voice"))
