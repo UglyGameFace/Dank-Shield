@@ -152,6 +152,35 @@ def test_admin_reset_press_path_confirms_logs_and_reports():
     asyncio.run(run())
 
 
+def test_noxp_remove_picker_removes_entries():
+    async def run():
+        interaction = _fake_interaction(manager=True)
+        interaction.guild.get_channel = lambda cid: SimpleNamespace(id=cid, name=f"chan-{cid}", mention=f"<#{cid}>")
+        saved = {}
+
+        async def fake_upsert(_gid, payload):
+            saved.update(payload)
+
+        config = {"leveling_settings_v1": {"enabled": True, "rewards": {}, "no_xp_channel_ids": [10, 11]}}
+        view = public_leveling.NoXpChannelsView(owner_id=interaction.user.id, current_ids=frozenset({10, 11}))
+        with patch.object(public_leveling, "get_guild_config", new=AsyncMock(return_value=config)), \
+                patch.object(public_leveling, "upsert_guild_config", new=AsyncMock(side_effect=fake_upsert)):
+            await _button(view, "Take Channels Off the List").callback(interaction)
+            picker_view = interaction.response.send_message.await_args.kwargs["view"]
+            assert picker_view.__class__.__name__ == "DankMultiPickerView"
+            interaction.response.send_message.reset_mock()
+            # Second load inside the pick handler must see the post-remove state
+            # for the save-verification read; emulate by returning the saved payload.
+            async def config_after(_gid):
+                return {"leveling_settings_v1": saved.get("leveling_settings_v1", config["leveling_settings_v1"])}
+            with patch.object(public_leveling, "get_guild_config", new=AsyncMock(side_effect=config_after)):
+                await picker_view.handle_pick(interaction, ["10"])
+        assert saved["leveling_settings_v1"]["no_xp_channel_ids"] == [11]
+        content = interaction.response.send_message.await_args.kwargs.get("content") or ""
+        assert "off the No-XP list" in content
+    asyncio.run(run())
+
+
 def test_admin_cancel_press_changes_nothing():
     async def run():
         interaction = _fake_interaction(manager=True)

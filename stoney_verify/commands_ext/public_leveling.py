@@ -34,6 +34,7 @@ from discord import app_commands
 from .public_owner_authority import interaction_has_manage_guild_authority
 from .public_setup_group import dank_group
 from stoney_verify.guild_config import get_guild_config, get_modlog_channel_id, upsert_guild_config
+from stoney_verify.ui.picker import DankMultiPickerView, make_choice
 from stoney_verify.leveling_runtime import install_leveling_runtime
 from stoney_verify.leveling_service import (
     ADMIN_MAX_SET_LEVEL,
@@ -380,8 +381,8 @@ class LevelingRulesView(_OwnedView):
         await _reply(
             interaction,
             "🚫 **No-XP Channels** — messages in these channels earn no XP.\n"
-            f"Right now: {current}\nUse the picker to add channels, or the second picker to take channels off the list.",
-            view=NoXpChannelsView(owner_id=interaction.user.id, current_ids=settings.no_xp_channel_ids, guild=interaction.guild),
+            f"Right now: {current}\nUse the picker to add channels, or the button under it to take channels off the list.",
+            view=NoXpChannelsView(owner_id=interaction.user.id, current_ids=settings.no_xp_channel_ids),
         )
 
     @discord.ui.button(label="No-XP Roles", emoji="🚫", style=discord.ButtonStyle.secondary, row=0)
@@ -393,8 +394,8 @@ class LevelingRulesView(_OwnedView):
         await _reply(
             interaction,
             "🚫 **No-XP Roles** — members holding any of these roles earn no XP.\n"
-            f"Right now: {current}\nUse the picker to add roles, or the second picker to take roles off the list.",
-            view=NoXpRolesView(owner_id=interaction.user.id, current_ids=settings.no_xp_role_ids, guild=interaction.guild),
+            f"Right now: {current}\nUse the picker to add roles, or the button under it to take roles off the list.",
+            view=NoXpRolesView(owner_id=interaction.user.id, current_ids=settings.no_xp_role_ids),
         )
 
     @discord.ui.button(label="XP Multipliers", emoji="✖️", style=discord.ButtonStyle.secondary, row=1)
@@ -465,53 +466,48 @@ def _names_for_ids(guild: discord.Guild, ids: Any, *, kind: str) -> str:
 
 
 # ---------------------------------------------------------------------------
-# No-XP list pickers (add via entity picker, remove via list picker)
+# No-XP list pickers (add via entity picker, remove via the framework
+# multi-picker — raw Select subclasses are banned by the construction gates)
 # ---------------------------------------------------------------------------
 
-class _RemoveSelect(discord.ui.Select):
-    def __init__(self, *, ids: Any, kind: str, placeholder: str, labels: dict[int, str] | None = None) -> None:
-        labels = labels or {}
-        options = []
-        for item_id in sorted(int(i) for i in ids or ())[:25]:
-            options.append(discord.SelectOption(label=f"Remove {labels.get(item_id, item_id)}"[:100], value=str(item_id)))
-        super().__init__(
-            placeholder=placeholder, min_values=1,
-            max_values=max(1, len(options)), options=options or [discord.SelectOption(label="Nothing to remove", value="none")],
-            disabled=not options, row=1,
-        )
-        self._kind = kind
+def _remove_noxp_picker(interaction: discord.Interaction, *, kind: str, ids: Any) -> DankMultiPickerView:
+    guild = interaction.guild
+    choices = []
+    for item_id in sorted(int(i) for i in ids or ())[:25]:
+        obj = guild.get_channel(item_id) if kind == "channel" else guild.get_role(item_id)
+        name = str(getattr(obj, "name", "") or f"ID {item_id}")
+        choices.append(make_choice(name, str(item_id)))
 
-    async def callback(self, interaction: discord.Interaction) -> None:
-        if not await _require_manager(interaction):
+    async def _on_pick(pick_interaction: discord.Interaction, values: list[str]) -> None:
+        if not await _require_manager(pick_interaction):
             return
-        picked = {int(v) for v in self.values if v != "none"}
+        picked = {int(v) for v in values if str(v).isdigit()}
         if not picked:
-            return await _reply(interaction, "Nothing was picked, so nothing changed.")
-        settings = await _load_settings(interaction.guild.id)
-        if self._kind == "channel":
+            return await _reply(pick_interaction, "Nothing was picked, so nothing changed.")
+        settings = await _load_settings(pick_interaction.guild.id)
+        if kind == "channel":
             updated = replace(settings, no_xp_channel_ids=settings.no_xp_channel_ids - picked)
             label = "channel(s)"
         else:
             updated = replace(settings, no_xp_role_ids=settings.no_xp_role_ids - picked)
             label = "role(s)"
-        await _save_and_confirm(interaction, updated, f"✅ Took {len(picked)} {label} off the No-XP list.")
+        await _save_and_confirm(pick_interaction, updated, f"✅ Took {len(picked)} {label} off the No-XP list.")
 
-
-def _id_labels(guild: Any, ids: Any, *, kind: str) -> dict[int, str]:
-    labels: dict[int, str] = {}
-    if guild is None:
-        return labels
-    for item_id in ids or ():
-        obj = guild.get_channel(int(item_id)) if kind == "channel" else guild.get_role(int(item_id))
-        if obj is not None:
-            labels[int(item_id)] = str(getattr(obj, "name", item_id))
-    return labels
+    return DankMultiPickerView(
+        author_id=interaction.user.id,
+        choices=choices,
+        on_pick=_on_pick,
+        custom_id=f"dank:leveling:remove_noxp_{kind}",
+        placeholder=f"Pick the {kind}s to take off the No-XP list…",
+        title=f"Take {kind}s off the No-XP list",
+        min_values=1,
+    )
 
 
 class NoXpChannelsView(_OwnedView):
-    def __init__(self, *, owner_id: int, current_ids: Any, guild: Any = None) -> None:
+    def __init__(self, *, owner_id: int, current_ids: Any) -> None:
         super().__init__(owner_id=owner_id)
-        self.add_item(_RemoveSelect(ids=current_ids, kind="channel", placeholder="Take channels off the No-XP list…", labels=_id_labels(guild, current_ids, kind="channel")))
+        self.current_ids = frozenset(int(i) for i in current_ids or ())
 
     @discord.ui.select(
         cls=discord.ui.ChannelSelect, placeholder="Add channels that earn no XP…",
@@ -525,11 +521,24 @@ class NoXpChannelsView(_OwnedView):
         updated = replace(settings, no_xp_channel_ids=settings.no_xp_channel_ids | picked)
         await _save_and_confirm(interaction, updated, f"✅ Added {len(picked)} channel(s) to the No-XP list. Messages there now earn no XP.")
 
+    @discord.ui.button(label="Take Channels Off the List", emoji="↩️", style=discord.ButtonStyle.secondary, row=1)
+    async def remove_button(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
+        if not await _require_manager(interaction):
+            return
+        settings = await _load_settings(interaction.guild.id)
+        if not settings.no_xp_channel_ids:
+            return await _reply(interaction, "The No-XP channel list is already empty.")
+        await _reply(
+            interaction,
+            "Pick the channels to take off the No-XP list. They will earn XP again.",
+            view=_remove_noxp_picker(interaction, kind="channel", ids=settings.no_xp_channel_ids),
+        )
+
 
 class NoXpRolesView(_OwnedView):
-    def __init__(self, *, owner_id: int, current_ids: Any, guild: Any = None) -> None:
+    def __init__(self, *, owner_id: int, current_ids: Any) -> None:
         super().__init__(owner_id=owner_id)
-        self.add_item(_RemoveSelect(ids=current_ids, kind="role", placeholder="Take roles off the No-XP list…", labels=_id_labels(guild, current_ids, kind="role")))
+        self.current_ids = frozenset(int(i) for i in current_ids or ())
 
     @discord.ui.select(
         cls=discord.ui.RoleSelect, placeholder="Add roles that earn no XP…",
@@ -542,6 +551,19 @@ class NoXpRolesView(_OwnedView):
         settings = await _load_settings(interaction.guild.id)
         updated = replace(settings, no_xp_role_ids=settings.no_xp_role_ids | picked)
         await _save_and_confirm(interaction, updated, f"✅ Added {len(picked)} role(s) to the No-XP list. Members holding them now earn no XP.")
+
+    @discord.ui.button(label="Take Roles Off the List", emoji="↩️", style=discord.ButtonStyle.secondary, row=1)
+    async def remove_button(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
+        if not await _require_manager(interaction):
+            return
+        settings = await _load_settings(interaction.guild.id)
+        if not settings.no_xp_role_ids:
+            return await _reply(interaction, "The No-XP role list is already empty.")
+        await _reply(
+            interaction,
+            "Pick the roles to take off the No-XP list. Members holding them will earn XP again.",
+            view=_remove_noxp_picker(interaction, kind="role", ids=settings.no_xp_role_ids),
+        )
 
 
 # ---------------------------------------------------------------------------
