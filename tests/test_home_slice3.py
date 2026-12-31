@@ -16,6 +16,13 @@ Evidence for the approved home design:
 - Old posted home panels: the routed-task custom_ids are unchanged, so
   old staff-home task presses land on the new home's buttons; the old
   member home's picker/find ids live on in All Features (Directory).
+- 2026-12-31 (home Voice entry): the owner reported "voice isn't on
+  the home page" — the Voice & Accessibility section was only behind
+  All Features -> Choose a Section. Home now carries a Voice button
+  opening that section in one press; to hold the 10-control cap the
+  Roles task button moved into its section (All Features -> Choose a
+  Section -> Members, Roles & Profiles). The layouts below pin the
+  restructured home.
 """
 
 from __future__ import annotations
@@ -79,12 +86,12 @@ def test_member_home_layout_is_the_spec_panel() -> None:
     view = surface.CompactDankHomeView(1)
 
     assert _labels(view) == [
-        "Tickets", "Verify", "Roles", "Setup", "Check", "Help",
+        "Tickets", "Verify", "Setup", "Check", "Help", "Voice",
         "All Features", "Close",
     ]
     assert len(view.children) <= 10
     rows = _rows(view)
-    assert [i.label for i in rows[0]] == ["Tickets", "Verify", "Roles", "Setup"]
+    assert [i.label for i in rows[0]] == ["Tickets", "Verify", "Setup", "Check"]
     assert [i.label for i in rows[2]] == ["All Features", "Close"]
     assert len(_ids(view)) == len(set(_ids(view)))
     assert all(len(label) <= 20 for label in _labels(view))
@@ -94,13 +101,13 @@ def test_staff_home_adds_only_safety_and_members_in_the_same_order() -> None:
     view = surface.CompactDankHomeView(1, status=_status(), is_staff=True)
 
     assert _labels(view) == [
-        "Tickets", "Verify", "Roles", "Safety", "Members", "Setup",
-        "Check", "Help", "All Features", "Close",
+        "Tickets", "Verify", "Safety", "Members", "Setup",
+        "Check", "Help", "Voice", "All Features", "Close",
     ]
     assert len(view.children) == 10
     rows = _rows(view)
-    assert [i.label for i in rows[0]] == ["Tickets", "Verify", "Roles", "Safety"]
-    assert [i.label for i in rows[1]] == ["Members", "Setup", "Check", "Help"]
+    assert [i.label for i in rows[0]] == ["Tickets", "Verify", "Safety", "Members"]
+    assert [i.label for i in rows[1]] == ["Setup", "Check", "Help", "Voice"]
     assert [i.label for i in rows[2]] == ["All Features", "Close"]
 
 

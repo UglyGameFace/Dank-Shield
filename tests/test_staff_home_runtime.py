@@ -143,7 +143,7 @@ def test_member_home_is_the_slice3_spec_panel() -> None:
 
     assert len(view.children) == 8
     assert [item.label for item in view.children] == [
-        "Tickets", "Verify", "Roles", "Setup", "Check", "Help",
+        "Tickets", "Verify", "Setup", "Check", "Help", "Voice",
         "All Features", "Close",
     ]
     assert not any(
@@ -159,8 +159,8 @@ def test_staff_home_is_the_spec_panel_and_attention_adds_no_buttons() -> None:
     view = surface.CompactDankHomeView(1, status=status)
     rows = _rows(view)
 
-    assert [item.label for item in rows[0]] == ["Tickets", "Verify", "Roles", "Safety"]
-    assert [item.label for item in rows[1]] == ["Members", "Setup", "Check", "Help"]
+    assert [item.label for item in rows[0]] == ["Tickets", "Verify", "Safety", "Members"]
+    assert [item.label for item in rows[1]] == ["Setup", "Check", "Help", "Voice"]
     assert [item.label for item in rows[2]] == ["All Features", "Close"]
     assert not any(cid.startswith("dank:home:attention:") for cid in _ids(view))
     assert len(_ids(view)) == len(set(_ids(view)))

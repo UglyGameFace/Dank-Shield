@@ -650,6 +650,19 @@ RECENT_UPDATES: tuple[RecentFeatureUpdate, ...] = (
     # (2026-12-31): "Yes — go ahead with processing the content in
     # ~/workspace/dank-vc-callouts-20261231/repo despite this newest
     # flag".
+    # 2026-12-31 (home Voice entry): the owner opened /dank home and
+    # reported "voice isn't on the home page" — the Voice &
+    # Accessibility section existed, but only behind All Features ->
+    # Choose a Section (a dropdown). public_command_surface_v2.py now
+    # puts a Voice button on the home panel itself, opening this
+    # registry's "voice" category view in one press. To hold the
+    # home's 10-control cap, the Roles task button moved into its
+    # section (All Features -> Choose a Section -> Members, Roles &
+    # Profiles); no destination was added, removed or renamed, and
+    # the roles_profiles route is unchanged. No new /dank slash
+    # child (the contract stays at 24 of 25). Like the
+    # starboard/giveaways fix below, this makes already-shipped
+    # features findable, so no new entry here.
     # 2026-12-31 (starboard/giveaways visibility): the starboard (G6) and
     # giveaways (G7) panels already shipped as /dank groups but had no
     # navigation-registry feature, help guide, or home/search route, so

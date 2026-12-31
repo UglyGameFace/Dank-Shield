@@ -36,7 +36,10 @@ def test_navigation_registry_is_complete_and_internally_valid() -> None:
 def test_every_registered_category_and_feature_is_reachable_from_navigation() -> None:
     home = surface.CompactDankHomeView(100)
     home_labels = _labels(home)
-    assert {"Tickets", "Verify", "Roles", "Setup", "Check", "Help", "All Features", "Close"} <= home_labels
+    # 2026-12-31: home carries a Voice section entry; the Roles task
+    # button moved into its section (still reached below via its
+    # category view, like every other feature).
+    assert {"Tickets", "Verify", "Setup", "Check", "Help", "Voice", "All Features", "Close"} <= home_labels
 
     # Slice 3: the catalogue lives behind All Features (the Directory).
     directory = surface.FeatureDirectoryView(100)
@@ -276,7 +279,7 @@ def test_home_is_mobile_compact_full_name_section_picker() -> None:
         if isinstance(item, discord.ui.Button)
     ]
     assert button_labels == [
-        "Tickets", "Verify", "Roles", "Setup", "Check", "Help", "All Features", "Close",
+        "Tickets", "Verify", "Setup", "Check", "Help", "Voice", "All Features", "Close",
     ]
     assert all(int(getattr(item, "row", 0) or 0) <= 2 for item in view.children if isinstance(item, discord.ui.Button))
 
@@ -288,7 +291,7 @@ def test_home_embed_does_not_repeat_the_full_category_directory() -> None:
     assert "HOME" in str(embed.description)
     # The home embed names its own buttons in plain words; the full
     # category directory lives behind All Features, not on the home.
-    for label in ("Tickets", "Verify", "Roles", "Setup", "Check", "Help", "All Features"):
+    for label in ("Tickets", "Verify", "Setup", "Voice", "Check", "Help", "All Features"):
         assert label in str(embed.description)
     assert "Setup & Server Settings" not in str(embed.description)
     assert "Members, Roles & Profiles" not in str(embed.description)
