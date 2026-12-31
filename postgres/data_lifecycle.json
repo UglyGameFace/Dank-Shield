@@ -517,6 +517,31 @@
       "retention_class": "operational_control",
       "historical_reuse": "Answer busiest-time questions over any past window from stored aggregates",
       "review_interval_days": 180
+    },
+    "public.dank_starboard_posts": {
+      "feature": "Starboard: original-message to starboard-post mapping (dedupe + count edits)",
+      "owner": "stoney_verify.starboard_service",
+      "purpose": "Stores one mapping row per starred message so a message is posted to the starboard exactly once and later star growth edits that post's count instead of reposting",
+      "stored_fields": [
+        "guild_id",
+        "original_message_id",
+        "original_channel_id",
+        "starboard_message_id",
+        "star_count",
+        "created_at",
+        "updated_at"
+      ],
+      "contains_message_content": false,
+      "retention_rule": "Retain while the starboard post exists; rows are deleted if the claim is released after a failed post, or purged with the guild's rows on bot removal review. No message content is stored, only ids and the star count",
+      "cleanup_interval_seconds": 86400,
+      "max_candidates_per_cleanup": 100,
+      "expiry_index": "primary key (guild_id, original_message_id)",
+      "preserve_when": "The starboard post still exists in the guild",
+      "backup_class": "operational_counters",
+      "migration": "postgres/migrations/202612300004_starboard.sql",
+      "retention_class": "operational_control",
+      "historical_reuse": "Prove a message was already posted to the starboard so it is never posted twice, and find its post to edit the count",
+      "review_interval_days": 180
     }
   }
 }
