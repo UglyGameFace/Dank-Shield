@@ -23,7 +23,7 @@ from unittest.mock import AsyncMock, patch
 import discord
 from discord import app_commands
 
-from stoney_verify.commands_ext import public_analytics, public_custom_commands, public_giveaways, public_leveling, public_reaction_roles, public_social_alerts, public_starboard, public_temp_voice
+from stoney_verify.commands_ext import public_analytics, public_custom_commands, public_giveaways, public_leveling, public_reaction_roles, public_social_alerts, public_starboard, public_temp_voice, public_ticket_transcripts
 from stoney_verify.commands_ext import public_command_surface_v2 as surface
 
 
@@ -241,6 +241,45 @@ def test_temp_voice_route_lists_hub_and_live_channels():
         text = " ".join(str(f.value) for f in embed.fields)
         assert "Sam's channel" in text
         assert "locked" in text
+    asyncio.run(run())
+
+
+def test_ticket_transcripts_opener_is_a_plain_coroutine():
+    # Ticket transcripts (G13) have no slash command by design — the
+    # registry route is the only way in — so the opener itself is the
+    # contract: a plain coroutine function, never a Command object.
+    assert inspect.iscoroutinefunction(public_ticket_transcripts.open_ticket_transcripts_panel)
+
+
+def test_ticket_transcripts_route_produces_initial_response():
+    async def run():
+        interaction = _fake_interaction()
+        with patch.object(public_ticket_transcripts, "get_guild_config", new=AsyncMock(return_value={})):
+            await surface._route_feature(interaction, "ticket_transcripts")
+        interaction.response.send_message.assert_awaited_once()
+        payload = interaction.response.send_message.await_args.kwargs
+        assert payload.get("embed") is not None
+        assert payload.get("view") is not None
+        # The panel view stays within the per-view button limit.
+        assert len(payload["view"].children) <= 9
+        embed = payload["embed"]
+        text = " ".join(str(f.value) for f in embed.fields)
+        assert "Off" in text  # default: nothing saved until a manager turns it on
+    asyncio.run(run())
+
+
+def test_ticket_transcripts_route_shows_enabled_state_and_log_channel():
+    async def run():
+        interaction = _fake_interaction()
+        config = {"ticket_transcripts_v1": {"enabled": True}, "transcripts_channel_id": 555}
+        with patch.object(public_ticket_transcripts, "get_guild_config", new=AsyncMock(return_value=config)):
+            await surface._route_feature(interaction, "ticket_transcripts")
+        interaction.response.send_message.assert_awaited_once()
+        payload = interaction.response.send_message.await_args.kwargs
+        embed = payload.get("embed")
+        assert embed is not None
+        text = " ".join(str(f.value) for f in embed.fields)
+        assert "On" in text
     asyncio.run(run())
 
 

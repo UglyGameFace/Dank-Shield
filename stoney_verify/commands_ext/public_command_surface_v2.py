@@ -356,6 +356,7 @@ _FEATURE_ROUTE_KEYS = frozenset(
         "reaction_roles",
         "custom_commands",
         "temp_voice",
+        "ticket_transcripts",
         "verification",
         "action_reminder_center",
         "welcome",
@@ -571,6 +572,13 @@ async def _route_feature(interaction: discord.Interaction, feature_key: str) -> 
         # 24 of 25.
         from .public_temp_voice import open_temp_voice_panel
         return await open_temp_voice_panel(interaction)
+
+    if key == "ticket_transcripts":
+        # Plain coroutine (see #1019). Ticket transcripts have no
+        # slash command of their own by design — this registry route
+        # is the only way in, keeping the /dank contract at 24 of 25.
+        from .public_ticket_transcripts import open_ticket_transcripts_panel
+        return await open_ticket_transcripts_panel(interaction)
 
     if key == "verification":
         from .public_verify_command_center import open_verify_command_center
