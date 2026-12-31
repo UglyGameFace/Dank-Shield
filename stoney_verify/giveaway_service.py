@@ -24,13 +24,32 @@ Rules (boringly simple, and stated in the panel copy):
   previous winners are left out when enough other entries remain to
   fill every winner slot; if there are not enough other entries,
   previous winners stay in the draw (stated in the panel copy).
+
+Deepening Slice 4 (2026-12-31) adds, all optional and set at creation:
+* **Bonus entries by role** — an entrant holding a bonus role counts
+  extra times in the draw (their one entry row stays one row; the
+  weight is applied at draw time from the roles they hold then).
+* **Ignored roles** — a member holding any ignored role cannot enter,
+  even if they also hold the required role.
+* **Minimum Dank level** — entry requires at least that level in
+  Dank's own leveling (nobody else in the competitor set can do
+  this; it only exists because Dank has its own XP).
+* **Winner role + winner DM** — winners can be granted a role and
+  are DM'd their win (DM on by default; a closed DM is skipped
+  quietly, the channel announcement still names them).
+* **Scheduled start** — a giveaway can be created to start later;
+  it sits in ``scheduled`` status (no entry message, no entries)
+  until the worker claims the start, posts the entry message, and
+  flips it to ``active``. Its end time counts from the start.
+* Winners cap raised 20 -> 50 (Dyno parity).
 """
 
 import asyncio
+import json
 import random
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
-from typing import Any, Optional, Sequence
+from typing import Any, Mapping, Optional, Sequence
 
 from .verification_reminder_postgres import _connect
 
@@ -38,13 +57,17 @@ GIVEAWAYS_TABLE = "public.dank_giveaways"
 ENTRIES_TABLE = "public.dank_giveaway_entries"
 
 MIN_WINNERS = 1
-MAX_WINNERS = 20
+MAX_WINNERS = 50
 MIN_DURATION_MINUTES = 1
 MAX_DURATION_MINUTES = 60 * 24 * 30  # 30 days
 MAX_PRIZE_LENGTH = 200
+MAX_BONUS_ENTRIES = 10
+MAX_IGNORED_ROLES = 25
+MAX_MIN_LEVEL = 1000
 
 STATUS_ACTIVE = "active"
 STATUS_ENDED = "ended"
+STATUS_SCHEDULED = "scheduled"
 
 
 class GiveawayUnavailable(RuntimeError):
@@ -111,6 +134,64 @@ def parse_role_id(value: Any) -> Optional[int]:
     return role_id if role_id > 0 else None
 
 
+def clean_role_ids(value: Any) -> tuple[int, ...]:
+    """Parse a stored role-id list: positive ints, deduped, capped."""
+    if not isinstance(value, (list, tuple)):
+        return ()
+    seen: list[int] = []
+    for item in value:
+        try:
+            number = int(item)
+        except (TypeError, ValueError):
+            continue
+        if number > 0 and number not in seen:
+            seen.append(number)
+        if len(seen) >= MAX_IGNORED_ROLES:
+            break
+    return tuple(seen)
+
+
+def clean_bonus_entries(value: Any) -> dict[int, int]:
+    """Parse the bonus-entries map (role id -> extra entries).
+
+    Accepts the JSONB shape (string keys) or an in-memory dict with
+    int keys. Extra entries are clamped to 1..MAX_BONUS_ENTRIES; a
+    role with no positive bonus is dropped, never stored as noise.
+    """
+    if isinstance(value, str):
+        try:
+            value = json.loads(value) if value.strip() else {}
+        except ValueError:
+            return {}
+    if not isinstance(value, Mapping):
+        return {}
+    cleaned: dict[int, int] = {}
+    for raw_role, raw_bonus in value.items():
+        try:
+            role_id = int(raw_role)
+            bonus = int(raw_bonus)
+        except (TypeError, ValueError):
+            continue
+        if role_id > 0 and bonus > 0:
+            cleaned[role_id] = min(MAX_BONUS_ENTRIES, bonus)
+    return cleaned
+
+
+def clamp_min_level(value: Any) -> int:
+    try:
+        number = int(value)
+    except (TypeError, ValueError):
+        return 0
+    return max(0, min(MAX_MIN_LEVEL, number))
+
+
+def entry_weight(bonus_entries: Mapping[int, int], member_role_ids: Sequence[int]) -> int:
+    """Draw weight for one entrant: 1 + the bonuses of every bonus
+    role they hold. Everyone always weighs at least 1."""
+    roles = {int(r) for r in member_role_ids}
+    return 1 + sum(int(bonus) for role_id, bonus in bonus_entries.items() if int(role_id) in roles)
+
+
 # ---------------------------------------------------------------------------
 # Entry rules (pure)
 # ---------------------------------------------------------------------------
@@ -118,7 +199,7 @@ def parse_role_id(value: Any) -> Optional[int]:
 @dataclass(frozen=True)
 class EntryDecision:
     allowed: bool
-    reason: str  # "entered" | "already_entered" | "bot" | "ended" | "missing_role" | "not_found"
+    reason: str  # "entered" | "already_entered" | "bot" | "ended" | "missing_role" | "ignored_role" | "min_level" | "not_started" | "not_found"
     message: str
 
 
@@ -129,16 +210,26 @@ def entry_decision(
     required_role_id: int = 0,
     member_role_ids: Sequence[int] = (),
     already_entered: bool = False,
+    ignored_role_ids: Sequence[int] = (),
+    min_level: int = 0,
+    member_level: Optional[int] = None,
 ) -> EntryDecision:
     """Pure guard chain for one Enter press (storage write comes after)."""
     if status is None:
         return EntryDecision(False, "not_found", "This giveaway could not be found.")
     if is_bot:
         return EntryDecision(False, "bot", "Bots can't enter giveaways.")
+    if status == STATUS_SCHEDULED:
+        return EntryDecision(False, "not_started", "This giveaway hasn't started yet.")
     if status != STATUS_ACTIVE:
         return EntryDecision(False, "ended", "This giveaway has ended.")
-    if int(required_role_id or 0) and int(required_role_id) not in {int(r) for r in member_role_ids}:
+    roles = {int(r) for r in member_role_ids}
+    if int(required_role_id or 0) and int(required_role_id) not in roles:
         return EntryDecision(False, "missing_role", "You need the required role to enter this giveaway.")
+    if roles & {int(r) for r in ignored_role_ids}:
+        return EntryDecision(False, "ignored_role", "A role you have is on this giveaway's ignored list, so you can't enter it.")
+    if int(min_level or 0) > 0 and (member_level is None or int(member_level) < int(min_level)):
+        return EntryDecision(False, "min_level", f"You need to be at least level {int(min_level)} in this server to enter this giveaway.")
     if already_entered:
         return EntryDecision(False, "already_entered", "You're already entered in this giveaway.")
     return EntryDecision(True, "entered", "You're in! You're entered in this giveaway.")
@@ -175,6 +266,43 @@ def pick_winners(
     return picker.sample(pool, min(count, len(pool)))
 
 
+def pick_winners_weighted(
+    entry_user_ids: Sequence[int],
+    winner_count: int,
+    weights: Mapping[int, int],
+    *,
+    exclude: Sequence[int] = (),
+    rng: random.Random | None = None,
+) -> list[int]:
+    """Weighted draw for bonus entries: each entrant's chance scales
+    with their weight (1 + their bonus-role extras). Same reroll
+    exclusion rule as :func:`pick_winners`. Sampling is without
+    replacement — a member can still only win once per draw."""
+    pool = list(dict.fromkeys(int(u) for u in entry_user_ids))
+    count = clamp_winner_count(winner_count)
+    excluded = {int(u) for u in exclude}
+    if excluded:
+        remaining = [u for u in pool if u not in excluded]
+        if len(remaining) >= count:
+            pool = remaining
+    picker = rng or random.Random()
+    winners: list[int] = []
+    remaining = list(pool)
+    while remaining and len(winners) < count:
+        total = sum(max(1, int(weights.get(u, 1))) for u in remaining)
+        pick = picker.uniform(0, total)
+        upto = 0.0
+        chosen = remaining[-1]
+        for user_id in remaining:
+            upto += max(1, int(weights.get(user_id, 1)))
+            if pick <= upto:
+                chosen = user_id
+                break
+        winners.append(chosen)
+        remaining.remove(chosen)
+    return winners
+
+
 # ---------------------------------------------------------------------------
 # Row shape
 # ---------------------------------------------------------------------------
@@ -194,6 +322,12 @@ class Giveaway:
     winners: tuple[int, ...] = ()
     created_at: Optional[datetime] = None
     ended_at: Optional[datetime] = None
+    ignored_role_ids: tuple[int, ...] = ()
+    bonus_entries: Mapping[int, int] = field(default_factory=dict)
+    winner_role_id: int = 0
+    dm_winners: bool = True
+    starts_at: Optional[datetime] = None
+    min_level: int = 0
 
 
 def _row_to_giveaway(row: Any) -> Giveaway:
@@ -211,13 +345,20 @@ def _row_to_giveaway(row: Any) -> Giveaway:
         winners=tuple(int(w) for w in (row[10] or ())),
         created_at=row[11],
         ended_at=row[12],
+        ignored_role_ids=clean_role_ids(row[13]),
+        bonus_entries=clean_bonus_entries(row[14]),
+        winner_role_id=int(row[15] or 0),
+        dm_winners=row[16] is not False,
+        starts_at=row[17],
+        min_level=clamp_min_level(row[18]),
     )
 
 
 _COLUMNS = (
     "giveaway_id, guild_id, channel_id, message_id, host_id, prize, "
     "winner_count, required_role_id, ends_at, status, winners, "
-    "created_at, ended_at"
+    "created_at, ended_at, ignored_role_ids, bonus_entries, "
+    "winner_role_id, dm_winners, starts_at, min_level"
 )
 
 
@@ -253,17 +394,62 @@ def giveaways_ready_sync() -> bool:
 def _create_giveaway_sync(
     guild_id: int, channel_id: int, host_id: int, prize: str,
     winner_count: int, required_role_id: int, ends_at: datetime,
+    *,
+    ignored_role_ids: Sequence[int] = (),
+    bonus_entries: Mapping[int, int] | None = None,
+    winner_role_id: int = 0,
+    dm_winners: bool = True,
+    starts_at: Optional[datetime] = None,
+    min_level: int = 0,
 ) -> Giveaway:
+    status = STATUS_SCHEDULED if starts_at is not None else STATUS_ACTIVE
     try:
         with _connect() as db, db.cursor() as cur:
             cur.execute(
                 f"insert into {GIVEAWAYS_TABLE} "
-                "(guild_id, channel_id, host_id, prize, winner_count, required_role_id, ends_at) "
-                f"values (%s, %s, %s, %s, %s, %s, %s) returning {_COLUMNS}",
+                "(guild_id, channel_id, host_id, prize, winner_count, required_role_id, ends_at, "
+                "status, ignored_role_ids, bonus_entries, winner_role_id, dm_winners, starts_at, min_level) "
+                f"values (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s) returning {_COLUMNS}",
                 (int(guild_id), int(channel_id), int(host_id), clean_prize(prize),
-                 clamp_winner_count(winner_count), int(required_role_id or 0), ends_at),
+                 clamp_winner_count(winner_count), int(required_role_id or 0), ends_at,
+                 status, list(clean_role_ids(ignored_role_ids)),
+                 json.dumps({str(k): v for k, v in clean_bonus_entries(bonus_entries or {}).items()}),
+                 int(winner_role_id or 0), bool(dm_winners), starts_at,
+                 clamp_min_level(min_level)),
             )
             return _row_to_giveaway(cur.fetchone())
+    except Exception as exc:
+        raise GiveawayUnavailable("giveaway storage not ready") from exc
+
+
+def _due_starts_sync(now: datetime, limit: int = 25) -> list[Giveaway]:
+    """Scheduled giveaways whose start time has arrived."""
+    try:
+        with _connect() as db, db.cursor() as cur:
+            cur.execute(
+                f"select {_COLUMNS} from {GIVEAWAYS_TABLE} "
+                "where status=%s and starts_at is not null and starts_at <= %s "
+                "order by starts_at asc limit %s",
+                (STATUS_SCHEDULED, now, int(limit)),
+            )
+            return [_row_to_giveaway(row) for row in cur.fetchall()]
+    except Exception as exc:
+        raise GiveawayUnavailable("giveaway storage not ready") from exc
+
+
+def _claim_start_sync(giveaway_id: int) -> Optional[Giveaway]:
+    """Atomically claim a scheduled giveaway's start: scheduled ->
+    active. Only the claiming caller posts the entry message, so the
+    worker and a startup reconcile can never start it twice."""
+    try:
+        with _connect() as db, db.cursor() as cur:
+            cur.execute(
+                f"update {GIVEAWAYS_TABLE} set status=%s "
+                f"where giveaway_id=%s and status=%s returning {_COLUMNS}",
+                (STATUS_ACTIVE, int(giveaway_id), STATUS_SCHEDULED),
+            )
+            row = cur.fetchone()
+            return _row_to_giveaway(row) if row is not None else None
     except Exception as exc:
         raise GiveawayUnavailable("giveaway storage not ready") from exc
 
@@ -416,11 +602,20 @@ def _replace_winners_sync(giveaway_id: int, winners: Sequence[int]) -> Optional[
 async def create_giveaway(
     guild_id: int, channel_id: int, host_id: int, prize: str,
     winner_count: int, required_role_id: int, ends_at: datetime,
+    **extras: Any,
 ) -> Giveaway:
     return await asyncio.to_thread(
         _create_giveaway_sync, _validate_guild(guild_id), int(channel_id), int(host_id),
-        prize, winner_count, int(required_role_id or 0), ends_at,
+        prize, winner_count, int(required_role_id or 0), ends_at, **extras,
     )
+
+
+async def due_starts(now: Optional[datetime] = None, limit: int = 25) -> list[Giveaway]:
+    return await asyncio.to_thread(_due_starts_sync, now or datetime.now(timezone.utc), int(limit))
+
+
+async def claim_start(giveaway_id: int) -> Optional[Giveaway]:
+    return await asyncio.to_thread(_claim_start_sync, int(giveaway_id))
 
 
 async def set_message_id(giveaway_id: int, message_id: int) -> None:
@@ -469,12 +664,17 @@ def ends_at_from_now(minutes: int, *, now: Optional[datetime] = None) -> datetim
 
 
 __all__ = [
-    "ENTRIES_TABLE", "GIVEAWAYS_TABLE", "MAX_DURATION_MINUTES", "MAX_PRIZE_LENGTH",
+    "ENTRIES_TABLE", "GIVEAWAYS_TABLE", "MAX_BONUS_ENTRIES",
+    "MAX_DURATION_MINUTES", "MAX_IGNORED_ROLES", "MAX_MIN_LEVEL",
+    "MAX_PRIZE_LENGTH",
     "MAX_WINNERS", "MIN_DURATION_MINUTES", "MIN_WINNERS", "STATUS_ACTIVE",
-    "STATUS_ENDED", "EntryDecision", "Giveaway", "GiveawayUnavailable",
-    "add_entry", "clean_prize", "clamp_winner_count", "count_entries",
-    "create_giveaway", "due_giveaways", "ends_at_from_now", "entry_decision",
+    "STATUS_ENDED", "STATUS_SCHEDULED", "EntryDecision", "Giveaway",
+    "GiveawayUnavailable",
+    "add_entry", "claim_start", "clean_bonus_entries", "clean_prize",
+    "clean_role_ids", "clamp_min_level", "clamp_winner_count", "count_entries",
+    "create_giveaway", "due_giveaways", "due_starts", "ends_at_from_now",
+    "entry_decision", "entry_weight",
     "finish_giveaway", "get_giveaway", "giveaways_ready_sync", "has_entry",
     "list_entries", "list_giveaways", "parse_duration_minutes", "parse_role_id",
-    "pick_winners", "replace_winners", "set_message_id",
+    "pick_winners", "pick_winners_weighted", "replace_winners", "set_message_id",
 ]
