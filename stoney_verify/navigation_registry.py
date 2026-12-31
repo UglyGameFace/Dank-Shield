@@ -521,6 +521,14 @@ class RecentFeatureUpdate:
 
 RECENT_UPDATES: tuple[RecentFeatureUpdate, ...] = (
     RecentFeatureUpdate(
+        "server_backups", "Automatic backups, backup pinning, and role re-apply on rejoin",
+        "Server Backups can now run on a daily or weekly schedule by itself, a backup "
+        "can be pinned so the rotation never deletes it, message history saves up to "
+        "500 messages per channel, and Member Recovery can hand members their saved "
+        "roles back when they rejoin (off by default).",
+        "2026-12-31",
+    ),
+    RecentFeatureUpdate(
         "protection", "Trusted advertising bots work with Invite Shield",
         "Approve a real bot and its advertising channel without letting ordinary "
         "members bypass invite protection. Staff can also collapse approved ad previews "
