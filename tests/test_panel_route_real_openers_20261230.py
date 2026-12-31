@@ -23,7 +23,7 @@ from unittest.mock import AsyncMock, patch
 import discord
 from discord import app_commands
 
-from stoney_verify.commands_ext import public_analytics, public_giveaways, public_leveling, public_social_alerts, public_starboard
+from stoney_verify.commands_ext import public_analytics, public_giveaways, public_leveling, public_reaction_roles, public_social_alerts, public_starboard
 from stoney_verify.commands_ext import public_command_surface_v2 as surface
 
 
@@ -122,6 +122,45 @@ def test_giveaways_route_produces_initial_response():
         payload = interaction.response.send_message.await_args.kwargs
         assert payload.get("embed") is not None
         assert payload.get("view") is not None
+    asyncio.run(run())
+
+
+def test_reaction_roles_opener_is_a_plain_coroutine():
+    # Reaction roles (G9) have no slash command by design — the
+    # registry route is the only way in — so the opener itself is the
+    # contract: a plain coroutine function, never a Command object.
+    assert inspect.iscoroutinefunction(public_reaction_roles.open_reaction_roles_panel)
+
+
+def test_reaction_roles_route_produces_initial_response():
+    async def run():
+        interaction = _fake_interaction()
+        with patch.object(public_reaction_roles, "get_guild_config", new=AsyncMock(return_value={})):
+            await surface._route_feature(interaction, "reaction_roles")
+        interaction.response.send_message.assert_awaited_once()
+        payload = interaction.response.send_message.await_args.kwargs
+        assert payload.get("embed") is not None
+        assert payload.get("view") is not None
+        # The panel view stays within the per-view button limit.
+        assert len(payload["view"].children) <= 9
+    asyncio.run(run())
+
+
+def test_reaction_roles_route_lists_bindings_and_survives_deleted_role():
+    async def run():
+        interaction = _fake_interaction()
+        config = {"reaction_roles_v1": {"bindings": [
+            {"message_id": 123456789012345678, "channel_id": 555, "emoji": "✅",
+             "role_id": 4242, "unique": True, "lock_role_id": 0},
+        ]}}
+        with patch.object(public_reaction_roles, "get_guild_config", new=AsyncMock(return_value=config)):
+            await surface._route_feature(interaction, "reaction_roles")
+        interaction.response.send_message.assert_awaited_once()
+        payload = interaction.response.send_message.await_args.kwargs
+        embed = payload.get("embed")
+        assert embed is not None
+        text = " ".join(str(f.value) for f in embed.fields)
+        assert "deleted role" in text  # binding listed, inert, no crash
     asyncio.run(run())
 
 
