@@ -16,9 +16,15 @@ Two plain, honest pieces:
   verification role (``guild_config.verified_role_id`` — the same source of
   truth the member panels use via ``role_truth``). Dank cannot pull anyone
   into a server and cannot see anyone's IP; this list is simply who to
-  invite back and what roles they had. The restore engine has no
-  per-member role re-apply path, so no role re-application is promised or
-  attempted here.
+  invite back and what roles they had.
+
+- **Role re-apply on rejoin (Slice 7).** Separately from this roster,
+  ``member_role_snapshot_service`` saves each member's role ids when
+  they LEAVE, and — only when the server turns the toggle on — the
+  recovery runtime hands those roles back when the same person
+  rejoins (roles that still exist, are not managed, and sit below the
+  bot's top role). That is the only role re-application Dank does,
+  and the panel copy says exactly that.
 """
 
 import csv
@@ -28,7 +34,11 @@ from datetime import datetime
 from typing import Any, Mapping, Optional
 
 DEFAULT_HISTORY_PER_CHANNEL = 50
-MAX_HISTORY_PER_CHANNEL = 200
+# Deepening Slice 7 (2026-12-31): raised 200 -> 500. The snapshot
+# payload ceiling (2 MB) is the hard limit; 500 messages per channel
+# fits it for typical servers. 2,000 per channel would need history
+# stored outside the snapshot document — design-gated, not built.
+MAX_HISTORY_PER_CHANNEL = 500
 HISTORY_KIND = "dank_message_history_export"
 ROSTER_COLUMNS = (
     "user_id",

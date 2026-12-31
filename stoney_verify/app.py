@@ -1163,6 +1163,13 @@ async def _start_workers_once() -> None:
         print("⚠️ Voice activity worker could not start:", type(e).__name__)
 
     try:
+        from .server_backup_schedule_runtime import start_backup_schedule_worker
+        start_backup_schedule_worker(bot)
+        print("🗂️ Automatic backup worker started (schedule check, hourly)")
+    except Exception as e:
+        print("⚠️ Automatic backup worker could not start:", type(e).__name__)
+
+    try:
         from .giveaway_runtime import start_giveaway_worker
         start_giveaway_worker(bot)
         print("🎉 Giveaway worker started (timed draws + startup reconcile, 30s)")

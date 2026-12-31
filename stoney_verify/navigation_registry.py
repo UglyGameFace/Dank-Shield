@@ -520,6 +520,19 @@ class RecentFeatureUpdate:
 
 
 RECENT_UPDATES: tuple[RecentFeatureUpdate, ...] = (
+    # 2026-12-31 (backups depth, deepening Slice 7): Server Backups
+    # gained scheduled automatic backups (daily/weekly), backup
+    # pinning (pinned backups never rotate out), a 500-per-channel
+    # message-history cap, and Member Recovery role re-apply on
+    # rejoin — all inside the existing server_backups destination
+    # (Pin & Automatic section; no destination added, removed or
+    # renamed, no new /dank slash child). public_command_surface_v2.py
+    # changed only to install the member-recovery runtime in the
+    # compact-surface bootstrap. The feature is not in RECENT_UPDATES
+    # yet — What's New entries describe merged improvements, and this
+    # note is written in the same change that ships the feature, so
+    # the entry can be added once the merge is live (server_backups
+    # also already has an entry below; destinations are unique).
     RecentFeatureUpdate(
         "protection", "Trusted advertising bots work with Invite Shield",
         "Approve a real bot and its advertising channel without letting ordinary "

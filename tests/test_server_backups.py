@@ -411,6 +411,7 @@ class _FakeCursor:
             row["schema_version"],
             row["snapshot_bytes"],
             row["restore_state"],
+            row.get("pinned", False),  # Slice 7: pinned column (migration 202612310006)
         )
 
     def _sorted(self, guild_id):
@@ -440,13 +441,15 @@ class _FakeCursor:
                     "snapshot": self._unwrap(snapshot),
                     "snapshot_bytes": snapshot_bytes,
                     "restore_state": None,
+                    "pinned": False,
                 }
             )
             self._rows = [(backup_id, created_at)]
             self.rowcount = 1
-        elif normalized.startswith("select backup_id, restore_state from"):
+        elif normalized.startswith("select backup_id, restore_state"):
             self._rows = [
-                (row["backup_id"], row["restore_state"]) for row in self._sorted(params[0])
+                (row["backup_id"], row["restore_state"], row.get("pinned", False))
+                for row in self._sorted(params[0])
             ]
         elif normalized.startswith("delete from public.dank_server_backups") and "any(" in normalized:
             guild_id, backup_ids = params
@@ -477,6 +480,13 @@ class _FakeCursor:
                 if not (row["guild_id"] == guild_id and row["backup_id"] == backup_id)
             ]
             self.rowcount = before - len(store)
+        elif normalized.startswith("update public.dank_server_backups") and "set pinned" in normalized:
+            pinned, guild_id, backup_id = params
+            self.rowcount = 0
+            for row in store:
+                if row["guild_id"] == guild_id and row["backup_id"] == backup_id:
+                    row["pinned"] = bool(pinned)
+                    self.rowcount = 1
         elif normalized.startswith("update public.dank_server_backups"):
             payload, guild_id, backup_id = params
             self.rowcount = 0

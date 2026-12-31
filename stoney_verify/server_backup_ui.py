@@ -230,8 +230,9 @@ def _state_suffix(row: Mapping[str, Any]) -> str:
 def _backup_line(row: Mapping[str, Any]) -> str:
     created_by = _safe_int(row.get("created_by"))
     by = f" • by <@{created_by}>" if created_by > 0 else ""
+    pin = "📌 " if row.get("pinned") else ""
     return (
-        f"**{_backup_title(row)}** — {_format_timestamp(row.get('created_at'))} "
+        f"{pin}**{_backup_title(row)}** — {_format_timestamp(row.get('created_at'))} "
         f"• {_format_size(row.get('snapshot_bytes'))}{by}{_state_suffix(row)}"
     )
 
@@ -337,7 +338,10 @@ def _list_embed(
         timestamp=discord.utils.utcnow(),
     )
     if backups:
-        backups_name = f"Saved backups ({len(backups)}/{backup_service.MAX_BACKUPS_PER_GUILD})"
+        if any(row.get("pinned") for row in backups):
+            backups_name = f"Saved backups ({len(backups)} — 📌 pinned ones never rotate out)"
+        else:
+            backups_name = f"Saved backups ({len(backups)}/{backup_service.MAX_BACKUPS_PER_GUILD})"
         backups_value = "\n".join(_backup_line(row) for row in backups)[:1024]
     else:
         backups_name = "Saved backups"
@@ -1000,19 +1004,6 @@ class ServerBackupsView(discord.ui.View):
         await _render_panel(interaction, selected_id=self.selected_id)
 
     @discord.ui.button(
-        label="Backup History",
-        emoji="💾",
-        style=discord.ButtonStyle.secondary,
-        custom_id="dank_server_backups:history",
-        row=2,
-    )
-    async def history(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
-        _ = button
-        from .config_history_ui import open_config_history
-
-        await open_config_history(interaction)
-
-    @discord.ui.button(
         label="Member Recovery",
         emoji="🧑‍🤝‍🧑",
         style=discord.ButtonStyle.secondary,
@@ -1024,6 +1015,19 @@ class ServerBackupsView(discord.ui.View):
         if not await _require_setup_permission(interaction):
             return
         await _open_member_recovery(interaction, selected_id=self.selected_id)
+
+    @discord.ui.button(
+        label="Pin & Automatic",
+        emoji="📌",
+        style=discord.ButtonStyle.secondary,
+        custom_id="dank_server_backups:options",
+        row=2,
+    )
+    async def options(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
+        _ = button
+        if not await _require_setup_permission(interaction):
+            return
+        await _open_backup_options(interaction, selected_id=self.selected_id)
 
     @discord.ui.button(
         label="Close",
@@ -1039,11 +1043,194 @@ class ServerBackupsView(discord.ui.View):
 
 
 # ---------------------------------------------------------------------------
+# Pin + automatic backups (Slice 7)
+# ---------------------------------------------------------------------------
+
+
+async def _open_backup_options(interaction: discord.Interaction, *, selected_id: int = 0) -> None:
+    guild = interaction.guild
+    if guild is None:
+        return await _private(interaction, "❌ This must be used inside a server.")
+    from .guild_config import get_guild_config
+    from .services.server_backup_schedule import schedule_from_config
+
+    schedule = schedule_from_config(await get_guild_config(int(guild.id)))
+    rows = list(await backup_service.list_backups(int(guild.id)))
+    selected = next((r for r in rows if _safe_int(r.get("backup_id")) == int(selected_id or 0)), None)
+    if schedule.enabled:
+        schedule_text = f"Automatic backups are **on ({schedule.interval})**."
+        if schedule.last_run_at is not None:
+            schedule_text += f" Last one ran {_format_timestamp(schedule.last_run_at.isoformat())}."
+    else:
+        schedule_text = "Automatic backups are **off**."
+    pin_text = (
+        f"Selected backup: **{_backup_title(selected)}** — {'📌 pinned (never rotated out)' if selected.get('pinned') else 'not pinned'}."
+        if selected is not None
+        else "No backup is selected — pick one on the backups panel to pin or unpin it."
+    )
+    embed = discord.Embed(
+        title="📌 Pin & Automatic Backups",
+        description=(
+            f"{pin_text}\n\n{schedule_text}\n\n"
+            "A pinned backup is never deleted by the 10-backup rotation and does not count toward it. "
+            "Automatic backups are structure-only, are labelled “Automatic backup”, and use the same rotation."
+        ),
+        color=discord.Color.blurple(),
+        timestamp=discord.utils.utcnow(),
+    )
+    await _safe_defer_update(interaction)
+    await _edit(interaction, embed=embed, view=BackupOptionsView(selected_id=int(selected_id or 0)))
+
+
+class BackupOptionsView(discord.ui.View):
+    def __init__(self, *, selected_id: int = 0) -> None:
+        super().__init__(timeout=900)
+        self.selected_id = int(selected_id or 0)
+
+    @discord.ui.button(label="Pin / Unpin Selected", emoji="📌", style=discord.ButtonStyle.primary, custom_id="dank_server_backups:pin", row=0)
+    async def pin(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
+        _ = button
+        if not await _require_setup_permission(interaction):
+            return
+        if interaction.guild is None or self.selected_id <= 0:
+            return await _private(interaction, "Choose a backup on the backups panel first, then come back here to pin it.")
+        row = await backup_service.get_backup(int(interaction.guild.id), self.selected_id)
+        if row is None:
+            return await _private(interaction, "That backup could not be found anymore.")
+        target = not bool(row.get("pinned"))
+        if not await backup_service.set_pinned(int(interaction.guild.id), self.selected_id, pinned=target):
+            return await _private(interaction, "Couldn't change the pin. Try again.")
+        await _open_backup_options(interaction, selected_id=self.selected_id)
+
+    @discord.ui.button(label="Automatic Backups", emoji="⏰", style=discord.ButtonStyle.secondary, custom_id="dank_server_backups:schedule", row=0)
+    async def schedule(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
+        _ = button
+        if not await _require_setup_permission(interaction):
+            return
+        await _open_schedule(interaction)
+
+    @discord.ui.button(label="Backup History", emoji="💾", style=discord.ButtonStyle.secondary, custom_id="dank_server_backups:history", row=0)
+    async def history(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
+        _ = button
+        from .config_history_ui import open_config_history
+
+        await open_config_history(interaction)
+
+    @discord.ui.button(label="Back to Backups", emoji="↩️", style=discord.ButtonStyle.secondary, custom_id="dank_server_backups:options_back", row=0)
+    async def back(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
+        _ = button
+        if not await _require_setup_permission(interaction):
+            return
+        await _safe_defer_update(interaction)
+        await _render_panel(interaction, selected_id=self.selected_id)
+
+
+async def _open_schedule(interaction: discord.Interaction) -> None:
+    guild = interaction.guild
+    if guild is None:
+        return await _private(interaction, "❌ This must be used inside a server.")
+    from .guild_config import get_guild_config
+    from .services.server_backup_schedule import schedule_from_config
+
+    schedule = schedule_from_config(await get_guild_config(int(guild.id)))
+    if schedule.enabled:
+        status = f"**On — {schedule.interval}**."
+        if schedule.last_run_at is not None:
+            status += f" Last automatic backup ran {_format_timestamp(schedule.last_run_at.isoformat())}."
+    else:
+        status = "**Off**."
+    embed = discord.Embed(
+        title="⏰ Automatic Backups",
+        description=(
+            f"Automatic backups are {status}\n\n"
+            "When on, Dank saves a fresh structure backup on that schedule by itself — "
+            "structure only, no message history — labelled “Automatic backup”. "
+            "They use the same 10-backup rotation; pinned backups are never rotated out."
+        ),
+        color=discord.Color.blurple(),
+        timestamp=discord.utils.utcnow(),
+    )
+    await _safe_defer_update(interaction)
+    await _edit(interaction, embed=embed, view=ScheduleView())
+
+
+class ScheduleView(discord.ui.View):
+    def __init__(self) -> None:
+        super().__init__(timeout=900)
+
+    async def _set(self, interaction: discord.Interaction, *, enabled: bool, interval: str) -> None:
+        if not await _require_setup_permission(interaction):
+            return
+        if interaction.guild is None:
+            return
+        if enabled:
+            decision = await _gate_denial(
+                interaction,
+                action="create a server structure backup",
+                grandfathered=await _has_any_backup(int(interaction.guild.id)),
+            )
+            if decision is not None:
+                return await _deny_with_pro_embed(interaction, decision)
+        from dataclasses import replace as _replace
+
+        from .guild_config import get_guild_config, upsert_guild_config
+        from .services.server_backup_schedule import (
+            SETTINGS_KEY,
+            schedule_from_config,
+            schedule_payload,
+        )
+
+        current = schedule_from_config(await get_guild_config(int(interaction.guild.id)))
+        updated = _replace(current, enabled=enabled, interval=interval)
+        try:
+            await upsert_guild_config(int(interaction.guild.id), {SETTINGS_KEY: schedule_payload(updated)})
+        except Exception:
+            return await _private(interaction, "Couldn't save that change. Try again.")
+        await _open_schedule(interaction)
+
+    @discord.ui.button(label="Daily", emoji="📅", style=discord.ButtonStyle.success, custom_id="dank_server_backups:schedule_daily", row=0)
+    async def daily(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
+        _ = button
+        await self._set(interaction, enabled=True, interval="daily")
+
+    @discord.ui.button(label="Weekly", emoji="🗓️", style=discord.ButtonStyle.success, custom_id="dank_server_backups:schedule_weekly", row=0)
+    async def weekly(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
+        _ = button
+        await self._set(interaction, enabled=True, interval="weekly")
+
+    @discord.ui.button(label="Turn Off", emoji="🔕", style=discord.ButtonStyle.danger, custom_id="dank_server_backups:schedule_off", row=0)
+    async def off(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
+        _ = button
+        await self._set(interaction, enabled=False, interval="daily")
+
+    @discord.ui.button(label="Back", emoji="↩️", style=discord.ButtonStyle.secondary, custom_id="dank_server_backups:schedule_back", row=0)
+    async def back(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
+        _ = button
+        if not await _require_setup_permission(interaction):
+            return
+        await _open_backup_options(interaction)
+
+
+# ---------------------------------------------------------------------------
 # Member recovery
 # ---------------------------------------------------------------------------
 
 
-def _recovery_embed(roster: list[Mapping[str, Any]]) -> discord.Embed:
+_REAPPLY_ON_TEXT = (
+    "**Role re-apply is ON:** when a member leaves, Dank saves their roles; "
+    "if the same person rejoins, Dank hands back the saved roles that still "
+    "exist and that it is allowed to give. Roles are only saved from the "
+    "moment a member leaves — nobody who left earlier has saved roles."
+)
+_REAPPLY_OFF_TEXT = (
+    "**Role re-apply is OFF:** turn it on below and Dank will save each "
+    "member's roles when they leave, then hand them back if that person "
+    "rejoins. While it is off, roles need to be given again by staff after "
+    "a rejoin — the list below shows exactly what each person had."
+)
+
+
+def _recovery_embed(roster: list[Mapping[str, Any]], *, role_reapply: bool = False) -> discord.Embed:
     verified_count = sum(1 for row in roster if row.get("verified"))
     embed = discord.Embed(
         title="🧑‍🤝‍🧑 Member Recovery",
@@ -1051,11 +1238,7 @@ def _recovery_embed(roster: list[Mapping[str, Any]]) -> discord.Embed:
             "If this server is ever lost or rebuilt, this list helps you "
             "bring people back.\n\n"
             f"{RECOVERY_HONEST_NOTE}\n\n"
-            "Dank also cannot re-apply saved roles to people who rejoin — "
-            "roles from a backup are restored as server roles, and each "
-            "person's roles need to be given again after they rejoin. "
-            "The list below shows exactly what each person had, so staff "
-            "can hand them back."
+            f"{_REAPPLY_ON_TEXT if role_reapply else _REAPPLY_OFF_TEXT}"
         ),
         color=discord.Color.blurple(),
         timestamp=discord.utils.utcnow(),
@@ -1082,17 +1265,21 @@ async def _open_member_recovery(
     if guild is None:
         return await _private(interaction, "❌ This must be used inside a server.")
     verified_role_id = 0
+    role_reapply = False
     try:
-        from .guild_config import get_verified_role_id
+        from .guild_config import get_guild_config, get_verified_role_id
+        from .services import member_role_snapshot_service as snapshot_service
 
         verified_role_id = _safe_int(await get_verified_role_id(int(guild.id)))
+        role_reapply = snapshot_service.role_reapply_enabled(await get_guild_config(int(guild.id)))
     except Exception:
         verified_role_id = 0
+        role_reapply = False
     roster = recovery_service.build_roster(guild, verified_role_id=verified_role_id)
     await _safe_defer_update(interaction)
     await _edit(
         interaction,
-        embed=_recovery_embed(roster),
+        embed=_recovery_embed(roster, role_reapply=role_reapply),
         view=MemberRecoveryView(roster, selected_backup_id=int(selected_id or 0)),
     )
 
@@ -1168,6 +1355,33 @@ class MemberRecoveryView(discord.ui.View):
                 filename=f"dank-backup-{self.selected_backup_id}-history.json",
             ),
         )
+
+    @discord.ui.button(
+        label="Role Re-Apply on Rejoin: On / Off",
+        emoji="🎭",
+        style=discord.ButtonStyle.secondary,
+        custom_id="dank_server_backups:recovery_reapply",
+        row=1,
+    )
+    async def reapply(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
+        _ = button
+        if not await _require_setup_permission(interaction):
+            return
+        if interaction.guild is None:
+            return
+        from .guild_config import get_guild_config, upsert_guild_config
+        from .services import member_role_snapshot_service as snapshot_service
+
+        config = await get_guild_config(int(interaction.guild.id))
+        current = snapshot_service.role_reapply_enabled(config)
+        try:
+            await upsert_guild_config(
+                int(interaction.guild.id),
+                {snapshot_service.SETTINGS_KEY: snapshot_service.settings_payload(role_reapply=not current)},
+            )
+        except Exception:
+            return await _private(interaction, "Couldn't save that change. Try again.")
+        await _open_member_recovery(interaction, selected_id=self.selected_backup_id)
 
     @discord.ui.button(
         label="Back to Backups",

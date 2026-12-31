@@ -56,8 +56,9 @@ HIDDEN_CHANNEL_NAME = "___hidden___"
 
 _METADATA_COLUMNS = (
     "backup_id, guild_id, created_by, label, created_at, "
-    "schema_version, snapshot_bytes, restore_state"
+    "schema_version, snapshot_bytes, restore_state, pinned"
 )
+MAX_LIST_BACKUPS = 25  # list bound: the 10-cap plus pinned extras
 
 
 class SnapshotTooLargeError(ValueError):
@@ -604,6 +605,7 @@ def _metadata_row(
     schema_version: Any,
     snapshot_bytes: Any,
     restore_state: Any,
+    pinned: Any = False,
 ) -> dict[str, Any]:
     return {
         "backup_id": _int(backup_id),
@@ -614,6 +616,7 @@ def _metadata_row(
         "schema_version": _int(schema_version, SNAPSHOT_SCHEMA_VERSION),
         "snapshot_bytes": _int(snapshot_bytes),
         "restore_state": restore_state if isinstance(restore_state, Mapping) else None,
+        "pinned": bool(pinned),
     }
 
 
@@ -685,14 +688,18 @@ def create_backup_sync(
             backup_id = _int(inserted[0]) if inserted else 0
             created_at = inserted[1] if inserted else None
             cursor.execute(
-                f"select backup_id, restore_state from {BACKUPS_TABLE} "
+                f"select backup_id, restore_state, pinned from {BACKUPS_TABLE} "
                 "where guild_id = %s order by created_at desc, backup_id desc",
                 (gid,),
             )
             rows = cursor.fetchall()
+            # Rotation (Slice 7): pinned backups are never deleted by
+            # the cap and do not count toward it — the cap applies to
+            # the unpinned rows only, newest first.
+            unpinned = [row for row in rows if not bool(row[2])]
             excess = [
                 _int(row[0])
-                for row in rows[MAX_BACKUPS_PER_GUILD:]
+                for row in unpinned[MAX_BACKUPS_PER_GUILD:]
                 if not _restore_running(row[1])
             ]
             if excess:
@@ -721,7 +728,7 @@ def list_backups_sync(guild_id: int, *, limit: int = 10) -> tuple[dict[str, Any]
     gid = _int(guild_id)
     if gid <= 0:
         return ()
-    bounded = max(1, min(_int(limit, MAX_BACKUPS_PER_GUILD), MAX_BACKUPS_PER_GUILD))
+    bounded = max(1, min(_int(limit, MAX_BACKUPS_PER_GUILD), MAX_LIST_BACKUPS))
     with _connect() as connection:
         with connection.cursor() as cursor:
             cursor.execute(
@@ -750,8 +757,8 @@ def get_backup_sync(guild_id: int, backup_id: int) -> Optional[dict[str, Any]]:
             row = cursor.fetchone()
     if not row:
         return None
-    result = _metadata_row(*row[:8])
-    snapshot = row[8]
+    result = _metadata_row(*row[:9])
+    snapshot = row[9]
     if isinstance(snapshot, str):
         try:
             snapshot = json.loads(snapshot)
@@ -771,6 +778,24 @@ def delete_backup_sync(guild_id: int, backup_id: int) -> bool:
             cursor.execute(
                 f"delete from {BACKUPS_TABLE} where guild_id = %s and backup_id = %s",
                 (gid, bid),
+            )
+            return int(getattr(cursor, "rowcount", 0) or 0) > 0
+
+
+def set_pinned_sync(guild_id: int, backup_id: int, *, pinned: bool) -> bool:
+    """Pin or unpin one backup (Slice 7). Pinned backups are never
+    deleted by the per-guild rotation and do not count toward its cap."""
+
+    gid = _int(guild_id)
+    bid = _int(backup_id)
+    if gid <= 0 or bid <= 0:
+        return False
+    with _connect() as connection:
+        with connection.cursor() as cursor:
+            cursor.execute(
+                f"update {BACKUPS_TABLE} set pinned = %s "
+                "where guild_id = %s and backup_id = %s",
+                (bool(pinned), gid, bid),
             )
             return int(getattr(cursor, "rowcount", 0) or 0) > 0
 
@@ -856,6 +881,16 @@ async def delete_backup(guild_id: int, backup_id: int) -> bool:
         return False
 
 
+async def set_pinned(guild_id: int, backup_id: int, *, pinned: bool) -> bool:
+    try:
+        return await asyncio.to_thread(set_pinned_sync, guild_id, backup_id, pinned=pinned)
+    except Exception:
+        logger.warning(
+            "server backup pin failed for guild %s backup %s", guild_id, backup_id, exc_info=True,
+        )
+        return False
+
+
 async def update_restore_state(
     guild_id: int, backup_id: int, state: Optional[Mapping[str, Any]]
 ) -> bool:
@@ -890,6 +925,8 @@ __all__ = [
     "list_backups",
     "list_backups_sync",
     "serialize_guild_structure",
+    "set_pinned",
+    "set_pinned_sync",
     "update_restore_state",
     "update_restore_state_sync",
 ]
