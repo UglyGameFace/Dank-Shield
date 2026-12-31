@@ -23,7 +23,7 @@ from unittest.mock import AsyncMock, patch
 import discord
 from discord import app_commands
 
-from stoney_verify.commands_ext import public_analytics, public_giveaways, public_leveling, public_reaction_roles, public_social_alerts, public_starboard
+from stoney_verify.commands_ext import public_analytics, public_custom_commands, public_giveaways, public_leveling, public_reaction_roles, public_social_alerts, public_starboard
 from stoney_verify.commands_ext import public_command_surface_v2 as surface
 
 
@@ -161,6 +161,46 @@ def test_reaction_roles_route_lists_bindings_and_survives_deleted_role():
         assert embed is not None
         text = " ".join(str(f.value) for f in embed.fields)
         assert "deleted role" in text  # binding listed, inert, no crash
+    asyncio.run(run())
+
+
+def test_custom_commands_opener_is_a_plain_coroutine():
+    # Custom commands (G10) have no slash command by design — the
+    # registry route is the only way in — so the opener itself is the
+    # contract: a plain coroutine function, never a Command object.
+    assert inspect.iscoroutinefunction(public_custom_commands.open_custom_commands_panel)
+
+
+def test_custom_commands_route_produces_initial_response():
+    async def run():
+        interaction = _fake_interaction()
+        with patch.object(public_custom_commands, "get_guild_config", new=AsyncMock(return_value={})):
+            await surface._route_feature(interaction, "custom_commands")
+        interaction.response.send_message.assert_awaited_once()
+        payload = interaction.response.send_message.await_args.kwargs
+        assert payload.get("embed") is not None
+        assert payload.get("view") is not None
+        # The panel view stays within the per-view button limit.
+        assert len(payload["view"].children) <= 9
+    asyncio.run(run())
+
+
+def test_custom_commands_route_lists_saved_items():
+    async def run():
+        interaction = _fake_interaction()
+        config = {"custom_commands_v1": {
+            "commands": [{"name": "rules", "text": "Be kind.", "cooldown_seconds": 10, "count": 3}],
+            "responders": [{"keyword": "invite link", "text": "No links.", "cooldown_seconds": 60, "count": 1}],
+        }}
+        with patch.object(public_custom_commands, "get_guild_config", new=AsyncMock(return_value=config)):
+            await surface._route_feature(interaction, "custom_commands")
+        interaction.response.send_message.assert_awaited_once()
+        payload = interaction.response.send_message.await_args.kwargs
+        embed = payload.get("embed")
+        assert embed is not None
+        text = " ".join(str(f.value) for f in embed.fields)
+        assert "!rules" in text
+        assert "invite link" in text
     asyncio.run(run())
 
 

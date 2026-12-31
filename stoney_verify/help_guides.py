@@ -85,6 +85,14 @@ HELP_GUIDES: dict[str, HelpGuide] = {
          "Optional per message: type YES for one-choice mode (reacting for one role removes the member's other roles from that message), and set a lock role ID when members must already hold a role before the message's reactions give them anything."),
         "Bindings work on messages posted before the bot restarted, too — they are followed from the reaction itself, not from a posted panel.",
         "Roles at or above Dank Shield's own top role, and managed roles from bots or integrations, can never be given this way; the panel says so plainly when you try. A server can hold up to 50 bindings."),
+    "custom_commands": HelpGuide(
+        "Staff save fixed replies that members trigger by chatting: a command name posted as !name, or an auto-reply when a message contains a saved word or phrase.",
+        ("Open Custom Commands from /dank home or search to see every command and auto-reply in this server, with use counts and cooldowns.",
+         "Server managers: press Add a Command and give it a name and the reply text — members post !name to get the reply. Press Add an Auto-Reply and give it a word or phrase and the reply text — any message containing the phrase gets the reply.",
+         "Replies can use three fill-ins: {user} is the member's display name as plain text (never a ping), {server} is the server name, and {count} is how many times that item has been used in this server. Any other fill-in is refused when saving.",
+         "To change an item, remove it and add it again. Cooldowns: commands wait 10 seconds per member and auto-replies wait 60 seconds per channel unless staff set another number when adding."),
+        "A message that fires a command never also fires an auto-reply, the bot never answers itself or other bots, and saved replies can never ping @everyone, @here, roles or members — mentions typed into a reply are switched off.",
+        "A server can hold up to 25 commands and 25 auto-replies. Only server managers can add or remove them."),
     "analytics": HelpGuide(
         "See how the server has been doing over time instead of only right now.",
         ("Open Server Analytics to see activity, growth, joins and leaves for the last 30 days.",
