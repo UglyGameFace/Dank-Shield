@@ -62,9 +62,12 @@ def winner_mentions(winners: Any) -> str:
 
 def build_giveaway_embed(giveaway: Giveaway, entry_count: int) -> discord.Embed:
     ended = giveaway.status != STATUS_ACTIVE
+    description = f"**{giveaway.prize}**"
+    if giveaway.required_role_id:
+        description += f"\nYou need the <@&{int(giveaway.required_role_id)}> role to enter."
     embed = discord.Embed(
         title="🎉 Giveaway" + (" — ended" if ended else ""),
-        description=f"**{giveaway.prize}**",
+        description=description,
         color=discord.Color.greyple() if ended else discord.Color.green(),
     )
     ends = giveaway.ends_at
@@ -72,8 +75,6 @@ def build_giveaway_embed(giveaway: Giveaway, entry_count: int) -> discord.Embed:
     embed.add_field(name="Winners", value=str(int(giveaway.winner_count)), inline=True)
     embed.add_field(name="Entries", value=str(int(entry_count)), inline=True)
     embed.add_field(name="Ends" if not ended else "Ended", value=when, inline=True)
-    if giveaway.required_role_id:
-        embed.add_field(name="You need this role to enter", value=f"<@&{int(giveaway.required_role_id)}>", inline=False)
     if ended:
         mentions = winner_mentions(giveaway.winners)
         embed.add_field(
