@@ -77,6 +77,14 @@ HELP_GUIDES: dict[str, HelpGuide] = {
          "Server managers: create a giveaway in the panel with a prize, a length of time, and a winner count; you can also end one early or reroll a finished one."),
         "A reroll picks new winners from the same entries and leaves the last winners out when there are enough other entries to fill every winner slot; if there are not, the last winners stay in the draw.",
         "Creating a giveaway posts its entry message in the channel the panel was opened in, so open the panel in the channel where the giveaway should run."),
+    "reaction_roles": HelpGuide(
+        "Bind an emoji on a chosen message to a role, so members can give themselves a role by reacting — and take it back by removing the reaction.",
+        ("Open Reaction Roles from /dank home or search to see every binding in this server.",
+         "Server managers: press Add a Binding and paste the message link (right-click a message → Copy Link), the emoji, and the role's ID. The panel puts the reaction on the message for you when it can.",
+         "Members: add that reaction to the message to get the role; remove the reaction to give the role back.",
+         "Optional per message: type YES for one-choice mode (reacting for one role removes the member's other roles from that message), and set a lock role ID when members must already hold a role before the message's reactions give them anything."),
+        "Bindings work on messages posted before the bot restarted, too — they are followed from the reaction itself, not from a posted panel.",
+        "Roles at or above Dank Shield's own top role, and managed roles from bots or integrations, can never be given this way; the panel says so plainly when you try. A server can hold up to 50 bindings."),
     "analytics": HelpGuide(
         "See how the server has been doing over time instead of only right now.",
         ("Open Server Analytics to see activity, growth, joins and leaves for the last 30 days.",

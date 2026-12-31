@@ -348,6 +348,15 @@ FEATURES: tuple[NavigationFeature, ...] = (
         ("giveaways", "giveaway", "prize draw", "raffle", "enter giveaway", "win a prize", "prizes"),
     ),
     NavigationFeature(
+        "reaction_roles",
+        "Reaction Roles",
+        "🎭",
+        "people",
+        "Bind an emoji on a chosen message to a role: members who add that reaction get the role, and removing the reaction takes it away. Supports one-choice (unique) messages and a lock role a member must already hold.",
+        ("reaction roles", "reaction role", "react role", "emoji roles", "self roles", "pick a role", "role menu", "choose role"),
+        True,
+    ),
+    NavigationFeature(
         "tickets",
         "Tickets",
         "🎫",
@@ -535,6 +544,17 @@ RECENT_UPDATES: tuple[RecentFeatureUpdate, ...] = (
     # respond"). No destination was added, removed or renamed, and no
     # advertised feature changed — this repairs the already-advertised
     # panels, so no new entry here.
+    # 2026-12-31 (reaction roles G9): reaction roles are a NEW
+    # destination in the Members, Roles & Profiles section (the
+    # Community help topic is already at its 10-guide mobile cap),
+    # registered here with a help
+    # guide and a home/search route to the plain
+    # open_reaction_roles_panel coroutine. No new /dank slash child was
+    # added (the contract stays at 24 of 25, one slot in reserve) and
+    # the feature is not in RECENT_UPDATES yet — What's New entries
+    # describe merged improvements, and this note is written in the
+    # same change that ships the feature, so the entry can be added
+    # once the merge is live.
     # 2026-12-31 (starboard/giveaways visibility): the starboard (G6) and
     # giveaways (G7) panels already shipped as /dank groups but had no
     # navigation-registry feature, help guide, or home/search route, so
@@ -863,6 +883,7 @@ FEATURE_GROUPS: dict[str, str] = {
     "social_alerts": "Creator alerts",
     "starboard": "Starboard & giveaways",
     "giveaways": "Starboard & giveaways",
+    "reaction_roles": "Roles & notifications",
 }
 
 

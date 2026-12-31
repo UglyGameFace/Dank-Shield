@@ -353,6 +353,7 @@ _FEATURE_ROUTE_KEYS = frozenset(
         "economy",
         "starboard",
         "giveaways",
+        "reaction_roles",
         "verification",
         "action_reminder_center",
         "welcome",
@@ -546,6 +547,13 @@ async def _route_feature(interaction: discord.Interaction, feature_key: str) -> 
         # discord.py Command object, which is not callable — see #1019).
         from .public_giveaways import open_giveaways_panel
         return await open_giveaways_panel(interaction)
+
+    if key == "reaction_roles":
+        # Plain coroutine (see #1019). Reaction roles have no slash
+        # command of their own by design — this registry route is the
+        # only way in, keeping the /dank contract at 24 of 25.
+        from .public_reaction_roles import open_reaction_roles_panel
+        return await open_reaction_roles_panel(interaction)
 
     if key == "verification":
         from .public_verify_command_center import open_verify_command_center
