@@ -1227,6 +1227,23 @@ async def _contain_actor(
     if not isinstance(member, discord.Member):
         return [], ["actor member could not be resolved"]
 
+    # Quarantine role save (deepening Slice 8): whatever happens next —
+    # kick or strip — the roles the actor holds right now are saved
+    # first, so staff can hand them back from the incident post if the
+    # containment turns out to be a false positive. Best-effort: a
+    # storage failure never blocks containment.
+    try:
+        from .services import security_depth_service as _quarantine
+
+        await _quarantine.save_quarantine(
+            int(guild.id),
+            actor_id,
+            [int(role.id) for role in getattr(member, "roles", None) or ()],
+            reason=str(reason),
+        )
+    except Exception:
+        pass
+
     try:
         await guild.kick(
             member,
@@ -1460,6 +1477,59 @@ async def _process_claimed_destructive_event(
             f"{window_seconds}s window • " + " • ".join(trigger_source)
         ),
     )
+    if settings["antinuke_mode"] == "contain":
+        # Quarantine record (Slice 8): the roles saved at containment
+        # get their own incident post with a one-press restore. The
+        # worker re-registers the button after restarts.
+        try:
+            from .security_depth_runtime import QuarantineRestoreView
+            from .services import security_depth_service as _quarantine
+
+            save = await _quarantine.fetch_quarantine(int(guild.id), actor_id)
+            if save is not None and save["role_ids"]:
+                role_names = []
+                for role_id in save["role_ids"]:
+                    role = guild.get_role(int(role_id))
+                    role_names.append(role.name if role is not None else f"role {role_id}")
+                embed = discord.Embed(
+                    title="🧊 Quarantine record — roles saved",
+                    color=discord.Color.orange(),
+                    timestamp=datetime.now(timezone.utc),
+                )
+                embed.add_field(name="Member", value=_actor_label(actor), inline=False)
+                embed.add_field(
+                    name="Saved roles",
+                    value=(", ".join(role_names) or "None")[:1024],
+                    inline=False,
+                )
+                embed.add_field(
+                    name="Restore",
+                    value=(
+                        "If this containment was a mistake, press **Restore Roles** "
+                        "after the member rejoins (or right away if they are still here). "
+                        "Roles that no longer exist or sit above the bot are skipped."
+                    ),
+                    inline=False,
+                )
+                embed.set_footer(text="Quarantine • AntiNuke containment")
+                message = await _post_modlog(
+                    guild, embed,
+                    view=QuarantineRestoreView(int(guild.id), actor_id),
+                )
+                if message is not None:
+                    await _quarantine.set_quarantine_message(int(guild.id), actor_id, int(message.id))
+        except Exception:
+            pass
+        # Panic auto-trigger (Slice 8): only on a containment that
+        # actually neutralized the actor, and only when the guild
+        # turned it on; the helper checks both.
+        if containment_succeeded:
+            try:
+                from .security_depth_runtime import maybe_auto_panic
+
+                await maybe_auto_panic(guild)
+            except Exception:
+                pass
     return True
 
 

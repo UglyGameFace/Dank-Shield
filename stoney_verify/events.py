@@ -1345,6 +1345,26 @@ async def on_member_join(member: discord.Member):
                 if strip_message:
                     await _post_raidlog(guild, strip_message)
 
+                # Acting raid mode (deepening Slice 8): a RaidGuard
+                # alert starts raid mode only when the guild enabled
+                # it, and while raid mode runs, too-new accounts are
+                # kicked on join. Alert-only behaviour is unchanged
+                # when the switch is off.
+                try:
+                    from .security_depth_runtime import (
+                        enforce_raid_join,
+                        maybe_activate_raid_mode,
+                    )
+
+                    if triggered:
+                        await maybe_activate_raid_mode(guild)
+                    raid_action = await enforce_raid_join(member)
+                    if raid_action:
+                        await _post_raidlog(guild, raid_action)
+                        return
+                except Exception as exc:
+                    print(f"⚠️ raid mode enforcement failed for {member.id}: {type(exc).__name__}")
+
             age_days = int(risk_profile.get("account_age_days") or 0)
             source_text = _join_context_modlog_value(join_context)
             alt_tier = str(

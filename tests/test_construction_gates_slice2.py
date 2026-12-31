@@ -171,10 +171,11 @@ def test_real_package_passes_all_static_gates():
     scan = gates.scan_package()
     assert scan.ok, [str(v) for v in scan.violations]
     # The allow-listed/reviewed inventories are the measured legacy set:
-    # 9 sync registrars with async-only callers, 2 raw-select exceptions
-    # (modal-internal select, disabled preview placeholder), and the
-    # reviewed multi-file custom_id inventory.
-    assert len(scan.sync_registrars_allowed) == len(gates.SYNC_REGISTRAR_ALLOWLIST) == 9
+    # 10 sync registrars with async-only callers (the 10th is Slice 8's
+    # quarantine view re-bind, called only from the async worker tick),
+    # 2 raw-select exceptions (modal-internal select, disabled preview
+    # placeholder), and the reviewed multi-file custom_id inventory.
+    assert len(scan.sync_registrars_allowed) == len(gates.SYNC_REGISTRAR_ALLOWLIST) == 10
     assert len(scan.raw_selects_allowed) == len(gates.RAW_SELECT_ALLOWLIST) == 2
     assert set(scan.multi_file_custom_ids_reviewed) == set(
         gates.REVIEWED_MULTI_FILE_CUSTOM_IDS

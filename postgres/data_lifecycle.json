@@ -785,6 +785,31 @@
       "retention_class": "member_preference",
       "historical_reuse": "Restore a returning member's roles without staff re-assigning them by hand from the roster",
       "review_interval_days": 180
+    },
+    "public.dank_quarantine_role_saves": {
+      "feature": "Security depth: roles an AntiNuke containment took from an actor, saved for one-press restore",
+      "owner": "stoney_verify.services.security_depth_service",
+      "purpose": "Stores one row per (guild, contained actor) with the role ids they held at containment plus the modlog message carrying the Restore Roles button, so staff can undo a false-positive containment without re-assigning roles by hand",
+      "stored_fields": [
+        "guild_id",
+        "user_id",
+        "role_ids",
+        "reason",
+        "modlog_message_id",
+        "restored_at",
+        "created_at"
+      ],
+      "contains_message_content": false,
+      "retention_rule": "Retained until the save is restored (restored_at is stamped) or the guild's rows are purged on bot removal review; a member's row is removed on their erasure request",
+      "cleanup_interval_seconds": 86400,
+      "max_candidates_per_cleanup": 100,
+      "expiry_index": "primary key (guild_id, user_id)",
+      "preserve_when": "The guild keeps AntiNuke containment available",
+      "backup_class": "member_engagement_record",
+      "migration": "postgres/migrations/202612310007_security_depth.sql",
+      "retention_class": "member_preference",
+      "historical_reuse": "Restore a contained member's roles from the incident post without staff re-assigning them by hand",
+      "review_interval_days": 180
     }
   }
 }

@@ -1170,6 +1170,13 @@ async def _start_workers_once() -> None:
         print("⚠️ Automatic backup worker could not start:", type(e).__name__)
 
     try:
+        from .security_depth_runtime import start_security_depth_worker
+        start_security_depth_worker(bot)
+        print("🚨 Security depth worker started (panic auto-lift, raid expiry, quarantine buttons, 60s)")
+    except Exception as e:
+        print("⚠️ Security depth worker could not start:", type(e).__name__)
+
+    try:
         from .giveaway_runtime import start_giveaway_worker
         start_giveaway_worker(bot)
         print("🎉 Giveaway worker started (timed draws + startup reconcile, 30s)")
