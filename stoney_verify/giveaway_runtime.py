@@ -70,6 +70,19 @@ def enter_custom_id(giveaway_id: int) -> str:
     return f"{ENTER_CUSTOM_ID_PREFIX}{int(giveaway_id)}"
 
 
+def _add_edited_field(embed: discord.Embed, giveaway: Giveaway) -> None:
+    """The last edit, shown on the entry message. Own builder
+    section so the main embed builder stays within the mobile
+    field cap (same split as the panel builders)."""
+    if giveaway.edit_history:
+        last = giveaway.edit_history[-1]
+        embed.add_field(
+            name="Edited",
+            value="; ".join(str(c) for c in (last.get("changes") or []))[:1024] or "Edited by a manager.",
+            inline=False,
+        )
+
+
 def winner_mentions(winners: Any) -> str:
     return ", ".join(f"<@{int(w)}>" for w in winners) if winners else ""
 
@@ -102,13 +115,7 @@ def build_giveaway_embed(giveaway: Giveaway, entry_count: int) -> discord.Embed:
     embed.add_field(name="Winners", value=str(int(giveaway.winner_count)), inline=True)
     embed.add_field(name="Entries", value=str(int(entry_count)), inline=True)
     embed.add_field(name="Ends" if not ended else "Ended", value=when, inline=True)
-    if giveaway.edit_history:
-        last = giveaway.edit_history[-1]
-        embed.add_field(
-            name="Edited",
-            value="; ".join(str(c) for c in (last.get("changes") or []))[:1024] or "Edited by a manager.",
-            inline=False,
-        )
+    _add_edited_field(embed, giveaway)
     if ended:
         mentions = winner_mentions(giveaway.winners)
         embed.add_field(
