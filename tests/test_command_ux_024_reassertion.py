@@ -33,6 +33,15 @@ def test_final_surface_reasserts_after_additive_registrar_drift() -> None:
     # Simulate an obsolete alias being reintroduced after public compaction.
     # Real shortcuts such as status must remain discoverable and not collide. The final registrar must heal the tree
     # every time; a one-time installed flag is not enough.
+    # Headroom (2026-12-30, G8): full test collection imports
+    # public_setup_overview directly, which attaches the legacy
+    # non-contract "overview" child at import time; production
+    # compaction removes it before sync (it is not in
+    # PUBLIC_DANK_CHILDREN). With the contract at 24 children that
+    # leaves no spare slot for the simulated drift alias, so drop the
+    # non-contract child first — every assertion below is unchanged.
+    if dank_group.get_command("overview") is not None:
+        dank_group.remove_command("overview")
     dank_group.add_command(
         app_commands.Command(
             name="obsolete-shortcut",

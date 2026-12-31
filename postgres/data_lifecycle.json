@@ -595,6 +595,81 @@
       "retention_class": "operational_control",
       "historical_reuse": "Prove who entered a giveaway and draw winners only from real entries, including rerolls",
       "review_interval_days": 180
+    },
+    "public.dank_economy_balances": {
+      "feature": "Economy: one balance row per (guild, member) with pay-cooldown and daily-claim state",
+      "owner": "stoney_verify.economy_service",
+      "purpose": "Stores each member's currency balance so earning (credited on the leveling XP award), pays, daily claims, and store buys are atomic and survive restarts; the balance CHECK and atomic debits keep balances from ever going negative",
+      "stored_fields": [
+        "guild_id",
+        "user_id",
+        "balance",
+        "last_pay_at",
+        "last_daily_day",
+        "updated_at"
+      ],
+      "contains_message_content": false,
+      "retention_rule": "Retain while the member is in the guild and the economy is in use; rows are purged with the guild's rows on bot removal review. Only member ids, a balance, and two timestamps/dates are stored, no message content",
+      "cleanup_interval_seconds": 86400,
+      "max_candidates_per_cleanup": 100,
+      "expiry_index": "primary key (guild_id, user_id)",
+      "preserve_when": "The member is still in the guild, or the guild keeps the economy enabled/history",
+      "backup_class": "operational_counters",
+      "migration": "postgres/migrations/202612300006_economy.sql",
+      "retention_class": "operational_control",
+      "historical_reuse": "Prove a member's balance, enforce the pay cooldown and the once-a-day daily claim across restarts",
+      "review_interval_days": 180
+    },
+    "public.dank_economy_store_items": {
+      "feature": "Economy store: one row per store item a server manager created (name, price, optional role granted on buy)",
+      "owner": "stoney_verify.economy_service",
+      "purpose": "Stores the guild's store catalogue so items can be listed, edited, removed, and bought from the panel across restarts",
+      "stored_fields": [
+        "item_id",
+        "guild_id",
+        "name",
+        "price",
+        "role_id",
+        "created_by",
+        "created_at",
+        "updated_at"
+      ],
+      "contains_message_content": false,
+      "retention_rule": "Retain while the item is for sale; rows are deleted when a server manager removes the item, or purged with the guild's rows on bot removal review. The item name is the manager's own store text; no member message content is stored",
+      "cleanup_interval_seconds": 86400,
+      "max_candidates_per_cleanup": 100,
+      "expiry_index": "index (guild_id, item_id)",
+      "preserve_when": "The item is still listed in the guild's store",
+      "backup_class": "operational_counters",
+      "migration": "postgres/migrations/202612300006_economy.sql",
+      "retention_class": "operational_control",
+      "historical_reuse": "List the store and prove an item's price and role at buy time",
+      "review_interval_days": 180
+    },
+    "public.dank_economy_audit": {
+      "feature": "Economy audit log: one row per recorded money movement (staff adjust, pay, daily claim, store buy)",
+      "owner": "stoney_verify.economy_service",
+      "purpose": "Records who moved how much currency to whom and when — in particular every staff balance adjust — in the same transaction as the balance change, so money movements can be reviewed and disputed fairly",
+      "stored_fields": [
+        "audit_id",
+        "guild_id",
+        "actor_id",
+        "target_id",
+        "amount",
+        "kind",
+        "created_at"
+      ],
+      "contains_message_content": false,
+      "retention_rule": "Retain while the guild's economy history is wanted; rows are purged with the guild's rows on bot removal review. Only member ids, an amount, a kind, and a timestamp are stored, no message content",
+      "cleanup_interval_seconds": 86400,
+      "max_candidates_per_cleanup": 100,
+      "expiry_index": "index (guild_id, created_at desc)",
+      "preserve_when": "The guild keeps the economy enabled/history",
+      "backup_class": "operational_counters",
+      "migration": "postgres/migrations/202612300006_economy.sql",
+      "retention_class": "moderation_audit",
+      "historical_reuse": "Prove who adjusted, paid, claimed, or bought how much and when, e.g. when a member disputes a balance",
+      "review_interval_days": 180
     }
   }
 }
