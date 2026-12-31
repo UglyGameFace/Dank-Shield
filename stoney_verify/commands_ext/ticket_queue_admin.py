@@ -16,7 +16,7 @@ from ..tickets import (
     find_ticket_owner_retry,
 )
 
-from .common import _staff_check, reply_once
+from .common import _staff_check, reply_once, safe_defer
 
 try:
     from ..tickets_new.repository import (
@@ -538,6 +538,7 @@ def register_ticket_queue_admin_commands(bot, tree) -> None:
         description="List the most recently closed tickets.",
     )
     async def tickets_recent_closed(interaction: discord.Interaction):
+        await safe_defer(interaction, ephemeral=True)
         if not _staff_check(interaction):
             return await reply_once(interaction, {"content": "❌ Staff only.", "ephemeral": True})
 
@@ -576,6 +577,7 @@ def register_ticket_queue_admin_commands(bot, tree) -> None:
         description="List tickets whose SLA deadline has passed.",
     )
     async def tickets_overdue(interaction: discord.Interaction):
+        await safe_defer(interaction, ephemeral=True)
         if not _staff_check(interaction):
             return await reply_once(interaction, {"content": "❌ Staff only.", "ephemeral": True})
 

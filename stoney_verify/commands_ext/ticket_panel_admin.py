@@ -416,6 +416,7 @@ def register_ticket_panel_admin_commands(bot, tree) -> None:
         description="Save discovered ticket setup roles/channels into DB for this server.",
     )
     async def ticket_setup_save_discovered(interaction: discord.Interaction):
+        await safe_defer(interaction, ephemeral=True)
         if not _staff_check(interaction):
             return await reply_once(interaction, {"content": "❌ Staff only.", "ephemeral": True})
 

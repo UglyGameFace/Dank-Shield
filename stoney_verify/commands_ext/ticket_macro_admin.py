@@ -620,6 +620,7 @@ def register_ticket_macro_admin_commands(bot, tree) -> None:
         interaction: discord.Interaction,
         slug: str,
     ):
+        await safe_defer(interaction, ephemeral=True)
         if not _staff_check(interaction):
             return await reply_once(interaction, {"content": "❌ Staff only.", "ephemeral": True})
 

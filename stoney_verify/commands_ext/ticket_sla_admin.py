@@ -12,7 +12,7 @@ from ..globals import *  # noqa: F401,F403
 from ..globals import get_supabase, now_utc
 
 from ..tickets import is_verification_ticket_channel
-from .common import _staff_check, reply_once
+from .common import _staff_check, reply_once, safe_defer
 
 try:
     from ..tickets_new.repository import (
@@ -639,6 +639,7 @@ def register_ticket_sla_admin_commands(bot, tree) -> None:
         interaction: discord.Interaction,
         minutes: int = 60,
     ):
+        await safe_defer(interaction, ephemeral=True)
         if not _staff_check(interaction):
             return await reply_once(interaction, {"content": "❌ Staff only.", "ephemeral": True})
 

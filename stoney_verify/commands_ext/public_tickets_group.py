@@ -5,7 +5,7 @@ from typing import Any, Dict, List, Optional
 import discord
 from discord import app_commands
 
-from .common import _staff_check, reply_once
+from .common import _staff_check, reply_once, safe_defer
 
 # Reuse the hardened queue/history helpers without registering the legacy
 # top-level tickets_* commands. Importing ticket_queue_admin is safe; commands
@@ -124,6 +124,7 @@ async def tickets_mine(interaction: discord.Interaction):
     description="List the most recently closed tickets.",
 )
 async def tickets_recent_closed(interaction: discord.Interaction):
+    await safe_defer(interaction, ephemeral=True)
     if not await _staff_only(interaction):
         return
 
@@ -163,6 +164,7 @@ async def tickets_recent_closed(interaction: discord.Interaction):
     description="List tickets whose SLA deadline has passed.",
 )
 async def tickets_overdue(interaction: discord.Interaction):
+    await safe_defer(interaction, ephemeral=True)
     if not await _staff_only(interaction):
         return
 

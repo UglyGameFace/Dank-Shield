@@ -5,7 +5,7 @@ from typing import Any, Dict, Optional
 import discord
 from discord import app_commands
 
-from .common import _staff_check, reply_once
+from .common import _staff_check, reply_once, safe_defer
 from . import ticket_category_admin as legacy
 from ..tickets_new.managed_category_service import (
     ManagedCategorySyncError,
@@ -128,6 +128,7 @@ def _add_governance_warnings(embed: discord.Embed, rows: list[Dict[str, Any]]) -
     description="Restore and update this server's global Dank Shield categories.",
 )
 async def category_sync(interaction: discord.Interaction):
+    await safe_defer(interaction, ephemeral=True)
     if not await _staff_only(interaction):
         return
 
@@ -193,6 +194,7 @@ async def category_create(
     is_default: Optional[bool] = False,
     sort_order: Optional[int] = None,
 ):
+    await safe_defer(interaction, ephemeral=True)
     if not await _staff_only(interaction):
         return
 
@@ -381,6 +383,7 @@ async def category_edit(
 )
 @app_commands.describe(slug="Custom category slug to delete.")
 async def category_delete(interaction: discord.Interaction, slug: str):
+    await safe_defer(interaction, ephemeral=True)
     if not await _staff_only(interaction):
         return
 
@@ -451,6 +454,7 @@ async def category_delete(interaction: discord.Interaction, slug: str):
 )
 @app_commands.describe(slug="Custom category slug to make default.")
 async def category_set_default(interaction: discord.Interaction, slug: str):
+    await safe_defer(interaction, ephemeral=True)
     if not await _staff_only(interaction):
         return
 
@@ -485,6 +489,7 @@ async def category_set_default(interaction: discord.Interaction, slug: str):
     sort_order="Lower numbers appear first.",
 )
 async def category_reorder(interaction: discord.Interaction, slug: str, sort_order: int):
+    await safe_defer(interaction, ephemeral=True)
     if not await _staff_only(interaction):
         return
 
@@ -527,6 +532,7 @@ async def category_reorder(interaction: discord.Interaction, slug: str, sort_ord
     keywords="Comma-separated keywords to use for routing.",
 )
 async def category_keywords(interaction: discord.Interaction, slug: str, keywords: str):
+    await safe_defer(interaction, ephemeral=True)
     if not await _staff_only(interaction):
         return
 

@@ -7,7 +7,7 @@ from discord import app_commands
 
 from ..globals import *  # noqa: F401,F403
 from ..globals import now_utc
-from .common import _staff_check, reply_once
+from .common import _staff_check, reply_once, safe_defer
 
 try:
     from ..tickets_new.guardrails import (
@@ -271,6 +271,7 @@ def register_ticket_governance_admin_commands(bot, tree) -> None:
         description="Show ticket creation cooldown/limit settings for this server.",
     )
     async def ticket_guardrails_status(interaction: discord.Interaction):
+        await safe_defer(interaction, ephemeral=True)
         if not _staff_check(interaction):
             return await reply_once(interaction, {"content": "❌ Staff only.", "ephemeral": True})
 
@@ -291,6 +292,7 @@ def register_ticket_governance_admin_commands(bot, tree) -> None:
     )
     @app_commands.describe(seconds="Cooldown in seconds. Set 0 to disable.")
     async def ticket_set_cooldown(interaction: discord.Interaction, seconds: int):
+        await safe_defer(interaction, ephemeral=True)
         if not _staff_check(interaction):
             return await reply_once(interaction, {"content": "❌ Staff only.", "ephemeral": True})
 
@@ -327,6 +329,7 @@ def register_ticket_governance_admin_commands(bot, tree) -> None:
         max_tickets: int,
         window_minutes: int,
     ):
+        await safe_defer(interaction, ephemeral=True)
         if not _staff_check(interaction):
             return await reply_once(interaction, {"content": "❌ Staff only.", "ephemeral": True})
 

@@ -5,7 +5,7 @@ from typing import Any, Dict, List, Optional
 import discord
 from discord import app_commands
 
-from .common import _staff_check, reply_once
+from .common import _staff_check, reply_once, safe_defer
 from . import ticket_intake_admin as legacy
 
 
@@ -62,6 +62,7 @@ def _category_summary_lines(rows: List[Dict[str, Any]]) -> List[str]:
     description="Show configured dashboard ticket categories for this server.",
 )
 async def intake_categories(interaction: discord.Interaction):
+    await safe_defer(interaction, ephemeral=True)
     if not await _staff_only(interaction):
         return
 
@@ -120,6 +121,7 @@ async def intake_categories(interaction: discord.Interaction):
 )
 @app_commands.describe(reason="Reason text to test against your ticket category routing")
 async def intake_match(interaction: discord.Interaction, reason: str):
+    await safe_defer(interaction, ephemeral=True)
     if not await _staff_only(interaction):
         return
 
@@ -183,6 +185,7 @@ async def intake_match(interaction: discord.Interaction, reason: str):
     description="Show ticket intake and routing status for this server.",
 )
 async def intake_status(interaction: discord.Interaction):
+    await safe_defer(interaction, ephemeral=True)
     if not await _staff_only(interaction):
         return
 
@@ -269,6 +272,7 @@ async def intake_status(interaction: discord.Interaction):
 )
 @app_commands.describe(slug="Category slug to inspect")
 async def intake_preview(interaction: discord.Interaction, slug: str):
+    await safe_defer(interaction, ephemeral=True)
     if not await _staff_only(interaction):
         return
 
