@@ -27,6 +27,7 @@ import asyncio
 import logging
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
+from io import BytesIO
 from typing import Any, Mapping, Optional
 
 import discord
@@ -34,6 +35,7 @@ import discord
 from .discord_time import discord_timestamp_pair
 from .ui.picker import DankPagedPickerView, DankPickerOpenButton, make_choice
 from .services import membership_gate
+from .services import member_recovery_service as recovery_service
 from .services import server_backup_restore as restore_engine
 from .services import server_backup_service as backup_service
 
@@ -43,9 +45,16 @@ PREMIUM_FEATURE = "server_backup_restore"
 STALE_RUNNING_SECONDS = 600  # spec §1.8: a "running" cursor older than 10 min is resumable
 FIDELITY_NOTE = (
     "A structure backup saves categories, channels, roles, permission "
-    "overwrites and server settings — not messages, members, or per-member "
-    "permission overwrites. Stage channels and the server icon/banner are "
-    "not recreated."
+    "overwrites and server settings — not members or per-member permission "
+    "overwrites. Message history is saved only when you choose "
+    "**Backup + Messages**, and only as data you can view or export — it "
+    "can never be re-posted as the original authors. Stage channels and "
+    "the server icon/banner are not recreated."
+)
+RECOVERY_HONEST_NOTE = (
+    "Dank cannot pull members into a server or see anyone's IP. Members "
+    "come back through an invite; this list is who to invite and what "
+    "they had."
 )
 _DENIAL_DETAIL = (
     "Whole-server structure backups save your categories, channels, roles "
@@ -100,12 +109,15 @@ async def _private(
     content: Optional[str] = None,
     *,
     embed: Optional[discord.Embed] = None,
+    file: Optional[discord.File] = None,
 ) -> None:
     kwargs: dict[str, Any] = {"ephemeral": True}
     if content is not None:
         kwargs["content"] = content
     if embed is not None:
         kwargs["embed"] = embed
+    if file is not None:
+        kwargs["file"] = file
     try:
         if interaction.response.is_done():
             await interaction.followup.send(**kwargs)
@@ -167,13 +179,20 @@ def _incomplete_note(row: Mapping[str, Any]) -> str:
     hidden = _safe_int(completeness.get("hidden_channels")) + _safe_int(
         completeness.get("hidden_categories")
     )
-    if hidden <= 0:
-        return ""
-    return (
-        f"{hidden} channel(s) were hidden from Dank Shield when this "
-        "backup was taken and could not be saved, so they are not part "
-        "of it."
-    )
+    history_unreadable = _safe_int(completeness.get("history_unreadable_channels"))
+    parts: list[str] = []
+    if hidden > 0:
+        parts.append(
+            f"{hidden} channel(s) were hidden from Dank Shield when this "
+            "backup was taken and could not be saved, so they are not part "
+            "of it."
+        )
+    if history_unreadable > 0:
+        parts.append(
+            f"Message history could not be read in {history_unreadable} "
+            "channel(s), so that history is missing from this backup."
+        )
+    return " ".join(parts)
 
 
 def _is_resumable(row: Mapping[str, Any], *, now: Optional[datetime] = None) -> bool:
@@ -865,6 +884,7 @@ class ServerBackupsView(discord.ui.View):
             self.remove_item(self.resume)
         if self.locked:
             self.remove_item(self.create_backup)
+            self.remove_item(self.create_backup_with_history)
             self.remove_item(self.restore)
             self.remove_item(self.resume)
 
@@ -893,6 +913,26 @@ class ServerBackupsView(discord.ui.View):
         if decision is not None:
             return await _deny_with_pro_embed(interaction, decision)
         await interaction.response.send_modal(CreateBackupModal())
+
+    @discord.ui.button(
+        label="Backup + Messages",
+        emoji="💬",
+        style=discord.ButtonStyle.success,
+        custom_id="dank_server_backups:create_history",
+        row=1,
+    )
+    async def create_backup_with_history(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
+        _ = button
+        if not await _require_setup_permission(interaction):
+            return
+        decision = await _gate_denial(
+            interaction,
+            action="create a server structure backup",
+            grandfathered=await _has_any_backup(int(interaction.guild.id)),
+        )
+        if decision is not None:
+            return await _deny_with_pro_embed(interaction, decision)
+        await interaction.response.send_modal(CreateBackupModal(include_history=True))
 
     @discord.ui.button(
         label="Restore",
@@ -973,11 +1013,182 @@ class ServerBackupsView(discord.ui.View):
         await open_config_history(interaction)
 
     @discord.ui.button(
+        label="Member Recovery",
+        emoji="🧑‍🤝‍🧑",
+        style=discord.ButtonStyle.secondary,
+        custom_id="dank_server_backups:member_recovery",
+        row=2,
+    )
+    async def member_recovery(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
+        _ = button
+        if not await _require_setup_permission(interaction):
+            return
+        await _open_member_recovery(interaction, selected_id=self.selected_id)
+
+    @discord.ui.button(
         label="Close",
         emoji="✖️",
         style=discord.ButtonStyle.danger,
         custom_id="dank_server_backups:close",
         row=2,
+    )
+    async def close(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
+        _ = button
+        await _safe_defer_update(interaction)
+        await _edit(interaction, embed=_closed_embed(), view=None)
+
+
+# ---------------------------------------------------------------------------
+# Member recovery
+# ---------------------------------------------------------------------------
+
+
+def _recovery_embed(roster: list[Mapping[str, Any]]) -> discord.Embed:
+    verified_count = sum(1 for row in roster if row.get("verified"))
+    embed = discord.Embed(
+        title="🧑‍🤝‍🧑 Member Recovery",
+        description=(
+            "If this server is ever lost or rebuilt, this list helps you "
+            "bring people back.\n\n"
+            f"{RECOVERY_HONEST_NOTE}\n\n"
+            "Dank also cannot re-apply saved roles to people who rejoin — "
+            "roles from a backup are restored as server roles, and each "
+            "person's roles need to be given again after they rejoin. "
+            "The list below shows exactly what each person had, so staff "
+            "can hand them back."
+        ),
+        color=discord.Color.blurple(),
+        timestamp=discord.utils.utcnow(),
+    )
+    embed.add_field(
+        name="Recovery roster",
+        value=(
+            f"**{len(roster)}** member(s) are on this server now, "
+            f"**{verified_count}** of them verified. Download the roster "
+            "as a file: it lists each person's user id, name, roles and "
+            "whether they were verified. If you picked a backup on the "
+            "previous screen, **Export Backup History** below downloads "
+            "the message history saved in it."
+        ),
+        inline=False,
+    )
+    return embed
+
+
+async def _open_member_recovery(
+    interaction: discord.Interaction, *, selected_id: int = 0
+) -> None:
+    guild = interaction.guild
+    if guild is None:
+        return await _private(interaction, "❌ This must be used inside a server.")
+    verified_role_id = 0
+    try:
+        from .guild_config import get_verified_role_id
+
+        verified_role_id = _safe_int(await get_verified_role_id(int(guild.id)))
+    except Exception:
+        verified_role_id = 0
+    roster = recovery_service.build_roster(guild, verified_role_id=verified_role_id)
+    await _safe_defer_update(interaction)
+    await _edit(
+        interaction,
+        embed=_recovery_embed(roster),
+        view=MemberRecoveryView(roster, selected_backup_id=int(selected_id or 0)),
+    )
+
+
+class MemberRecoveryView(discord.ui.View):
+    def __init__(
+        self,
+        roster: list[Mapping[str, Any]],
+        *,
+        selected_backup_id: int = 0,
+    ) -> None:
+        super().__init__(timeout=900)
+        self.roster = [dict(row) for row in roster]
+        self.selected_backup_id = int(selected_backup_id or 0)
+        if self.selected_backup_id <= 0:
+            self.remove_item(self.export_history)
+
+    @discord.ui.button(
+        label="Download Roster (CSV)",
+        emoji="⬇️",
+        style=discord.ButtonStyle.primary,
+        custom_id="dank_server_backups:recovery_download",
+        row=0,
+    )
+    async def download(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
+        _ = button
+        if not await _require_setup_permission(interaction):
+            return
+        data = recovery_service.roster_to_csv(self.roster).encode("utf-8")
+        await _private(
+            interaction,
+            f"Recovery roster: {len(self.roster)} member(s). {RECOVERY_HONEST_NOTE}",
+            file=discord.File(BytesIO(data), filename="dank-member-recovery-roster.csv"),
+        )
+
+    @discord.ui.button(
+        label="Export Backup History",
+        emoji="📤",
+        style=discord.ButtonStyle.secondary,
+        custom_id="dank_server_backups:export_history",
+        row=0,
+    )
+    async def export_history(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
+        _ = button
+        if not await _require_setup_permission(interaction):
+            return
+        guild = interaction.guild
+        if guild is None:
+            return
+        if self.selected_backup_id <= 0:
+            return await _private(
+                interaction,
+                "Choose a backup on the Server Backups panel first, then "
+                "open Member Recovery to export its saved history.",
+            )
+        full = await backup_service.get_backup(int(guild.id), self.selected_backup_id)
+        data = recovery_service.history_export_bytes(
+            full.get("snapshot") if isinstance(full, Mapping) else None
+        )
+        if data is None:
+            return await _private(
+                interaction,
+                "That backup has no saved message history. Use "
+                "**Backup + Messages** when creating a backup to include it.",
+            )
+        await _private(
+            interaction,
+            "Here is the saved message history from that backup. It is "
+            "plain saved data for viewing only — it cannot be re-posted "
+            "as the original authors.",
+            file=discord.File(
+                BytesIO(data),
+                filename=f"dank-backup-{self.selected_backup_id}-history.json",
+            ),
+        )
+
+    @discord.ui.button(
+        label="Back to Backups",
+        emoji="↩️",
+        style=discord.ButtonStyle.secondary,
+        custom_id="dank_server_backups:recovery_back",
+        row=0,
+    )
+    async def back(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
+        _ = button
+        if not await _require_setup_permission(interaction):
+            return
+        await _safe_defer_update(interaction)
+        await _render_panel(interaction)
+
+    @discord.ui.button(
+        label="Close",
+        emoji="✖️",
+        style=discord.ButtonStyle.danger,
+        custom_id="dank_server_backups:recovery_close",
+        row=0,
     )
     async def close(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         _ = button
@@ -992,6 +1203,10 @@ class CreateBackupModal(discord.ui.Modal, title="Create Server Structure Backup"
         required=False,
         max_length=80,
     )
+
+    def __init__(self, *, include_history: bool = False) -> None:
+        super().__init__()
+        self.include_history = bool(include_history)
 
     async def on_submit(self, interaction: discord.Interaction) -> None:
         if not await _require_setup_permission(interaction):
@@ -1008,9 +1223,15 @@ class CreateBackupModal(discord.ui.Modal, title="Create Server Structure Backup"
             return await _deny_with_pro_embed(interaction, decision)
         await _safe_defer_update(interaction)
         label = _safe_str(self.label_input.value)
+        create_kwargs: dict[str, Any] = {}
+        if self.include_history:
+            create_kwargs["include_history"] = True
         try:
             row = await backup_service.create_backup(
-                guild, created_by=int(interaction.user.id), label=label
+                guild,
+                created_by=int(interaction.user.id),
+                label=label,
+                **create_kwargs,
             )
         except backup_service.SnapshotTooLargeError:
             return await _render_panel(
@@ -1031,6 +1252,14 @@ class CreateBackupModal(discord.ui.Modal, title="Create Server Structure Backup"
             f"✅ Backup saved: **{_backup_title(row)}** "
             f"({_format_size(row.get('snapshot_bytes'))})."
         )
+        if self.include_history:
+            history = recovery_service.snapshot_history(row.get("snapshot"))
+            if history is not None:
+                notice += (
+                    f" It includes {_safe_int(history.get('total_messages'))} "
+                    "saved message(s) — viewable/exportable data only, never "
+                    "re-posted as the original authors."
+                )
         incomplete = _incomplete_note(row)
         if incomplete:
             notice += f"\n⚠️ **Incomplete backup:** {incomplete}"

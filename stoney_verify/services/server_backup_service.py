@@ -499,12 +499,25 @@ def serialize_guild_structure(
     }
 
 
-async def capture_snapshot(guild: Any, *, actor_id: int = 0) -> dict[str, Any]:
+async def capture_snapshot(
+    guild: Any,
+    *,
+    actor_id: int = 0,
+    include_history: bool = False,
+    history_per_channel: Any = None,
+) -> dict[str, Any]:
     """Capture a fresh snapshot of ``guild`` (pure read; no Discord writes).
 
     Uses ``guild.fetch_channels()`` when available (the fresh_channel_map
     discipline) and links the newest Config History version id on a
     best-effort basis — a failed link read leaves the id None (spec R8).
+
+    With ``include_history``, recent message history is also captured per
+    text/news channel (bounded by ``history_per_channel``, see
+    ``member_recovery_service``) and stored inside the snapshot as plain
+    export-only data. Channels whose history could not be read stamp the
+    snapshot partial through the same ``completeness`` block the
+    hidden-channel pattern uses.
     """
 
     channels: Optional[list] = None
@@ -526,12 +539,38 @@ async def capture_snapshot(guild: Any, *, actor_id: int = 0) -> dict[str, Any]:
             version_id = _int(versions[0].get("version_id")) or None
     except Exception:
         version_id = None
-    return serialize_guild_structure(
+    snapshot = serialize_guild_structure(
         guild,
         actor_id=actor_id,
         channels=channels,
         config_history_version_id=version_id,
     )
+    if include_history:
+        from stoney_verify.services import member_recovery_service
+
+        history_channels = (
+            list(channels)
+            if channels is not None
+            else list(getattr(guild, "channels", None) or [])
+        )
+        history = await member_recovery_service.capture_message_history(
+            guild,
+            history_channels,
+            per_channel=(
+                member_recovery_service.DEFAULT_HISTORY_PER_CHANNEL
+                if history_per_channel is None
+                else history_per_channel
+            ),
+        )
+        snapshot["message_history"] = history
+        if not history.get("complete"):
+            completeness = dict(snapshot.get("completeness") or {})
+            completeness["complete"] = False
+            completeness["history_unreadable_channels"] = _int(
+                history.get("unreadable_channels")
+            )
+            snapshot["completeness"] = completeness
+    return snapshot
 
 
 # ---------------------------------------------------------------------------
@@ -758,10 +797,22 @@ def update_restore_state_sync(
             return int(getattr(cursor, "rowcount", 0) or 0) > 0
 
 
-async def create_backup(guild: Any, *, created_by: int, label: str) -> dict[str, Any]:
+async def create_backup(
+    guild: Any,
+    *,
+    created_by: int,
+    label: str,
+    include_history: bool = False,
+    history_per_channel: Any = None,
+) -> dict[str, Any]:
     """Capture a fresh snapshot of ``guild`` and store it under the cap."""
 
-    snapshot = await capture_snapshot(guild, actor_id=created_by)
+    snapshot = await capture_snapshot(
+        guild,
+        actor_id=created_by,
+        include_history=include_history,
+        history_per_channel=history_per_channel,
+    )
     return await asyncio.to_thread(
         create_backup_sync,
         _int(getattr(guild, "id", 0)),
