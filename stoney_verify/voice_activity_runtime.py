@@ -30,12 +30,10 @@ from typing import Any
 import discord
 
 from .analytics_service import AnalyticsUnavailable, add_voice_minutes
-from .guild_config import get_guild_config, upsert_guild_config
-from .leveling_runtime import sync_reward_roles
+from .guild_config import get_guild_config
+from .leveling_runtime import draw_announcement_text, sync_reward_roles
 from .leveling_service import (
-    SETTINGS_KEY,
     LevelingUnavailable,
-    announce_message_for,
     award_voice_xp,
     claim_weekly_post,
     effective_multiplier,
@@ -43,7 +41,6 @@ from .leveling_service import (
     record_weekly_gain,
     scaled_award_amount,
     settings_from_config,
-    settings_payload,
     week_start_for,
     weekly_leaderboard,
     weekly_post_guilds,
@@ -72,23 +69,16 @@ def _is_afk(guild: Any, channel: Any) -> bool:
 async def _announce_voice_level_up(bot: Any, guild: Any, member: Any, settings: Any, result: Any, granted: list[str], voice_channel: Any) -> None:
     if settings.announce_mode == "off":
         return
-    text, updated_settings = announce_message_for(
-        settings, user_mention=member.mention, level=result.new_level,
+    # Same serialized per-guild draw path as the message flow — one
+    # bag, one lock — so a voice level-up and a message level-up in
+    # the same moment can never draw the same pack message twice.
+    text, settings = await draw_announcement_text(
+        int(guild.id), settings,
+        user_mention=member.mention, level=result.new_level,
         server_name=str(getattr(guild, "name", "this server")),
     )
-    if updated_settings is not None:
-        # Same pack-draw persistence as the message flow: save the
-        # advanced shuffle-bag, best-effort, never at the cost of
-        # the announcement itself.
-        try:
-            await upsert_guild_config(
-                int(guild.id), {SETTINGS_KEY: settings_payload(updated_settings)},
-            )
-        except Exception as exc:
-            logger.warning(
-                "voice leveling announce pack save failed guild=%s: %s",
-                guild.id, type(exc).__name__,
-            )
+    if text is None:
+        return
     if granted:
         text += f" New role: **{', '.join(granted)}**."
     mentions = discord.AllowedMentions(users=[member])
