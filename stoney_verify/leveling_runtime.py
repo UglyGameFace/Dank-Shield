@@ -71,13 +71,17 @@ async def sync_reward_roles(member: Any, settings: Any, level: int) -> tuple[lis
     """Bring a member's reward roles in line with their level.
 
     The single role-sync path for message awards, voice awards, and
-    staff XP changes. Returns (granted role names, removed role
+    staff XP changes — statrole rules (R2) are synced HERE too, by the
+    same :func:`reward_role_changes` maths, never by a second
+    listener. Returns (granted role names, removed role
     names). Grants honour the hierarchy/managed blockers; removals
-    only ever touch roles in the rewards map and only when the mode
-    or the remove-on-drop setting calls for them."""
+    only ever touch roles in the rewards map or the statrole rules
+    and only when the mode or the remove-on-drop setting calls for
+    them. A statrole whose role was deleted is skipped (logged) and
+    stays inert."""
     granted: list[str] = []
     removed: list[str] = []
-    if not settings.rewards:
+    if not settings.rewards and not getattr(settings, "statroles", ()):
         return granted, removed
     held_ids = [int(role.id) for role in getattr(member, "roles", None) or ()]
     to_add, to_remove = reward_role_changes(held_ids, int(level), settings)

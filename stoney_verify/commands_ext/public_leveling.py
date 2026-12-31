@@ -4,7 +4,9 @@ from __future__ import annotations
 
 Panel path (depth <= 3 from /dank): /dank levels panel -> buttons for
 Leaderboard, My Rank Card, On/Off (server managers), Rewards, XP Rules
-(server managers) and Manage Member XP (server managers).
+(server managers), Statroles (server managers; remainders R2 — automatic
+roles by level, rules stored in the same settings payload) and Manage
+Member XP (server managers).
 Reward roles are set with /dank levels reward-set (Discord's own role
 picker), which keeps one source of truth: leveling_settings_v1 in the
 canonical guild config.
@@ -34,22 +36,27 @@ from discord import app_commands
 from .public_owner_authority import interaction_has_manage_guild_authority
 from .public_setup_group import dank_group
 from stoney_verify.guild_config import get_guild_config, get_modlog_channel_id, upsert_guild_config
-from stoney_verify.ui.picker import DankMultiPickerView, make_choice
-from stoney_verify.leveling_runtime import install_leveling_runtime
+from stoney_verify.ui.picker import DankMultiPickerView, DankPickerView, make_choice
+from stoney_verify.leveling_runtime import install_leveling_runtime, role_grant_blocker
 from stoney_verify.leveling_service import (
     ADMIN_MAX_SET_LEVEL,
     ADMIN_XP_MAX_AMOUNT,
+    MAX_REWARD_LEVEL,
+    MAX_STATROLES_PER_GUILD,
     MULTIPLIER_MAX,
     MULTIPLIER_MIN,
     SETTINGS_KEY,
     DoubleXpWindow,
     LevelingSettings,
     LevelingUnavailable,
+    StatroleRule,
+    add_statrole_rule,
     admin_adjust_xp,
     get_member,
     leaderboard,
     parse_settings,
     rank_of,
+    remove_statrole_rule,
     set_opt_out,
     settings_from_config,
     settings_payload,
@@ -141,8 +148,36 @@ def _panel_embed(guild: discord.Guild, settings: LevelingSettings) -> discord.Em
         embed.add_field(name="Level-up role rewards", value="None set. Managers: `/dank levels reward-set`", inline=False)
     _add_depth1_fields(embed, guild, settings)
     _add_voice_fields(embed, guild, settings)
+    _add_statrole_fields(embed, guild, settings)
     embed.set_footer(text="Use /dank levels rank to see a rank card. Members can opt out any time.")
     return embed
+
+
+def _statrole_lines(guild: discord.Guild, settings: LevelingSettings) -> list[str]:
+    lines = []
+    for rule in settings.statroles:
+        role = guild.get_role(int(rule.role_id)) if hasattr(guild, "get_role") else None
+        if role is None:
+            lines.append(
+                f"Level {int(rule.level)} or above → a deleted role — this rule does nothing "
+                "until a role with that ID exists again, or you remove the rule."
+            )
+        else:
+            lines.append(f"Level {int(rule.level)} or above → {role.mention}")
+    return lines
+
+
+def _add_statrole_fields(embed: discord.Embed, guild: discord.Guild, settings: LevelingSettings) -> None:
+    """Statroles summary field, kept in its own builder section."""
+    if settings.statroles:
+        value = "\n".join(_statrole_lines(guild, settings))[:1024]
+    else:
+        value = "None set. Managers: use the Statroles button below to add one."
+    embed.add_field(
+        name=f"Statroles — automatic roles by level ({len(settings.statroles)} of {MAX_STATROLES_PER_GUILD} max)",
+        value=value,
+        inline=False,
+    )
 
 
 def _add_voice_fields(embed: discord.Embed, guild: discord.Guild, settings: LevelingSettings) -> None:
@@ -410,6 +445,12 @@ class LevelingPanelView(_OwnedView):
             "⚙️ **XP Rules** — pick what to change.\n" + _PRECEDENCE_TEXT,
             view=LevelingRulesView(owner_id=interaction.user.id),
         )
+
+    @discord.ui.button(label="Statroles", emoji="🎖️", style=discord.ButtonStyle.secondary, row=2)
+    async def statroles_button(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
+        if not await _require_manager(interaction):
+            return
+        await open_statroles_panel(interaction)
 
     @discord.ui.button(label="Manage Member XP", emoji="🛠️", style=discord.ButtonStyle.secondary, row=2)
     async def admin_button(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
@@ -1053,6 +1094,187 @@ class ResetConfirmView(_OwnedView):
 
 
 # ---------------------------------------------------------------------------
+# Statroles (R2): automatic roles by level, inside the levels panel.
+# Rules live in the same leveling_settings_v1 payload (statroles list)
+# and are applied by the one sync_reward_roles path — no new listener,
+# no second store. Panel path: /dank home -> Levels & XP -> Statroles.
+# ---------------------------------------------------------------------------
+
+def _statroles_embed(guild: discord.Guild, settings: LevelingSettings) -> discord.Embed:
+    embed = discord.Embed(
+        title="🎖️ Statroles — Automatic Roles by Level",
+        description=(
+            "A statrole gives a member a role automatically when their level "
+            "reaches the rule's level, using the level the bot already tracks. "
+            "Roles line up the next time a member's level changes, with the same "
+            "Stack / Replace and take-back-on-drop settings as level reward roles.\n"
+            f"This server can have up to **{MAX_STATROLES_PER_GUILD} rules**."
+        ),
+        color=discord.Color.blurple(),
+    )
+    if settings.statroles:
+        value = "\n".join(_statrole_lines(guild, settings))[:1024]
+    else:
+        value = "None yet. A server manager can add one below — pick a role, then type the level."
+    embed.add_field(
+        name=f"Rules in this server ({len(settings.statroles)} of {MAX_STATROLES_PER_GUILD} max)",
+        value=value,
+        inline=False,
+    )
+    embed.set_footer(
+        text="Roles at or above the bot's own top role, and managed roles, can never be given this way — the panel says so when you try."
+    )
+    return embed
+
+
+class _StatroleThresholdModal(discord.ui.Modal):
+    def __init__(self, *, role_id: int, role_label: str) -> None:
+        super().__init__(title="Statrole level")
+        self.role_id = int(role_id)
+        self.role_label = role_label
+        self.level_input = discord.ui.TextInput(
+            label=f"Level that earns the role (2 to {MAX_REWARD_LEVEL})",
+            placeholder="10", min_length=1, max_length=3, required=True,
+        )
+        self.add_item(self.level_input)
+
+    async def on_submit(self, interaction: discord.Interaction) -> None:
+        if not await _require_manager(interaction):
+            return
+        guild = interaction.guild
+        try:
+            level = int(str(self.level_input.value).strip())
+        except (TypeError, ValueError):
+            return await _reply(interaction, "Type a whole number for the level, like 10.")
+        if not 2 <= level <= MAX_REWARD_LEVEL:
+            return await _reply(interaction, f"The level must be between 2 and {MAX_REWARD_LEVEL}.")
+        role = guild.get_role(self.role_id) if hasattr(guild, "get_role") else None
+        blocker = role_grant_blocker(guild, role)
+        if blocker is not None:
+            return await _reply(interaction, f"That rule was not saved: {blocker}. Pick a lower, regular role instead.")
+        settings = await _load_settings(guild.id)
+        updated_rules, error = add_statrole_rule(settings.statroles, level=level, role_id=self.role_id)
+        if error == "cap":
+            return await _reply(interaction, f"This server already has the maximum of {MAX_STATROLES_PER_GUILD} statrole rules. Remove one before adding another.")
+        if error == "duplicate":
+            return await _reply(interaction, f"That rule already exists: Level {level} or above → {self.role_label}.")
+        if error:
+            return await _reply(interaction, "That rule was not saved. Check the level and role and try again.")
+        updated = replace(settings, statroles=updated_rules)
+        if not await _save_settings(guild.id, updated):
+            return await _reply(interaction, "Couldn't save that rule. Try again.")
+        await _reply(
+            interaction,
+            f"✅ Statrole saved: members at **Level {level}** or above now get {self.role_label}. "
+            "Roles line up the next time a member's level changes.",
+            embed=_statroles_embed(guild, updated),
+        )
+
+
+class _StatroleRolePickView(_OwnedView):
+    @discord.ui.select(cls=discord.ui.RoleSelect, placeholder="Pick the role for the new statrole…", min_values=1, max_values=1, row=0)
+    async def pick(self, interaction: discord.Interaction, select: discord.ui.RoleSelect) -> None:
+        if not await _require_manager(interaction):
+            return
+        role = select.values[0]
+        blocker = role_grant_blocker(interaction.guild, role)
+        if blocker is not None:
+            return await _reply(interaction, f"That role can't be a statrole: {blocker}. Pick a lower, regular role instead.")
+        await interaction.response.send_modal(
+            _StatroleThresholdModal(role_id=int(role.id), role_label=role.mention),
+        )
+
+
+def _statrole_remove_picker(interaction: discord.Interaction, settings: LevelingSettings) -> DankPickerView:
+    guild = interaction.guild
+
+    async def _picked(pick_interaction: discord.Interaction, value: str) -> None:
+        if not await _require_manager(pick_interaction):
+            return
+        level_text, _, role_text = value.partition("|")
+        current = await _load_settings(pick_interaction.guild.id)
+        updated_rules, removed = remove_statrole_rule(
+            current.statroles, level=int(level_text), role_id=int(role_text),
+        )
+        if not removed:
+            return await _reply(pick_interaction, "That rule is already gone.")
+        updated = replace(current, statroles=updated_rules)
+        if not await _save_settings(pick_interaction.guild.id, updated):
+            return await _reply(pick_interaction, "Couldn't remove that rule. Try again.")
+        await _reply(
+            pick_interaction,
+            f"✅ Statrole removed: Level {level_text} or above no longer gives that role by itself. "
+            "Members who already hold the role keep it until their level is synced again.",
+            embed=_statroles_embed(pick_interaction.guild, updated),
+        )
+
+    choices = []
+    for rule in settings.statroles[:25]:
+        role = guild.get_role(int(rule.role_id)) if hasattr(guild, "get_role") else None
+        name = str(getattr(role, "name", "") or "deleted role")
+        choices.append(make_choice(
+            f"Level {int(rule.level)}+ → {name}"[:100],
+            f"{int(rule.level)}|{int(rule.role_id)}",
+            description="Pick to remove this rule",
+        ))
+    return DankPickerView(
+        author_id=interaction.user.id,
+        choices=choices,
+        on_pick=_picked,
+        custom_id="dank:leveling:statroles:remove",
+        placeholder="Pick the statrole rule to remove…",
+        title="Statroles",
+        timeout=300,
+    )
+
+
+class StatrolesPanelView(_OwnedView):
+    @discord.ui.button(label="Add a Rule", emoji="➕", style=discord.ButtonStyle.primary, row=0)
+    async def add_button(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
+        if not await _require_manager(interaction):
+            return
+        settings = await _load_settings(interaction.guild.id)
+        if len(settings.statroles) >= MAX_STATROLES_PER_GUILD:
+            return await _reply(interaction, f"This server already has the maximum of {MAX_STATROLES_PER_GUILD} statrole rules. Remove one before adding another.")
+        await _reply(
+            interaction,
+            "Pick the role for the new statrole. Next you will type the level that earns it.",
+            view=_StatroleRolePickView(owner_id=interaction.user.id),
+        )
+
+    @discord.ui.button(label="Remove a Rule", emoji="➖", style=discord.ButtonStyle.secondary, row=0)
+    async def remove_button(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
+        if not await _require_manager(interaction):
+            return
+        settings = await _load_settings(interaction.guild.id)
+        if not settings.statroles:
+            return await _reply(interaction, "There are no statrole rules to remove yet.")
+        await _reply(
+            interaction,
+            "Pick the statrole rule to remove:",
+            view=_statrole_remove_picker(interaction, settings),
+        )
+
+    @discord.ui.button(label="Refresh", emoji="📋", style=discord.ButtonStyle.secondary, row=0)
+    async def refresh_button(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
+        settings = await _load_settings(interaction.guild.id)
+        await _reply(interaction, None, embed=_statroles_embed(interaction.guild, settings))
+
+
+async def open_statroles_panel(interaction: discord.Interaction) -> None:
+    """Plain statroles opener — called by the levels panel's Statroles
+    button (the real route -> opener chain), never a Command object."""
+    if interaction.guild is None:
+        return await _reply(interaction, "Open this inside a server.")
+    settings = await _load_settings(interaction.guild.id)
+    await _reply(
+        interaction, None,
+        embed=_statroles_embed(interaction.guild, settings),
+        view=StatrolesPanelView(owner_id=interaction.user.id),
+    )
+
+
+# ---------------------------------------------------------------------------
 # Panel opener + slash commands
 # ---------------------------------------------------------------------------
 
@@ -1140,4 +1362,4 @@ def register_public_leveling(bot: Any, tree: Any) -> None:
     _REGISTERED = True
 
 
-__all__ = ["levels_group", "open_levels_panel", "register_public_leveling"]
+__all__ = ["levels_group", "open_levels_panel", "open_statroles_panel", "register_public_leveling"]

@@ -51,6 +51,19 @@ keeps roles in sync by definition). Weekly XP gains are recorded in
 ``dank_leveling_weekly`` (earned awards only — staff corrections are
 not gains) for the weekly leaderboard; ``dank_leveling_weekly_posts``
 claim-marks each week's winners post so it happens exactly once.
+
+Statroles (remainders R2, 2026-12-31): the same settings payload also
+carries ``statroles`` — a list of rules ``{level, role_id}`` meaning
+"a member whose level is at or above ``level`` holds ``role_id``".
+Level is the only stat used, because level is the stat this module
+already tracks (``dank_member_levels``); no new tracking is invented.
+Statroles are NOT a second store or a second sync: they extend the
+one ``leveling_settings_v1`` payload and are synced by the same
+:func:`reward_role_changes` maths (and therefore the same single
+``sync_reward_roles`` runtime path) as level reward roles, honouring
+the same stack/replace mode and remove-on-drop setting. A guild may
+have at most ``MAX_STATROLES_PER_GUILD`` rules. Unlike the rewards
+map (one role per level), several statroles may share one threshold.
 """
 
 import asyncio
@@ -72,6 +85,7 @@ COOLDOWN_SECONDS = 60
 XP_MIN = 15
 XP_MAX = 25
 MAX_REWARD_LEVEL = 100
+MAX_STATROLES_PER_GUILD = 50
 MULTIPLIER_MIN = 0.0
 MULTIPLIER_MAX = 5.0
 MAX_NO_XP_ENTRIES = 50
@@ -133,9 +147,18 @@ class DoubleXpWindow:
 
 
 @dataclass(frozen=True)
+class StatroleRule:
+    """One statrole rule: at ``level`` or above, hold ``role_id``."""
+
+    level: int = 0
+    role_id: int = 0
+
+
+@dataclass(frozen=True)
 class LevelingSettings:
     enabled: bool = False
     rewards: Mapping[int, int] = None  # level -> role_id
+    statroles: tuple = ()  # tuple[StatroleRule, ...]
     # Depth I additions (all default to the pre-Depth-I behaviour).
     no_xp_channel_ids: frozenset = frozenset()
     no_xp_role_ids: frozenset = frozenset()
@@ -154,6 +177,29 @@ class LevelingSettings:
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "rewards", dict(self.rewards or {}))
+        rules: list[StatroleRule] = []
+        seen: set[tuple[int, int]] = set()
+        for rule in self.statroles or ():
+            if isinstance(rule, Mapping):
+                level, role_id = rule.get("level"), rule.get("role_id")
+            else:
+                level, role_id = getattr(rule, "level", 0), getattr(rule, "role_id", 0)
+            try:
+                level, role_id = int(level), int(role_id)
+            except (TypeError, ValueError):
+                continue
+            if not (2 <= level <= MAX_REWARD_LEVEL and role_id > 0):
+                continue
+            if (level, role_id) in seen:
+                continue
+            seen.add((level, role_id))
+            rules.append(StatroleRule(level=level, role_id=role_id))
+            if len(rules) >= MAX_STATROLES_PER_GUILD:
+                break
+        object.__setattr__(
+            self, "statroles",
+            tuple(sorted(rules, key=lambda r: (r.level, r.role_id))),
+        )
         object.__setattr__(self, "no_xp_channel_ids", frozenset(self.no_xp_channel_ids or ()))
         object.__setattr__(self, "no_xp_role_ids", frozenset(self.no_xp_role_ids or ()))
         object.__setattr__(self, "role_multipliers", dict(self.role_multipliers or {}))
@@ -228,6 +274,14 @@ def parse_settings(raw: Any) -> LevelingSettings:
                 continue
             if 2 <= level <= MAX_REWARD_LEVEL and role_id > 0:
                 rewards[level] = role_id
+    statroles: list[StatroleRule] = []
+    raw_statroles = raw.get("statroles")
+    if isinstance(raw_statroles, (list, tuple)):
+        for row in raw_statroles:
+            if isinstance(row, Mapping):
+                statroles.append(StatroleRule(
+                    level=row.get("level") or 0, role_id=row.get("role_id") or 0,
+                ))
     global_multiplier = _parse_multiplier(raw.get("global_multiplier"))
     announce_mode = str(raw.get("announce_mode") or "channel").strip().lower()
     if announce_mode not in ANNOUNCE_MODES:
@@ -248,6 +302,7 @@ def parse_settings(raw: Any) -> LevelingSettings:
     return LevelingSettings(
         enabled=raw.get("enabled") is True,
         rewards=rewards,
+        statroles=tuple(statroles),
         no_xp_channel_ids=_parse_id_list(raw.get("no_xp_channel_ids")),
         no_xp_role_ids=_parse_id_list(raw.get("no_xp_role_ids")),
         global_multiplier=1.0 if global_multiplier is None else global_multiplier,
@@ -267,6 +322,10 @@ def settings_payload(settings: LevelingSettings) -> dict[str, Any]:
     payload: dict[str, Any] = {
         "enabled": bool(settings.enabled),
         "rewards": {str(level): int(role) for level, role in sorted(settings.rewards.items())},
+        "statroles": [
+            {"level": int(rule.level), "role_id": int(rule.role_id)}
+            for rule in settings.statroles
+        ],
         "no_xp_channel_ids": sorted(int(c) for c in settings.no_xp_channel_ids),
         "no_xp_role_ids": sorted(int(r) for r in settings.no_xp_role_ids),
         "global_multiplier": float(settings.global_multiplier),
@@ -317,12 +376,65 @@ def reward_roles_for_level(level: int, rewards: Mapping[int, int], mode: str) ->
     return {int(rewards[lvl]) for lvl in earned}
 
 
+def add_statrole_rule(
+    rules: Any, *, level: int, role_id: int,
+) -> tuple[tuple, str]:
+    """Add one statrole rule. Returns ``(rules, error)`` where error is
+    "" on success, "cap" at MAX_STATROLES_PER_GUILD, "duplicate" when
+    the exact level+role rule already exists, or "invalid" for an
+    out-of-range level / role."""
+    try:
+        level, role_id = int(level), int(role_id)
+    except (TypeError, ValueError):
+        return tuple(rules or ()), "invalid"
+    if not (2 <= level <= MAX_REWARD_LEVEL and role_id > 0):
+        return tuple(rules or ()), "invalid"
+    current = list(LevelingSettings(statroles=tuple(rules or ())).statroles)
+    if any(r.level == level and r.role_id == role_id for r in current):
+        return tuple(current), "duplicate"
+    if len(current) >= MAX_STATROLES_PER_GUILD:
+        return tuple(current), "cap"
+    current.append(StatroleRule(level=level, role_id=role_id))
+    return tuple(sorted(current, key=lambda r: (r.level, r.role_id))), ""
+
+
+def remove_statrole_rule(
+    rules: Any, *, level: int, role_id: int,
+) -> tuple[tuple, bool]:
+    """Remove the exact level+role rule; returns (rules, removed)."""
+    try:
+        level, role_id = int(level), int(role_id)
+    except (TypeError, ValueError):
+        return tuple(rules or ()), False
+    current = list(LevelingSettings(statroles=tuple(rules or ())).statroles)
+    out = tuple(r for r in current if not (r.level == level and r.role_id == role_id))
+    return out, len(out) != len(current)
+
+
+def statrole_roles_for_level(level: int, rules: Any, mode: str) -> set[int]:
+    """The statrole role ids a member at ``level`` should hold.
+
+    Same mode semantics as :func:`reward_roles_for_level`: stack keeps
+    every rule at or below the level; replace keeps only the roles of
+    the single highest earned threshold."""
+    parsed = LevelingSettings(statroles=tuple(rules or ())).statroles
+    earned = [r for r in parsed if int(r.level) <= int(level)]
+    if not earned:
+        return set()
+    if str(mode or "stack").strip().lower() == "replace":
+        top = max(int(r.level) for r in earned)
+        return {int(r.role_id) for r in earned if int(r.level) == top}
+    return {int(r.role_id) for r in earned}
+
+
 def reward_role_changes(
     held_role_ids: Any, level: int, settings: LevelingSettings,
 ) -> tuple[set[int], set[int]]:
     """(role ids to grant, role ids to remove) syncing reward roles.
 
-    Only roles that appear in the rewards map are ever touched.
+    Only roles that appear in the rewards map or the statrole rules
+    are ever touched — statroles share this one sync, so a role that
+    is both a reward and a statrole is granted/removed exactly once.
     Removals happen in replace mode whenever a held reward role is
     not the one the member's level earns, and in stack mode only
     when ``remove_rewards_on_drop`` is on and the member no longer
@@ -334,7 +446,9 @@ def reward_role_changes(
         except (TypeError, ValueError):
             continue
     reward_role_ids = {int(role) for role in settings.rewards.values()}
+    reward_role_ids |= {int(rule.role_id) for rule in settings.statroles}
     should_hold = reward_roles_for_level(level, settings.rewards, settings.reward_mode)
+    should_hold |= statrole_roles_for_level(level, settings.statroles, settings.reward_mode)
     to_add = should_hold - held
     to_remove: set[int] = set()
     for role_id in held & reward_role_ids:
@@ -818,11 +932,13 @@ async def leveling_ready() -> bool:
 
 __all__ = [
     "ADMIN_MAX_SET_LEVEL", "ADMIN_XP_MAX_AMOUNT", "ANNOUNCE_MODES",
-    "COOLDOWN_SECONDS", "DEFAULT_ANNOUNCE_TEMPLATE", "MULTIPLIER_MAX",
+    "COOLDOWN_SECONDS", "DEFAULT_ANNOUNCE_TEMPLATE", "MAX_STATROLES_PER_GUILD",
+    "MULTIPLIER_MAX",
     "MULTIPLIER_MIN", "REWARD_MODES", "SETTINGS_KEY", "TABLE",
     "VOICE_XP_DEFAULT_PER_MINUTE", "VOICE_XP_MAX_PER_MINUTE",
     "WEEKLY_POSTS_TABLE", "WEEKLY_TABLE", "XP_MAX", "XP_MIN",
     "AwardResult", "DoubleXpWindow", "LevelingSettings", "LevelingUnavailable",
+    "StatroleRule", "add_statrole_rule",
     "admin_adjust_xp", "admin_adjust_xp_sync", "apply_award",
     "apply_scaled_award", "award_message_xp", "award_voice_xp",
     "award_voice_xp_sync", "base_multiplier", "claim_weekly_post",
@@ -830,8 +946,8 @@ __all__ = [
     "is_no_xp", "leaderboard",
     "level_for_xp", "level_progress", "leveling_ready", "parse_settings",
     "rank_of", "record_weekly_gain", "record_weekly_gain_sync",
-    "render_announce_message", "reward_role_changes",
-    "reward_roles_for_level", "rewards_due",
+    "remove_statrole_rule", "render_announce_message", "reward_role_changes",
+    "reward_roles_for_level", "rewards_due", "statrole_roles_for_level",
     "scaled_award_amount", "set_opt_out", "settings_from_config",
     "settings_payload", "sort_leaderboard", "week_start_for",
     "weekly_leaderboard", "weekly_leaderboard_sync", "weekly_post_guilds",
