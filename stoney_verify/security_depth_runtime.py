@@ -13,6 +13,11 @@ existing protection systems without replacing any of them:
   re-registers quarantine Restore buttons for unrestored saves
   (the community-prison reconcile pattern, so the buttons survive
   restarts).
+* The panic incident post carries a staff-only **Restore From
+  Backup** button (remainders R4) opening the existing Server
+  Backups restore flow for the pre-panic snapshot recorded in the
+  panic state at engage time; the same worker re-registers it from
+  the recorded panic post id after restarts.
 * ``maybe_activate_raid_mode`` + ``enforce_raid_join`` — called from
   the join flow: a RaidGuard alert starts raid mode (invites pause,
   state stamped), and while it runs, accounts younger than the
@@ -28,7 +33,7 @@ joins, messages, or the AntiNuke engine it hangs off.
 import asyncio
 import logging
 from datetime import datetime, timedelta, timezone
-from typing import Any
+from typing import Any, Mapping
 
 import discord
 
@@ -37,6 +42,7 @@ from .guild_config import get_guild_config, upsert_guild_config
 from .member_recovery_runtime import _role_blocker
 from .modlog import _post_modlog
 from .services import security_depth_service as svc
+from .services import server_backup_service as backup_service
 
 logger = logging.getLogger(__name__)
 
@@ -44,7 +50,9 @@ _INSTALLED = False
 _TASK: asyncio.Task[None] | None = None
 TICK_SECONDS = 60
 RESTORE_BUTTON_PREFIX = "dank_quarantine:restore:"
+PANIC_RESTORE_BUTTON_PREFIX = "dank_panic:restore_backup:"
 _registered_views: set[int] = set()
+_registered_panic_views: set[int] = set()
 
 
 async def _settings(guild_id: int) -> svc.SecurityDepthSettings:
@@ -301,6 +309,108 @@ def register_quarantine_view(bot: Any, *, message_id: int, guild_id: int, user_i
 
 
 # ---------------------------------------------------------------------------
+# Panic post: Restore From Backup button (remainders R4)
+# ---------------------------------------------------------------------------
+
+async def resolve_pre_panic_backup(guild_id: int) -> dict[str, Any] | None:
+    """The full pre-panic backup row for a guild, or None.
+
+    One source of truth: the backup id recorded in the panic state at
+    engage time. Panics engaged before that recording existed fall back
+    to resolving, at press time, the most recent backup created before
+    the recorded panic start. A recorded id whose row was deleted since
+    also falls back, so a stale id never points the flow at nothing.
+    """
+
+    state = await panic_mode_runtime.get_panic_state(int(guild_id))
+    recorded = int(state.get("pre_panic_backup_id") or 0)
+    if recorded > 0:
+        row = await backup_service.get_backup(int(guild_id), recorded)
+        if row is not None and isinstance(row.get("snapshot"), Mapping):
+            return row
+    fallback_id = await panic_mode_runtime.resolve_pre_panic_backup_id(
+        int(guild_id), state.get("engaged_at")
+    )
+    if fallback_id > 0 and fallback_id != recorded:
+        row = await backup_service.get_backup(int(guild_id), int(fallback_id))
+        if row is not None and isinstance(row.get("snapshot"), Mapping):
+            return row
+    return None
+
+
+class PanicRestoreBackupView(discord.ui.View):
+    """Persistent Restore From Backup button on the panic incident post.
+
+    The press itself restores nothing: it opens the existing Server
+    Backups restore flow (mode → plan preview → safety check → final
+    confirm) for the pre-panic snapshot, exactly as the Backups panel
+    does. Staff gate matches the neighbouring quarantine Restore Roles
+    button (Administrator or Manage Roles); the restore flow then
+    applies its own setup-permission gate at every step.
+    """
+
+    def __init__(self, guild_id: int):
+        super().__init__(timeout=None)
+        self.guild_id = int(guild_id)
+        button = discord.ui.Button(
+            label="Restore From Backup",
+            style=discord.ButtonStyle.primary,
+            emoji="♻️",
+            custom_id=f"{PANIC_RESTORE_BUTTON_PREFIX}{self.guild_id}",
+        )
+        button.callback = self._on_restore
+        self.add_item(button)
+
+    async def _on_restore(self, interaction: discord.Interaction) -> None:
+        guild_id = self.guild_id
+        try:
+            custom_id = str((getattr(interaction, "data", None) or {}).get("custom_id") or "")
+        except Exception:
+            custom_id = ""
+        if custom_id.startswith(PANIC_RESTORE_BUTTON_PREFIX):
+            raw = custom_id[len(PANIC_RESTORE_BUTTON_PREFIX):]
+            if raw.isdigit():
+                guild_id = int(raw)
+        perms = getattr(interaction.user, "guild_permissions", None)
+        if not (perms and (perms.administrator or perms.manage_roles)):
+            return await interaction.response.send_message(
+                "Only staff who can manage roles can restore from a backup.", ephemeral=True,
+            )
+        guild = interaction.guild
+        if guild is None or int(guild.id) != guild_id:
+            return await interaction.response.send_message("Open this inside the same server.", ephemeral=True)
+        try:
+            row = await resolve_pre_panic_backup(guild_id)
+        except Exception as exc:
+            logger.warning("panic restore lookup failed guild=%s: %s", guild_id, type(exc).__name__)
+            row = None
+        if row is None:
+            return await interaction.response.send_message(
+                "No backup from before this panic was found, so there is nothing "
+                "to restore from. Nothing was changed.",
+                ephemeral=True,
+            )
+        from .server_backup_ui import _open_restore_flow
+
+        await _open_restore_flow(interaction, int(row["backup_id"]))
+
+
+async def register_panic_restore_view(bot: Any, *, message_id: int, guild_id: int) -> None:
+    """Re-bind the panic post's Restore From Backup button after a restart.
+
+    Async by design (construction-gate B1): persistent views are built
+    inside async code, here the security-depth worker tick.
+    """
+
+    if int(message_id) in _registered_panic_views:
+        return
+    add_view = getattr(bot, "add_view", None)
+    if callable(add_view):
+        add_view(PanicRestoreBackupView(int(guild_id)), message_id=int(message_id))
+        _registered_panic_views.add(int(message_id))
+
+
+# ---------------------------------------------------------------------------
 # Worker: panic auto-lift, raid expiry, quarantine view reconcile
 # ---------------------------------------------------------------------------
 
@@ -315,6 +425,11 @@ async def _tick(bot: Any) -> None:
                 engaged_at=state.get("engaged_at"), settings=settings, now=now,
             ):
                 await panic_mode_runtime.lift_panic_mode(guild, actor=None)
+            panic_message_id = int(state.get("message_id") or 0)
+            if panic_message_id > 0:
+                await register_panic_restore_view(
+                    bot, message_id=panic_message_id, guild_id=int(guild.id),
+                )
             until = svc.parse_until(config.get(svc.RAID_UNTIL_KEY)) if isinstance(config, dict) else None
             if until is not None and now >= until:
                 await _end_raid_mode(guild)
@@ -366,7 +481,9 @@ def install_security_depth_runtime(bot: Any) -> bool:
 
 
 __all__ = [
+    "PANIC_RESTORE_BUTTON_PREFIX", "PanicRestoreBackupView",
     "QuarantineRestoreView", "enforce_raid_join", "install_security_depth_runtime",
     "maybe_activate_raid_mode", "maybe_auto_panic", "on_message",
-    "register_quarantine_view", "start_security_depth_worker",
+    "register_panic_restore_view", "register_quarantine_view",
+    "resolve_pre_panic_backup", "start_security_depth_worker",
 ]
