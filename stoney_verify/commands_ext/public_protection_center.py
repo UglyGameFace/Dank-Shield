@@ -21,7 +21,7 @@ from ..panel_lifecycle import PRIVATE_MENU_TTL_SECONDS
 from ..ui.picker import DankChannelSelect, DankPickerView, DankRoleSelect, make_choice
 from .. import anti_nuke as anti_nuke_service
 from .. import panic_mode_runtime
-from ..services import security_depth_service
+from ..services import join_gate_service, security_depth_service
 
 from ..guild_config import get_guild_config, invalidate_guild_config, upsert_guild_config
 from ..interaction_guard import log_interaction_failure, run_guarded_interaction, safe_send_interaction
@@ -510,6 +510,7 @@ _PROTECTION_SECTION_BUTTONS = {
     "raid": (
         "panic_auto", "panic_auto_lift", "raid_mode",
         "raid_settings", "honeypot",
+        "join_gate", "join_gate_score",
     ),
     "tools": ("voice_safety", "live_stats"),
 }
@@ -640,6 +641,7 @@ def _protection_embed(
             "until you turn it on here."
         )
         _add_security_depth_fields(embed, cfg)
+        _add_join_gate_fields(embed, cfg)
     else:
         embed.description = (
             "**Voice Safety** opens opt-in voice moderation and consent settings.\n"
@@ -685,6 +687,28 @@ def _add_security_depth_fields(embed: discord.Embed, cfg: Any) -> None:
             "and reported to the mod log. When AntiNuke contains someone, the "
             "roles they held are saved and the incident post carries a "
             "**Restore Roles** button for staff — always on, no setting needed."
+        ),
+        inline=False,
+    )
+
+
+def _add_join_gate_fields(embed: discord.Embed, cfg: Any) -> None:
+    """Join gate (remainders R3) status for the Raid, Panic & Honeypot section."""
+    settings = join_gate_service.settings_from_config(cfg)
+    mode_label = {
+        "off": "Off",
+        "flag": "Flag only — report to the mod log",
+        "kick": "Kick",
+        "ban": "Ban",
+    }[settings.mode]
+    embed.add_field(
+        name="Join gate — acting on the risk score",
+        value=(
+            f"Mode: **{mode_label}** • Score needed: **{settings.threshold} or higher**\n"
+            "Dank scores every joining member. With the gate on, a member at "
+            "or above the score is flagged, kicked or banned on join, and the "
+            "action is reported to the mod log.\n"
+            "Off = nothing changes; Dank still scores and alerts as today."
         ),
         inline=False,
     )
@@ -2636,6 +2660,8 @@ _SECURITY_DEPTH_BUTTONS = {
     "raid_mode": ("Raid Mode", "🛡️"),
     "raid_settings": ("Raid Settings", "⚙️"),
     "honeypot": ("Honeypot", "🍯"),
+    "join_gate": ("Join Gate", "🚪"),
+    "join_gate_score": ("Join Gate Score", "🎯"),
 }
 
 
@@ -2653,6 +2679,17 @@ def _decorate_security_depth_button(button: discord.ui.Button, cfg: Any) -> None
         button.style = discord.ButtonStyle.danger if settings.raid_mode_enabled else discord.ButtonStyle.secondary
     elif name == "honeypot":
         button.label = "Honeypot: Set" if settings.honeypot_channel_id else "Honeypot: Not Set"
+    elif name == "join_gate":
+        gate = join_gate_service.settings_from_config(cfg)
+        button.label = f"Join Gate: {gate.mode.upper()}"
+        button.style = (
+            discord.ButtonStyle.danger if gate.mode in {"kick", "ban"}
+            else discord.ButtonStyle.primary if gate.mode == "flag"
+            else discord.ButtonStyle.secondary
+        )
+    elif name == "join_gate_score":
+        gate = join_gate_service.settings_from_config(cfg)
+        button.label = f"Join Gate Score: {gate.threshold}"
 
 
 async def _save_security_depth(guild_id: int, **patch: Any) -> security_depth_service.SecurityDepthSettings:
@@ -2664,6 +2701,85 @@ async def _save_security_depth(guild_id: int, **patch: Any) -> security_depth_se
         {security_depth_service.SETTINGS_KEY: security_depth_service.settings_payload(updated)},
     )
     return updated
+
+
+async def _save_join_gate(guild_id: int, **patch: Any) -> join_gate_service.JoinGateSettings:
+    cfg = await get_guild_config(int(guild_id), refresh=True)
+    current = join_gate_service.settings_from_config(cfg)
+    updated = dataclasses.replace(current, **patch)
+    await upsert_guild_config(
+        int(guild_id),
+        {join_gate_service.SETTINGS_KEY: join_gate_service.settings_payload(updated)},
+    )
+    return updated
+
+
+async def _cycle_join_gate(interaction: discord.Interaction) -> None:
+    if not await _require_antinuke_owner(interaction):
+        return
+    guild = interaction.guild
+    if guild is None:
+        await _send_ephemeral(interaction, "❌ This must be used inside a server.")
+        return
+    cfg = await get_guild_config(int(guild.id), refresh=True)
+    current = join_gate_service.settings_from_config(cfg)
+    modes = join_gate_service.MODES
+    next_mode = modes[(modes.index(current.mode) + 1) % len(modes)]
+    updated = await _save_join_gate(int(guild.id), mode=next_mode)
+    notes = {
+        "off": "🚪 Join gate is now **OFF**. Nothing changes; Dank still scores and alerts as today.",
+        "flag": (
+            f"🚩 Join gate is now **FLAG**. Joining members with a risk score of "
+            f"**{updated.threshold} or higher** are reported to the mod log and left alone."
+        ),
+        "kick": (
+            f"🚪 Join gate is now **KICK**. Joining members with a risk score of "
+            f"**{updated.threshold} or higher** are kicked on join."
+        ),
+        "ban": (
+            f"🔨 Join gate is now **BAN**. Joining members with a risk score of "
+            f"**{updated.threshold} or higher** are banned on join."
+        ),
+    }
+    await _refresh_panel(interaction, content=notes[updated.mode], section="raid")
+
+
+class JoinGateScoreModal(discord.ui.Modal):
+    def __init__(self, settings: join_gate_service.JoinGateSettings) -> None:
+        super().__init__(title="Join Gate Score", timeout=300)
+        self.threshold = discord.ui.TextInput(
+            label="Risk score that triggers the gate (1-100)",
+            placeholder="70",
+            default=str(settings.threshold),
+            required=True,
+            max_length=3,
+        )
+        self.add_item(self.threshold)
+
+    async def on_submit(self, interaction: discord.Interaction) -> None:
+        async def action() -> None:
+            if not await _require_antinuke_owner(interaction):
+                return
+            guild = interaction.guild
+            if guild is None:
+                await _send_ephemeral(interaction, "❌ This must be used inside a server.")
+                return
+            raw = str(self.threshold.value or "").strip()
+            if not raw.isdigit() or not (join_gate_service.THRESHOLD_MIN <= int(raw) <= join_gate_service.THRESHOLD_MAX):
+                await _send_ephemeral(
+                    interaction,
+                    "❌ Use a whole number from 1 to 100 for the join gate score.",
+                )
+                return
+            updated = await _save_join_gate(int(guild.id), threshold=int(raw))
+            await _send_ephemeral(
+                interaction,
+                f"🎯 Join gate score saved: the gate now acts on joining members "
+                f"with a risk score of **{updated.threshold} or higher** "
+                f"(mode: **{updated.mode}**).",
+            )
+
+        await _guard_protection_action(interaction, "protection.join_gate_score", action, defer=True)
 
 
 async def _toggle_panic_auto(interaction: discord.Interaction) -> None:
@@ -2943,14 +3059,20 @@ class _SecurityDepthButton(discord.ui.Button):
                 await _toggle_panic_auto(interaction)
             elif name == "raid_mode":
                 await _toggle_raid_mode(interaction)
+            elif name == "join_gate":
+                await _cycle_join_gate(interaction)
             elif name == "honeypot":
                 await _open_honeypot(interaction)
-            elif name in {"panic_auto_lift", "raid_settings"}:
+            elif name in {"panic_auto_lift", "raid_settings", "join_gate_score"}:
                 guild = interaction.guild
                 if guild is None:
                     await _send_ephemeral(interaction, "❌ This must be used inside a server.")
                     return
                 cfg = await get_guild_config(int(guild.id), refresh=True)
+                if name == "join_gate_score":
+                    gate = join_gate_service.settings_from_config(cfg)
+                    await interaction.response.send_modal(JoinGateScoreModal(gate))
+                    return
                 settings = security_depth_service.settings_from_config(cfg)
                 if name == "panic_auto_lift":
                     await interaction.response.send_modal(PanicAutoLiftModal(settings))
@@ -2961,7 +3083,7 @@ class _SecurityDepthButton(discord.ui.Button):
             interaction,
             f"protection.security_depth.{name}",
             action,
-            defer=name not in {"panic_auto_lift", "raid_settings", "honeypot"},
+            defer=name not in {"panic_auto_lift", "raid_settings", "honeypot", "join_gate_score"},
         )
 
 

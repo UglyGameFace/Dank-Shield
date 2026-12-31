@@ -1365,6 +1365,21 @@ async def on_member_join(member: discord.Member):
                 except Exception as exc:
                     print(f"⚠️ raid mode enforcement failed for {member.id}: {type(exc).__name__}")
 
+                # Join gate (remainders R3): optional enforcement on
+                # the risk score computed above — off by default, so
+                # nothing changes until a guild picks flag/kick/ban
+                # and a threshold in the Protection Center.
+                try:
+                    from .join_gate_runtime import enforce_join_gate
+
+                    gate_message, member_gone = await enforce_join_gate(member, risk_profile)
+                    if gate_message:
+                        await _post_raidlog(guild, gate_message)
+                    if member_gone:
+                        return
+                except Exception as exc:
+                    print(f"⚠️ join gate enforcement failed for {member.id}: {type(exc).__name__}")
+
             age_days = int(risk_profile.get("account_age_days") or 0)
             source_text = _join_context_modlog_value(join_context)
             alt_tier = str(

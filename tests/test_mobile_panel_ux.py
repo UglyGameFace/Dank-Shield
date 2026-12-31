@@ -14,8 +14,9 @@ def test_every_protection_action_remains_in_a_short_section():
     mapped = [item for actions in groups.values() for item in actions]
     assert len(mapped) == len(set(mapped))
     # 21 through the AntiNuke preset/panic additions; Slice 8 (2026-12-31)
-    # added the 5-button Raid, Panic & Honeypot section.
-    assert len(mapped) == 26
+    # added the 5-button Raid, Panic & Honeypot section; R3 (2026-12-31)
+    # added the 2 join-gate controls to that same section.
+    assert len(mapped) == 28
     assert {key for key, _, _ in protection._PROTECTION_SECTIONS} == set(groups)
     for section, labels in groups.items():
         view = protection.ProtectionCenterView(author_id=123, cfg={}, spam={}, section=section)
@@ -27,8 +28,10 @@ def test_every_protection_action_remains_in_a_short_section():
             *(f"dank_protection:{label}" for label in labels),
         }
         # AntiNuke gained the preset picker and Panic mode buttons:
-        # 11 children there, every other section stays at 9 or fewer.
-        assert len(view.children) <= (11 if section == "antinuke" else 9)
+        # 11 children there. Raid carries 7 section controls (Slice 8's
+        # five plus R3's two join-gate controls) = 10 children; every
+        # other section stays at 9 or fewer.
+        assert len(view.children) <= (11 if section == "antinuke" else 10 if section == "raid" else 9)
         assert all(getattr(item, "row", 0) <= 4 for item in view.children)
         assert len(child_ids) == len(view.children)
 
@@ -46,7 +49,8 @@ def test_protection_home_and_sections_are_compact_and_keep_live_data(monkeypatch
             section=section,
         )
         assert section != "overview" or not embed.fields
-        assert len(embed.fields) <= 2
+        # Raid carries a third field since R3: the join-gate status.
+        assert len(embed.fields) <= (3 if section == "raid" else 2)
         assert len(embed.description or "") <= 600
         assert all(len(field.value) <= 1024 for field in embed.fields)
         assert "Protection" in embed.title
