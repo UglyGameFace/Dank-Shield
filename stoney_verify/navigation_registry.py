@@ -315,6 +315,14 @@ FEATURES: tuple[NavigationFeature, ...] = (
         ("levels", "leveling", "xp", "leaderboard", "rank", "rank card", "level up", "levels and xp"),
     ),
     NavigationFeature(
+        "economy",
+        "Economy & Store",
+        "💰",
+        "people",
+        "Members earn server currency on the same award that earns XP, claim a daily bonus, pay each other, and buy from the server store.",
+        ("economy", "store", "shop", "coins", "currency", "money", "balance", "daily", "pay", "buy"),
+    ),
+    NavigationFeature(
         "social_alerts",
         "Creator & Stream Alerts",
         "📣",
@@ -816,6 +824,7 @@ FEATURE_GROUPS: dict[str, str] = {
     "analytics": "Status, logs & stats",
     "server_backups": "Backups & recovery",
     "levels": "Profiles & celebrations",
+    "economy": "Economy & store",
     "social_alerts": "Creator alerts",
 }
 

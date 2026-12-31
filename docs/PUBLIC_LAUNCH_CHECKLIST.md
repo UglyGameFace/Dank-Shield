@@ -46,6 +46,7 @@ cheers
 community
 design
 diagnostics
+economy
 help
 home
 levels
