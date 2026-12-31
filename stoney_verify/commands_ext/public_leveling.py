@@ -112,6 +112,21 @@ async def _reply(interaction: discord.Interaction, content: str, **kwargs: Any) 
         await interaction.response.send_message(**payload)
 
 
+async def _defer(interaction: discord.Interaction) -> None:
+    """Acknowledge before any settings load/save, so a slow backend cannot
+    eat Discord's response window. Idempotent: if an earlier check already
+    replied (e.g. the manager gate), this is a no-op, never a double ack.
+    ``_reply`` above already routes to followup once deferred. A failed
+    defer never blocks the handler: ``_reply`` still answers, exactly as
+    ``commands_ext.common.safe_defer`` treats defer failures."""
+    if interaction.response.is_done():
+        return
+    try:
+        await interaction.response.defer(ephemeral=True)
+    except Exception:
+        pass
+
+
 def _manager(interaction: discord.Interaction) -> bool:
     return interaction.guild is not None and interaction_has_manage_guild_authority(interaction)
 
@@ -477,6 +492,7 @@ class LevelingPanelView(_OwnedView):
     async def toggle_button(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         if not await _require_manager(interaction):
             return
+        await _defer(interaction)
         settings = await _load_settings(interaction.guild.id)
         updated = replace(settings, enabled=not settings.enabled)
         if not await _save_settings(interaction.guild.id, updated):
@@ -504,6 +520,7 @@ class LevelingPanelView(_OwnedView):
     async def rules_button(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         if not await _require_manager(interaction):
             return
+        await _defer(interaction)
         settings = await _load_settings(interaction.guild.id)
         await _reply(
             interaction,
@@ -537,6 +554,7 @@ class LevelingRulesView(_OwnedView):
     async def noxp_channels_button(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         if not await _require_manager(interaction):
             return
+        await _defer(interaction)
         settings = await _load_settings(interaction.guild.id)
         current = _names_for_ids(interaction.guild, settings.no_xp_channel_ids, kind="channel")
         await _reply(
@@ -550,6 +568,7 @@ class LevelingRulesView(_OwnedView):
     async def noxp_roles_button(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         if not await _require_manager(interaction):
             return
+        await _defer(interaction)
         settings = await _load_settings(interaction.guild.id)
         current = _names_for_ids(interaction.guild, settings.no_xp_role_ids, kind="role")
         await _reply(
@@ -563,6 +582,7 @@ class LevelingRulesView(_OwnedView):
     async def multipliers_button(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         if not await _require_manager(interaction):
             return
+        await _defer(interaction)
         settings = await _load_settings(interaction.guild.id)
         lines = [f"Server-wide: **{_multiplier_text(settings.global_multiplier)}**"]
         for role_id, value in sorted(settings.role_multipliers.items()):
@@ -583,6 +603,7 @@ class LevelingRulesView(_OwnedView):
     async def double_xp_button(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         if not await _require_manager(interaction):
             return
+        await _defer(interaction)
         settings = await _load_settings(interaction.guild.id)
         window = settings.double_xp
         now_ts = time.time()
@@ -605,6 +626,7 @@ class LevelingRulesView(_OwnedView):
     async def announce_button(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         if not await _require_manager(interaction):
             return
+        await _defer(interaction)
         settings = await _load_settings(interaction.guild.id)
         await _reply(
             interaction,
@@ -619,6 +641,7 @@ class LevelingRulesView(_OwnedView):
     async def voice_button(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         if not await _require_manager(interaction):
             return
+        await _defer(interaction)
         settings = await _load_settings(interaction.guild.id)
         await _reply(
             interaction,
@@ -635,6 +658,7 @@ class LevelingRulesView(_OwnedView):
     async def rank_color_button(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         if not await _require_manager(interaction):
             return
+        await _defer(interaction)
         settings = await _load_settings(interaction.guild.id)
         await _reply(
             interaction,
@@ -737,6 +761,7 @@ class NoXpChannelsView(_OwnedView):
     async def add_select(self, interaction: discord.Interaction, select: discord.ui.ChannelSelect) -> None:
         if not await _require_manager(interaction):
             return
+        await _defer(interaction)
         picked = {int(channel.id) for channel in select.values}
         settings = await _load_settings(interaction.guild.id)
         updated = replace(settings, no_xp_channel_ids=settings.no_xp_channel_ids | picked)
@@ -746,6 +771,7 @@ class NoXpChannelsView(_OwnedView):
     async def remove_button(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         if not await _require_manager(interaction):
             return
+        await _defer(interaction)
         settings = await _load_settings(interaction.guild.id)
         if not settings.no_xp_channel_ids:
             return await _reply(interaction, "The No-XP channel list is already empty.")
@@ -768,6 +794,7 @@ class NoXpRolesView(_OwnedView):
     async def add_select(self, interaction: discord.Interaction, select: discord.ui.RoleSelect) -> None:
         if not await _require_manager(interaction):
             return
+        await _defer(interaction)
         picked = {int(role.id) for role in select.values}
         settings = await _load_settings(interaction.guild.id)
         updated = replace(settings, no_xp_role_ids=settings.no_xp_role_ids | picked)
@@ -777,6 +804,7 @@ class NoXpRolesView(_OwnedView):
     async def remove_button(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         if not await _require_manager(interaction):
             return
+        await _defer(interaction)
         settings = await _load_settings(interaction.guild.id)
         if not settings.no_xp_role_ids:
             return await _reply(interaction, "The No-XP role list is already empty.")
@@ -926,6 +954,7 @@ class DoubleXpView(_OwnedView):
     async def end_button(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         if not await _require_manager(interaction):
             return
+        await _defer(interaction)
         settings = await _load_settings(interaction.guild.id)
         if settings.double_xp is None:
             return await _reply(interaction, "There is no Double XP event to end.")
@@ -963,6 +992,7 @@ class _AnnounceChannelPickView(_OwnedView):
     async def pick(self, interaction: discord.Interaction, select: discord.ui.ChannelSelect) -> None:
         if not await _require_manager(interaction):
             return
+        await _defer(interaction)
         channel = select.values[0]
         settings = await _load_settings(interaction.guild.id)
         updated = replace(settings, announce_mode="custom", announce_channel_id=int(channel.id))
@@ -1122,6 +1152,7 @@ class PerLevelAnnounceView(_OwnedView):
     async def clear_button(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         if not await _require_manager(interaction):
             return
+        await _defer(interaction)
         settings = await _load_settings(interaction.guild.id)
         if not settings.level_announce_messages:
             return await _reply(interaction, "There are no per-level messages to clear yet.")
@@ -1211,6 +1242,7 @@ class AnnouncePackView(_OwnedView):
     async def choose_button(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         if not await _require_manager(interaction):
             return
+        await _defer(interaction)
         settings = await _load_settings(interaction.guild.id)
         await _reply(
             interaction,
@@ -1222,6 +1254,7 @@ class AnnouncePackView(_OwnedView):
     async def preview_button(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         if not await _require_manager(interaction):
             return
+        await _defer(interaction)
         settings = await _load_settings(interaction.guild.id)
         samples = preview_pack_messages(
             settings, user_mention="@Member", level=10,
@@ -1274,6 +1307,7 @@ class VoiceRewardsView(_OwnedView):
     async def mode_button(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         if not await _require_manager(interaction):
             return
+        await _defer(interaction)
         settings = await _load_settings(interaction.guild.id)
         updated = replace(settings, reward_mode="replace" if settings.reward_mode == "stack" else "stack")
         if not await _save_settings(interaction.guild.id, updated):
@@ -1290,6 +1324,7 @@ class VoiceRewardsView(_OwnedView):
     async def drop_button(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         if not await _require_manager(interaction):
             return
+        await _defer(interaction)
         settings = await _load_settings(interaction.guild.id)
         updated = replace(settings, remove_rewards_on_drop=not settings.remove_rewards_on_drop)
         if not await _save_settings(interaction.guild.id, updated):
@@ -1668,6 +1703,7 @@ class StatrolesPanelView(_OwnedView):
     async def add_button(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         if not await _require_manager(interaction):
             return
+        await _defer(interaction)
         settings = await _load_settings(interaction.guild.id)
         if len(settings.statroles) >= MAX_STATROLES_PER_GUILD:
             return await _reply(interaction, f"This server already has the maximum of {MAX_STATROLES_PER_GUILD} statrole rules. Remove one before adding another.")
@@ -1681,6 +1717,7 @@ class StatrolesPanelView(_OwnedView):
     async def remove_button(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         if not await _require_manager(interaction):
             return
+        await _defer(interaction)
         settings = await _load_settings(interaction.guild.id)
         if not settings.statroles:
             return await _reply(interaction, "There are no statrole rules to remove yet.")
@@ -1692,6 +1729,7 @@ class StatrolesPanelView(_OwnedView):
 
     @discord.ui.button(label="Refresh", emoji="📋", style=discord.ButtonStyle.secondary, row=0)
     async def refresh_button(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
+        await _defer(interaction)
         settings = await _load_settings(interaction.guild.id)
         await _reply(interaction, None, embed=_statroles_embed(interaction.guild, settings))
 
