@@ -209,6 +209,7 @@ class InviteScopeIdsModal(discord.ui.Modal, title="Invite Shield Advanced IDs"):
         self.add_item(self.channel_ids)
 
     async def on_submit(self, interaction: discord.Interaction) -> None:
+        await _center()._ack_protection_entry(interaction)
         if not await _require_owner(interaction, self.author_id):
             return
         center = _center()
@@ -263,6 +264,8 @@ class InviteShieldView(discord.ui.View):
     @discord.ui.button(label="Fix This Channel", emoji="✅", style=discord.ButtonStyle.success, row=0)
     async def fix_this_channel(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         _ = button
+        if not await safe_defer_interaction(interaction, ephemeral=True, action_name="invite_shield_fix_this_channel"):
+            return
         center = _center()
         if not await center._require_setup_permission(interaction):
             return
@@ -304,6 +307,8 @@ class InviteShieldView(discord.ui.View):
     @discord.ui.button(label="Watch Every Bot", emoji="🤖", style=discord.ButtonStyle.primary, row=1)
     async def watch_every_bot(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         _ = button
+        if not await safe_defer_interaction(interaction, ephemeral=True, action_name="invite_shield_watch_every_bot"):
+            return
         center = _center()
         if not await center._require_setup_permission(interaction):
             return
@@ -333,6 +338,8 @@ class InviteShieldView(discord.ui.View):
             return await _safe_ephemeral(interaction, "❌ This must be used inside a server.")
 
         async def back(home_interaction: discord.Interaction) -> None:
+            if not await safe_defer_interaction(home_interaction, ephemeral=True, action_name="invite_shield_channel_back"):
+                return
             fresh = await load_invite_scope_settings(int(guild.id), refresh=True)
             await _redraw(
                 home_interaction,
@@ -345,6 +352,8 @@ class InviteShieldView(discord.ui.View):
             live = guild.get_channel(int(getattr(channel, "id", 0) or 0))
             if not isinstance(live, discord.TextChannel):
                 return await _safe_ephemeral(pick_interaction, "❌ That channel disappeared or is no longer a text channel.")
+            if not await safe_defer_interaction(pick_interaction, ephemeral=True, action_name="invite_shield_channel_pick"):
+                return
             current = await load_invite_scope_settings(int(guild.id), refresh=True)
             ids = parse_ids(current.get(CHANNEL_IDS_KEY))
             cid = str(int(live.id))
@@ -379,6 +388,8 @@ class InviteShieldView(discord.ui.View):
     @discord.ui.button(label="All Channels", emoji="🌐", style=discord.ButtonStyle.secondary, row=2)
     async def all_channels(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         _ = button
+        if not await safe_defer_interaction(interaction, ephemeral=True, action_name="invite_shield_all_channels"):
+            return
         center = _center()
         if not await center._require_setup_permission(interaction):
             return
@@ -403,13 +414,15 @@ class InviteShieldView(discord.ui.View):
         guild = interaction.guild
         if guild is None:
             return await _safe_ephemeral(interaction, "❌ This must be used inside a server.")
-        fresh = await load_invite_scope_settings(int(guild.id), refresh=True)
+        # send_modal is the acknowledgement and cannot follow a defer, so
+        # seed the modal from this panel's already-loaded scope instead of
+        # a DB-backed refresh load before the ack.
         await interaction.response.send_modal(
             InviteScopeIdsModal(
                 author_id=self.author_id,
                 guild_id=int(guild.id),
                 origin_channel_id=self.origin_channel_id,
-                scope=fresh,
+                scope=self.scope,
             )
         )
 
@@ -436,6 +449,8 @@ class InviteShieldView(discord.ui.View):
             return await _safe_ephemeral(interaction, "❌ This must be used inside a server.")
 
         async def back(home_interaction: discord.Interaction) -> None:
+            if not await safe_defer_interaction(home_interaction, ephemeral=True, action_name="invite_shield_cleanup_back"):
+                return
             fresh = await load_invite_scope_settings(int(guild.id), refresh=True)
             await _redraw(
                 home_interaction,

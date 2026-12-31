@@ -2209,6 +2209,7 @@ class LogsSetupHubView(SetupNavView):
     async def advanced(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         if not await _require_setup_permission(interaction):
             return
+        await _safe_defer_update(interaction)
 
         embed = discord.Embed(
             title="📚 Advanced Logs",
@@ -2234,7 +2235,7 @@ class LogsSetupHubView(SetupNavView):
             value="This only saves the selected Discord channel ID. It does not delete or move anything.",
             inline=False,
         )
-        await interaction.response.edit_message(embed=embed, view=AdvancedLogsPickerView())
+        await _edit_or_followup(interaction, embed=embed, view=AdvancedLogsPickerView())
 
 
 class AdvancedLogsPickerView(SetupNavView):
@@ -2389,6 +2390,7 @@ class VerificationTimerSettingsView(SetupNavView):
     async def enable_wait(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         if not await _require_setup_permission(interaction):
             return
+        await _safe_defer_update(interaction)
         await _save_config(interaction, {"verification_wait_timer_enabled": True, "verify_kick_hours": str(24)})
         await _open_verification_timer_settings(interaction)
 
@@ -2399,6 +2401,7 @@ class VerificationTimerSettingsView(SetupNavView):
         guild = interaction.guild
         if guild is None:
             return await interaction.response.send_message("❌ This must be used inside a server.", ephemeral=True)
+        await _safe_defer_update(interaction)
         await _save_config(interaction, {"verification_wait_timer_enabled": False})
         try:
             from stoney_verify.commands_ext import kick_timers
@@ -2449,6 +2452,7 @@ class VerificationIdleTimerSettingsView(SetupNavView):
     async def enable_idle(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         if not await _require_setup_permission(interaction):
             return
+        await _safe_defer_update(interaction)
         await _save_config(interaction, {"verification_idle_kick_enabled": True, "verification_idle_kick_minutes": 60})
         await _open_verification_timer_settings(interaction)
 
@@ -2459,6 +2463,7 @@ class VerificationIdleTimerSettingsView(SetupNavView):
         guild = interaction.guild
         if guild is None:
             return await interaction.response.send_message("❌ This must be used inside a server.", ephemeral=True)
+        await _safe_defer_update(interaction)
         await _save_config(interaction, {"verification_idle_kick_enabled": False})
         try:
             from stoney_verify.startup_guards import verification_idle_kick_feature as idle
