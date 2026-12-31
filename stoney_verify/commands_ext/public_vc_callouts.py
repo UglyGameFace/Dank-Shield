@@ -138,7 +138,9 @@ def _panel_embed(guild: Any, settings: VcCalloutSettings, *, modlog_channel_id: 
         description=(
             "Ready-made encouragement for voice chat, written so nobody has to "
             "be the brave first join alone. The pack rotates like a shuffled "
-            "deck — every message is used once before any repeats.\n\n"
+            f"deck — every message is used once before any repeats. It holds "
+            f"{len(CALLOUT_MESSAGES)} callouts, plus {len(ALONE_MESSAGES)} "
+            "messages saved just for the alone-in-VC nudge.\n\n"
             "A server manager can post the next callout right away with **Call "
             "the Crew**, or switch on the automatic nudges below. Both nudges "
             "start off."
@@ -159,14 +161,6 @@ def _panel_embed(guild: Any, settings: VcCalloutSettings, *, modlog_channel_id: 
             "channel below."
         )
     embed.add_field(name="Where callouts post", value=where, inline=False)
-    embed.add_field(
-        name="The pack",
-        value=(
-            f"{len(CALLOUT_MESSAGES)} callouts ready, plus {len(ALONE_MESSAGES)} "
-            "messages saved just for the alone-in-VC nudge."
-        ),
-        inline=False,
-    )
     embed.add_field(
         name="Dead-VC nudge",
         value=("On — " + DEAD_RULE_TEXT) if settings.dead_enabled else "Off. When on, it " + DEAD_RULE_TEXT,
