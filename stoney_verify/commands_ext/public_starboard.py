@@ -87,8 +87,7 @@ def _panel_embed(guild: discord.Guild, settings: StarboardSettings) -> discord.E
         value=channel.mention if isinstance(channel, discord.TextChannel) else "No channel set yet. Pick a channel first.",
         inline=False,
     )
-    embed.add_field(name="Star emoji", value=settings.emoji, inline=True)
-    embed.add_field(name="Stars needed", value=str(settings.threshold), inline=True)
+    embed.add_field(name="Star emoji · Stars needed", value=f"{settings.emoji} · {settings.threshold}", inline=False)
     missing = _missing(settings)
     if missing:
         embed.add_field(name="Still needed", value=" • ".join(missing), inline=False)
