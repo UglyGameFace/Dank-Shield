@@ -56,6 +56,27 @@ _MESSAGE_FETCH_LOCKS: dict[int, asyncio.Lock] = {}
 _MESSAGE_FETCH_INFLIGHT: dict[tuple[int, int], asyncio.Task[Any]] = {}
 _MESSAGE_FETCH_COALESCED = 0
 
+# Interaction priority over recovery traffic.
+#
+# Every Discord-facing recovery path in the bot reserves through
+# reserve_recovery_discord_rest_requests() before issuing REST work, while
+# live interaction callbacks flow around that budget entirely. Without an
+# explicit priority signal, a saturated recovery queue (minutes of paced
+# history/archived scans after a restart) leaves a member's press competing
+# for the same event loop and HTTP client with no way to jump the queue —
+# the 2026-12-31 incident, where the owner's presses in a live panel went
+# unacknowledged past the 2.5s watchdog window while the Lobby reconcile
+# was still running. The component runtime stamps every interaction ingress
+# here (one monotonic write, never blocking); recovery reservations then
+# yield — outside the budget lock — while interaction traffic is in flight
+# or was seen within the quiet window, and resume when the server is quiet.
+# The budget numbers themselves do not change: the total request rate can
+# only go down, never up, so the host-ceiling protection stays intact.
+_INTERACTION_LAST_ACTIVITY_AT = 0.0
+_INTERACTION_INFLIGHT = 0
+_INTERACTION_YIELD_COUNT = 0
+_INTERACTION_YIELDED_SECONDS = 0.0
+
 # AntiNuke deliberately searches 50 recent entries for these high-risk actions.
 # That request shape is the narrow contract that lets the existing API safety layer
 # distinguish live security attribution from ordinary logging/diagnostic lookups
@@ -147,6 +168,144 @@ async def _recovery_rest_sleep(seconds: float) -> None:
     await asyncio.sleep(seconds)
 
 
+def _interaction_priority_enabled() -> bool:
+    raw = str(os.getenv("DANK_INTERACTION_PRIORITY_ENABLED", "") or "").strip().lower()
+    return raw not in {"0", "false", "no", "off"}
+
+
+def _interaction_quiet_seconds() -> float:
+    return min(
+        30.0,
+        max(0.25, _env_float("DANK_INTERACTION_PRIORITY_QUIET_SECONDS", 3.0)),
+    )
+
+
+def _interaction_max_yield_seconds() -> float:
+    return min(
+        120.0,
+        max(1.0, _env_float("DANK_INTERACTION_PRIORITY_MAX_YIELD_SECONDS", 15.0)),
+    )
+
+
+def _interaction_poll_seconds() -> float:
+    return min(
+        0.5,
+        max(0.01, _env_float("DANK_INTERACTION_PRIORITY_POLL_SECONDS", 0.05)),
+    )
+
+
+def _reset_interaction_priority_state() -> None:
+    global _INTERACTION_INFLIGHT
+    global _INTERACTION_LAST_ACTIVITY_AT
+    global _INTERACTION_YIELD_COUNT
+    global _INTERACTION_YIELDED_SECONDS
+
+    _INTERACTION_LAST_ACTIVITY_AT = 0.0
+    _INTERACTION_INFLIGHT = 0
+    _INTERACTION_YIELD_COUNT = 0
+    _INTERACTION_YIELDED_SECONDS = 0.0
+
+
+def note_interaction_activity() -> None:
+    """Stamp one live interaction ingress. Cheap, sync, never raises."""
+
+    global _INTERACTION_LAST_ACTIVITY_AT
+
+    try:
+        _INTERACTION_LAST_ACTIVITY_AT = _recovery_rest_now()
+    except Exception:
+        pass
+
+
+def begin_interaction_activity() -> None:
+    global _INTERACTION_INFLIGHT
+
+    _INTERACTION_INFLIGHT = max(0, int(_INTERACTION_INFLIGHT)) + 1
+    note_interaction_activity()
+
+
+def end_interaction_activity() -> None:
+    global _INTERACTION_INFLIGHT
+
+    note_interaction_activity()
+    _INTERACTION_INFLIGHT = max(0, int(_INTERACTION_INFLIGHT) - 1)
+
+
+class _InteractionActivityGuard:
+    async def __aenter__(self) -> "_InteractionActivityGuard":
+        begin_interaction_activity()
+        return self
+
+    async def __aexit__(self, *_exc: Any) -> bool:
+        end_interaction_activity()
+        return False
+
+
+def interaction_activity_guard() -> _InteractionActivityGuard:
+    """Mark an interaction handler as in flight for recovery yielding."""
+
+    return _InteractionActivityGuard()
+
+
+def interaction_traffic_active() -> bool:
+    """True while an interaction is in flight or arrived within the quiet window."""
+
+    if int(_INTERACTION_INFLIGHT) > 0:
+        return True
+    last = float(_INTERACTION_LAST_ACTIVITY_AT or 0.0)
+    if last <= 0:
+        return False
+    idle = _recovery_rest_now() - last
+    # A negative idle means the stamp came from a different clock reading
+    # (only possible when tests fake the monotonic clock); it is not live
+    # traffic and must never hold recovery hostage.
+    return 0.0 <= idle < _interaction_quiet_seconds()
+
+
+async def _wait_for_interaction_priority(*, label: str) -> float:
+    """Yield recovery capacity while live interaction traffic is active.
+
+    Sleeps outside the budget lock and returns the seconds spent yielding.
+    The wait is capped per reservation so a permanently busy server still
+    lets recovery trickle one unit at a time instead of starving forever;
+    every later reservation re-checks, so under continuous load recovery
+    advances in single units separated by full yield windows. A handler
+    that (unusually) reserves recovery capacity while itself in flight is
+    therefore delayed by at most the cap, never deadlocked.
+    """
+
+    global _INTERACTION_YIELD_COUNT
+    global _INTERACTION_YIELDED_SECONDS
+
+    if not _interaction_priority_enabled():
+        return 0.0
+    if not interaction_traffic_active():
+        return 0.0
+
+    started = _recovery_rest_now()
+    deadline = started + _interaction_max_yield_seconds()
+    poll = _interaction_poll_seconds()
+    warned = False
+
+    while interaction_traffic_active():
+        remaining = deadline - _recovery_rest_now()
+        if remaining <= 0:
+            break
+        if not warned:
+            _log(
+                "recovery yielding to live interaction traffic "
+                f"label={label}"
+            )
+            warned = True
+        await _recovery_rest_sleep(min(poll, remaining))
+
+    waited = max(0.0, _recovery_rest_now() - started)
+    if waited > 0:
+        _INTERACTION_YIELD_COUNT += 1
+        _INTERACTION_YIELDED_SECONDS += waited
+    return waited
+
+
 def _ensure_recovery_rest_budget_state() -> asyncio.Lock:
     global _RECOVERY_REST_LOOP
     global _RECOVERY_REST_LOCK
@@ -167,11 +326,22 @@ def recovery_discord_rest_budget_snapshot() -> dict[str, int | float]:
     now = _recovery_rest_now()
     cutoff = now - _RECOVERY_REST_WINDOW_SECONDS
     reserved = sum(1 for item in _RECOVERY_REST_RESERVED_AT if item > cutoff)
+    last_activity = float(_INTERACTION_LAST_ACTIVITY_AT or 0.0)
     return {
         "budget_per_30s": _recovery_rest_budget_per_30s(),
         "reserved_in_window": reserved,
         "waiting": max(0, int(_RECOVERY_REST_WAITERS)),
         "window_seconds": _RECOVERY_REST_WINDOW_SECONDS,
+        "interaction_inflight": max(0, int(_INTERACTION_INFLIGHT)),
+        "interaction_active": int(interaction_traffic_active()),
+        "interaction_idle_seconds": (
+            round(now - last_activity, 3) if last_activity > 0 else -1.0
+        ),
+        "interaction_yield_count": int(_INTERACTION_YIELD_COUNT),
+        "interaction_yielded_seconds": round(
+            float(_INTERACTION_YIELDED_SECONDS),
+            3,
+        ),
     }
 
 
@@ -189,14 +359,21 @@ async def reserve_recovery_discord_rest_requests(
 
     global _RECOVERY_REST_WAITERS
 
+    safe_label = str(label or "recovery")[:120]
+
     # Recovery traffic is optional catch-up work. Keep it completely silent
     # during the cold-start quiet window so live Discord interactions and the
     # site health endpoint establish themselves before any historical REST work.
     await wait_for_startup_recovery_quiet_period()
 
+    # Live presses and commands always win: while interaction traffic is in
+    # flight or was seen within the quiet window, recovery waits here —
+    # before consuming any budget — and only proceeds once the server has
+    # been quiet (or the bounded yield cap forces a single-unit trickle).
+    await _wait_for_interaction_priority(label=safe_label)
+
     budget = _recovery_rest_budget_per_30s()
     requested = max(1, min(int(weight or 1), budget))
-    safe_label = str(label or "recovery")[:120]
     warned = False
 
     while True:
@@ -652,9 +829,14 @@ def install_discord_api_safety() -> None:
 install_discord_api_safety()
 
 __all__ = [
+    "begin_interaction_activity",
+    "end_interaction_activity",
     "fetch_message_with_api_safety",
     "install_discord_api_safety",
+    "interaction_activity_guard",
+    "interaction_traffic_active",
     "message_fetch_safety_snapshot",
+    "note_interaction_activity",
     "recovery_discord_rest_budget_snapshot",
     "recovery_request_weight",
     "reserve_bulk_discord_rest_requests",
