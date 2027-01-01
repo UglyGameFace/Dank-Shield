@@ -36,6 +36,7 @@ from discord import app_commands
 from .public_owner_authority import interaction_has_manage_guild_authority
 from .public_setup_group import dank_group
 from stoney_verify.economy_runtime import buy_store_item, install_economy_runtime
+from stoney_verify.ui.picker import DankPickerView, DankUserSelect, make_choice
 from stoney_verify.guild_config import get_guild_config, upsert_guild_config
 from stoney_verify.giveaway_service import parse_role_id
 from stoney_verify.economy_service import (
@@ -609,19 +610,18 @@ class SettingsView(_BackView):
 
 
 class _MemberPickView(_BackView):
+    """Member picking uses the house DankUserSelect wrapper — never a
+    raw select, and never a typed user ID (construction-gate rule)."""
+
     def __init__(self, *, owner_id: int, action: str) -> None:
         super().__init__(owner_id=owner_id, back_mode="main")
         self.action = action
-        select = discord.ui.UserSelect(placeholder="Pick a member…", min_values=1, max_values=1, row=0)
-        select.callback = self._picked  # type: ignore[method-assign]
-        self.add_item(select)
+        self.add_item(DankUserSelect(
+            author_id=owner_id, on_pick=self._picked,
+            placeholder="Pick a member…", row=0,
+        ))
 
-    async def _picked(self, interaction: discord.Interaction) -> None:
-        select = next((c for c in self.children if isinstance(c, discord.ui.UserSelect)), None)
-        values = getattr(select, "values", []) if select is not None else []
-        if not values:
-            return await self.show(interaction, mode="main", status="Nobody was picked.")
-        member = values[0]
+    async def _picked(self, interaction: discord.Interaction, member: Any) -> None:
         if interaction.message is not None:
             self.message = interaction.message  # type: ignore[assignment]
         if self.action == "pay":
@@ -630,53 +630,58 @@ class _MemberPickView(_BackView):
             await interaction.response.send_modal(AdjustAmountModal(owner_id=self.owner_id, panel_view=self, target=member))
 
 
-class _ItemPickView(_BackView):
-    def __init__(self, *, owner_id: int, action: str, items: list[StoreItem], settings: EconomySettings, back_mode: str) -> None:
-        super().__init__(owner_id=owner_id, back_mode=back_mode)
-        self.action = action
-        options = []
-        for item in items[:25]:
-            if action == "buy" and item.sold_out:
-                continue
-            options.append(discord.SelectOption(
-                label=(item.name or "Item")[:100], value=str(item.item_id),
-                description=f"{int(item.price)} {settings.currency_name}" + (" — sold out" if item.sold_out else ""),
-                emoji="🛒",
-            ))
-        if not options:
-            options.append(discord.SelectOption(label="Nothing to pick", value="0"))
-        select = discord.ui.Select(placeholder="Pick an item…", options=options, min_values=1, max_values=1, row=0)
-        select.callback = self._picked  # type: ignore[method-assign]
-        self.add_item(select)
+def _item_pick_view(
+    *, owner_id: int, action: str, items: list[StoreItem], settings: EconomySettings,
+    back_mode: str, handle: _PanelView,
+) -> DankPickerView:
+    """Item picking uses the house DankPickerView (construction-gate
+    rule). ``handle`` is the panel view whose message the pick edits
+    in place when it lands."""
 
-    async def _picked(self, interaction: discord.Interaction) -> None:
-        select = next((c for c in self.children if isinstance(c, discord.ui.Select)), None)
-        values = getattr(select, "values", []) if select is not None else []
-        if not values or values[0] == "0":
-            return await self.show(interaction, mode="main", status="No item was picked.")
-        item_id = int(values[0])
-        settings = await _load_settings(interaction.guild.id)
+    async def _picked(interaction: discord.Interaction, value: str) -> None:
+        if interaction.message is not None:
+            handle.message = interaction.message  # type: ignore[assignment]
+        item_id = int(value)
+        live_settings = await _load_settings(interaction.guild.id)
         try:
             current = await list_items(interaction.guild.id, limit=100)
         except EconomyUnavailable:
-            return await self.show(interaction, mode="main", status="Economy storage is not ready yet.")
+            return await handle.show(interaction, mode="main", status="Economy storage is not ready yet.")
         item = next((i for i in current if i.item_id == item_id), None)
         if item is None:
-            return await self.show(interaction, mode="main", status="That item is no longer in the store.")
-        if self.action == "buy":
-            if not settings.enabled:
-                return await self.show(interaction, mode="store", status="The economy is off for this server right now.")
+            return await handle.show(interaction, mode="main", status="That item is no longer in the store.")
+        if action == "buy":
+            if not live_settings.enabled:
+                return await handle.show(interaction, mode="store", status="The economy is off for this server right now.")
             member = interaction.guild.get_member(interaction.user.id) or interaction.user
-            _status, message = await buy_store_item(interaction.guild, member, item, currency_name=settings.currency_name)
-            return await self.show(interaction, mode="store", status=message)
+            _status, message = await buy_store_item(interaction.guild, member, item, currency_name=live_settings.currency_name)
+            return await handle.show(interaction, mode="store", status=message)
         if not _manager(interaction):
-            return await self.show(interaction, mode="manager", status="Only server managers can manage store items.")
-        if self.action == "edit":
-            if interaction.message is not None:
-                self.message = interaction.message  # type: ignore[assignment]
-            return await interaction.response.send_modal(ItemModal(owner_id=self.owner_id, panel_view=self, item=item))
+            return await handle.show(interaction, mode="manager", status="Only server managers can manage store items.")
+        if action == "edit":
+            return await interaction.response.send_modal(ItemModal(owner_id=owner_id, panel_view=handle, item=item))
         removed = await delete_item(interaction.guild.id, item.item_id)
-        await self.show(interaction, mode="manager", status=f"✅ Removed **{item.name}** from the store." if removed else "That item is no longer in the store.")
+        await handle.show(interaction, mode="manager", status=f"✅ Removed **{item.name}** from the store." if removed else "That item is no longer in the store.")
+
+    async def _home(interaction: discord.Interaction) -> None:
+        if interaction.message is not None:
+            handle.message = interaction.message  # type: ignore[assignment]
+        await handle.show(interaction, mode=back_mode, status=None)
+
+    choices = [
+        make_choice(
+            item.name or "Item", str(item.item_id),
+            description=f"{int(item.price)} {settings.currency_name}" + (" — sold out" if item.sold_out else ""),
+            emoji="🛒",
+        )
+        for item in items[:25]
+        if not (action == "buy" and item.sold_out)
+    ]
+    return DankPickerView(
+        author_id=int(owner_id), choices=choices, on_pick=_picked,
+        custom_id=f"dank:economy:pick:{action}", placeholder="Pick an item…",
+        title="Store", timeout=300, on_home=_home, home_label="Back",
+    )
 
 
 class HistoryView(_BackView):
@@ -726,7 +731,11 @@ async def _build_panel(
             items = []
         back = "store" if action == "buy" else "manager"
         embed = _prompt_embed("🛒 Store", "Pick the item below.")
-        return embed, _ItemPickView(owner_id=user_id, action=action, items=items, settings=settings, back_mode=back)
+        handle = _BackView(owner_id=user_id, back_mode=back)
+        return embed, _item_pick_view(
+            owner_id=user_id, action=action, items=items, settings=settings,
+            back_mode=back, handle=handle,
+        )
     return await _panel_embed(guild, guild_id, user_id), EconomyPanelView(owner_id=user_id, settings=settings)
 
 

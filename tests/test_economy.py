@@ -987,14 +987,13 @@ def test_buy_pick_buys_and_refreshes_store_in_place(monkeypatch):
 
     monkeypatch.setattr(panel, "list_items", fake_items)
     monkeypatch.setattr(panel, "buy_store_item", fake_buy)
-    view = panel._ItemPickView(
+    handle = panel._BackView(owner_id=8, back_mode="store")
+    view = panel._item_pick_view(
         owner_id=8, action="buy", items=[item],
-        settings=svc.EconomySettings(enabled=True), back_mode="store",
+        settings=svc.EconomySettings(enabled=True), back_mode="store", handle=handle,
     )
-    select = next(c for c in view.children if type(c).__name__ == "Select")
-    select._values = ["1"]
     interaction = _panel_interaction()
-    asyncio.run(view._picked(interaction))
+    asyncio.run(view.handle_pick(interaction, "1"))
     interaction.response.edit_message.assert_awaited_once()
     interaction.response.send_message.assert_not_awaited()
     kwargs = interaction.response.edit_message.await_args.kwargs
