@@ -368,6 +368,27 @@ def _signature_cache_put(key: tuple[Any, ...], payload: bytes) -> None:
         total -= len(old_payload)
     _SIGNATURE_CACHE[key] = (now, bytes(payload))
 
+async def _member_level_stats(guild_id: int, user_id: int) -> Optional[tuple[int, int]]:
+    """Read (level, total XP) from the leveling system; None when no row.
+
+    The leveling store is the single source (``dank_member_levels``, the
+    same read the rank card uses). Any storage failure renders the card
+    without the level element rather than failing the whole signature.
+    """
+    try:
+        from .leveling_service import get_member
+
+        info = await get_member(int(guild_id), int(user_id))
+    except Exception:
+        return None
+    if not info:
+        return None
+    try:
+        return int(info["level"]), int(info["xp"])
+    except Exception:
+        return None
+
+
 async def render_live_profile_card(
     member: discord.Member,
     server_allowed_fields: set[str],
@@ -392,8 +413,13 @@ async def render_live_profile_card(
     )
     show_dates = bool(preferences.get("show_account_dates", True)) and "account_dates" in server_allowed_fields
     show_platforms = bool(preferences.get("show_platforms", True)) and "platforms" in server_allowed_fields
+    show_level = bool(preferences.get("show_level", True)) and "level" in server_allowed_fields
     show_server_branding = bool(preferences.get("show_server_branding", True))
     platforms = visible_platform_entries(settings.get("platforms"), allowed=show_platforms)
+    # Only pay the leveling read when the field will actually render.
+    level_stats = (
+        await _member_level_stats(member.guild.id, member.id) if show_level else None
+    )
 
     try:
         guild_config = await get_guild_config(member.guild.id)
@@ -420,6 +446,9 @@ async def render_live_profile_card(
         tuple(profile_tag_labels),
         tuple(date_labels),
         show_server_branding,
+        # Level/XP are part of the key: a level-up must not be served the
+        # stale pre-level render from the signature cache.
+        level_stats,
         _stable_cache_value(platforms),
         _stable_cache_value(style),
     )
@@ -433,6 +462,8 @@ async def render_live_profile_card(
             date_labels=date_labels,
             platform_entries=platforms,
             show_server_branding=show_server_branding,
+            level=level_stats[0] if level_stats is not None else None,
+            total_xp=level_stats[1] if level_stats is not None else None,
         )
         _signature_cache_put(cache_key, image_bytes)
 

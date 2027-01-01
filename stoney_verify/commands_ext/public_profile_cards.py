@@ -397,6 +397,10 @@ class ProfileSettingsView(_core.ProfileSettingsView):
             self.add_item(_core._GlobalPrivacyToggleButton(label, key, global_values, emoji, 1))
         for label, key, emoji in detail_specs:
             self.add_item(_core._GuildPrivacyToggleButton(label, key, local_values, emoji, 2))
+        # Rows 1-2 are at Discord's five-button cap; Level & XP rides row 3
+        # in the same global/guild toggle pair as every other field.
+        self.add_item(_core._GlobalPrivacyToggleButton("Level & XP", "show_level", global_values, "⭐", 3))
+        self.add_item(_core._GuildPrivacyToggleButton("Level & XP", "show_level", local_values, "⭐", 3))
 
     async def refresh(self, interaction: discord.Interaction) -> None:
         member = interaction.user if isinstance(interaction.user, discord.Member) else None

@@ -115,4 +115,7 @@ def test_per_server_user_privacy_can_only_be_stricter_than_global_defaults():
         "show_account_dates": False,
         "show_platforms": False,
         "show_server_branding": True,
+        # Neither input mentions show_level: the default-on preference
+        # survives the AND with the (absent = inherit) guild value.
+        "show_level": True,
     }

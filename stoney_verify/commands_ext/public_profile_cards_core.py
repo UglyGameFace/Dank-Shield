@@ -163,6 +163,7 @@ def _settings_embed(
             f"**Server roles:** {shown(preferences.get('show_server_roles', False))}\n"
             f"**Profile tags:** {shown(preferences.get('show_profile_tags', True))}\n"
             f"**Account dates:** {shown(preferences.get('show_account_dates', True))}\n"
+            f"**Level & XP:** {shown(preferences.get('show_level', True))}\n"
             f"**Gaming/social accounts:** {shown(preferences.get('show_platforms', True))}"
         ),
         inline=False,
@@ -173,6 +174,7 @@ def _settings_embed(
             f"Server roles: {'Show' if global_preferences.get('show_server_roles', False) else 'Hide'} • "
             f"Profile tags: {'Show' if global_preferences.get('show_profile_tags', True) else 'Hide'} • "
             f"Dates: {'Show' if global_preferences.get('show_account_dates', True) else 'Hide'} • "
+            f"Level & XP: {'Show' if global_preferences.get('show_level', True) else 'Hide'} • "
             f"Accounts: {'Show' if global_preferences.get('show_platforms', True) else 'Hide'}"
         ),
         inline=False,
@@ -184,6 +186,7 @@ def _settings_embed(
             ("show_server_roles", "server roles"),
             ("show_profile_tags", "profile tags"),
             ("show_account_dates", "account dates"),
+            ("show_level", "level & XP"),
             ("show_platforms", "gaming/social accounts"),
         )
         if local.get(key) is False
@@ -262,6 +265,10 @@ class ProfileSettingsView(discord.ui.View):
             self.add_item(_GlobalPrivacyToggleButton(label, key, global_values, emoji, 0))
         for label, key, emoji in specs:
             self.add_item(_GuildPrivacyToggleButton(label, key, local_values, emoji, 1))
+        # Rows 0-1 are at Discord's five-button cap; Level & XP rides row 2
+        # in the same global/guild toggle pair as every other field.
+        self.add_item(_GlobalPrivacyToggleButton("Level & XP", "show_level", global_values, "⭐", 2))
+        self.add_item(_GuildPrivacyToggleButton("Level & XP", "show_level", local_values, "⭐", 2))
         self.add_item(_PreviewProfileButton(row=2))
 
     async def interaction_check(self, interaction: discord.Interaction) -> bool:
@@ -768,6 +775,7 @@ async def profile_live_cards(
     profile_tags="Allow pronouns, identity, interests, and cosmetic profile tags.",
     account_dates="Allow joined/account-created dates when the member also allows them.",
     platforms="Allow explicitly shared platform identities.",
+    level="Allow the member's Dank level and XP when the member also allows them.",
 )
 async def profile_live_fields(
     interaction: discord.Interaction,
@@ -775,6 +783,7 @@ async def profile_live_fields(
     profile_tags: bool,
     account_dates: bool,
     platforms: bool,
+    level: bool = True,
 ) -> None:
     if not await _require_setup_permission(interaction):
         return
@@ -791,6 +800,8 @@ async def profile_live_fields(
         allowed.append("account_dates")
     if platforms:
         allowed.append("platforms")
+    if level:
+        allowed.append("level")
     updated = await upsert_guild_config(guild.id, {LIVE_ALLOWED_FIELDS_KEY: allowed})
     runtime = _profile_runtime(interaction.client)
     if runtime is not None:

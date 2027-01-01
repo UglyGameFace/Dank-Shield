@@ -580,6 +580,8 @@ def test_basic_signature_renders_when_every_optional_field_is_hidden(monkeypatch
             date_labels,
             platform_entries,
             show_server_branding,
+            level=None,
+            total_xp=None,
         ):
             seen.append(
                 (

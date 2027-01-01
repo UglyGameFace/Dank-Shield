@@ -256,7 +256,7 @@ def test_real_route_colour_pick_persists_and_renders_on_card():
             # The saved colour reaches the rank-card renderer as the accent.
             captured = {}
 
-            async def fake_render(member, *, style, role_labels, date_labels, platform_labels):
+            async def fake_render(member, *, style, role_labels, date_labels, platform_labels, level=None, total_xp=None):
                 captured.update(style)
                 return b"png"
 
