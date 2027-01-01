@@ -211,6 +211,36 @@ def test_snapshot_filters_and_search(wired):
     assert [row["name"] for row in by_id["members"]] == ["juniper"]
 
 
+def _guild_with_neither_role_members() -> FakeGuild:
+    """The real Lobby population the original fixture missed: members
+    (and a bot) holding NEITHER the verified nor the Unverified role.
+    Under the old arithmetic (unverified = total - verified) they were
+    counted as unverified — 49 dashboard vs 17 actual role holders in
+    Discord, measured live 2027-01-01."""
+    guild = _guild()
+    members = list(guild.members) + [
+        FakeMember(guild, 1005, "longtimer", roles=(), joined=_dt(2023, 5, 1)),
+        FakeMember(guild, 1006, "helperbot", roles=(), joined=_dt(2024, 1, 1), bot=True),
+    ]
+    guild._members = {int(m.id): m for m in members}
+    guild.members = members
+    guild.member_count = len(members)
+    return guild
+
+
+def test_snapshot_unverified_counts_only_unverified_role_holders(wired):
+    result = run(md.build_members_snapshot(_guild_with_neither_role_members()))
+    assert result["status"] == "ok"
+    # 6 total, 3 verified, and unverified is ONLY juniper (the one
+    # member actually holding the Unverified role) — not 6 - 3 = 3.
+    assert result["counts"] == {"total": 6, "verified": 3, "unverified": 1, "quarantined": 1}
+
+    unverified = run(
+        md.build_members_snapshot(_guild_with_neither_role_members(), filter="unverified")
+    )
+    assert [row["name"] for row in unverified["members"]] == ["juniper"]
+
+
 def test_snapshot_pagination(wired):
     guild = _guild()
     page1 = run(md.build_members_snapshot(guild, page=1, page_size=10))

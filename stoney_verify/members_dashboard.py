@@ -408,6 +408,7 @@ async def build_members_snapshot(
 
     rows: list[dict[str, Any]] = []
     verified_count = 0
+    unverified_count = 0
     quarantined_count = 0
     for member in roster:
         user_id = int(getattr(member, "id", 0) or 0)
@@ -418,6 +419,8 @@ async def build_members_snapshot(
         verified = bool(verified_role_id and verified_role_id in role_ids)
         if verified:
             verified_count += 1
+        if unverified_role_id and unverified_role_id in role_ids:
+            unverified_count += 1
         held = user_id in quarantined
         if held:
             quarantined_count += 1
@@ -451,7 +454,12 @@ async def build_members_snapshot(
     counts = {
         "total": len(rows),
         "verified": verified_count,
-        "unverified": len(rows) - verified_count,
+        # Unverified means holding the guild's Unverified role — NOT
+        # "everyone without the verified role" (that swept in bots,
+        # staff and long-time members who hold neither role; measured
+        # live in The 420 Lobby: 49 by the old arithmetic vs 17 actual
+        # role holders in Discord).
+        "unverified": unverified_count,
         "quarantined": quarantined_count,
     }
 
@@ -465,7 +473,7 @@ async def build_members_snapshot(
     def _matches(row: Mapping[str, Any]) -> bool:
         if active_filter == "verified" and not row["verified"]:
             return False
-        if active_filter == "unverified" and row["verified"]:
+        if active_filter == "unverified" and not row["has_unverified_role"]:
             return False
         if active_filter == "quarantined" and not row["quarantined"]:
             return False
