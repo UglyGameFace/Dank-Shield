@@ -1060,6 +1060,40 @@ def get_member_sync(guild_id: int, user_id: int) -> Optional[dict[str, Any]]:
     return {**row, "level": level, "into_level": into, "next_level_xp": needed}
 
 
+def xp_rows_for_users_sync(guild_id: int, user_ids: Any) -> dict[int, int]:
+    """Bulk XP read for a set of members (dashboard roster, Slice 7).
+
+    The leaderboard caps at 25 rows, which is useless for a member
+    roster; this returns ``{user_id: xp}`` for exactly the ids asked
+    about, in one query. Members with no XP row are simply absent
+    from the result — the caller renders them as "no XP yet", never
+    as 0-earned. Raises :class:`LevelingUnavailable` on storage
+    failure so the caller can mark XP unavailable instead of lying.
+    """
+    if type(guild_id) is not int or guild_id <= 0:
+        raise ValueError("Valid guild id required")
+    cleaned: list[int] = []
+    for value in user_ids or ():
+        try:
+            user_id = int(value)
+        except (TypeError, ValueError):
+            continue
+        if user_id > 0 and user_id not in cleaned:
+            cleaned.append(user_id)
+    if not cleaned:
+        return {}
+    try:
+        with _connect() as db, db.cursor() as cur:
+            cur.execute(
+                "select user_id, xp from " + TABLE + " where guild_id=%s and user_id = any(%s)",
+                (guild_id, cleaned),
+            )
+            rows = cur.fetchall()
+    except Exception as exc:
+        raise LevelingUnavailable("Leveling storage unavailable") from None
+    return {int(r[0]): int(r[1]) for r in rows}
+
+
 def leaderboard_sync(guild_id: int, *, limit: int = 10) -> list[dict[str, Any]]:
     if type(guild_id) is not int or guild_id <= 0:
         raise ValueError("Valid guild id required")
@@ -1217,6 +1251,10 @@ async def get_member(guild_id: int, user_id: int) -> Optional[dict[str, Any]]:
     return await asyncio.to_thread(get_member_sync, guild_id, user_id)
 
 
+async def xp_rows_for_users(guild_id: int, user_ids: Any) -> dict[int, int]:
+    return await asyncio.to_thread(xp_rows_for_users_sync, guild_id, user_ids)
+
+
 async def leaderboard(guild_id: int, *, limit: int = 10) -> list[dict[str, Any]]:
     return await asyncio.to_thread(leaderboard_sync, guild_id, limit=limit)
 
@@ -1274,4 +1312,5 @@ __all__ = [
     "with_announce_pack",
     "weekly_leaderboard", "weekly_leaderboard_sync", "weekly_post_guilds",
     "weekly_post_guilds_sync", "xp_after_admin", "xp_for_level",
+    "xp_rows_for_users", "xp_rows_for_users_sync",
 ]
