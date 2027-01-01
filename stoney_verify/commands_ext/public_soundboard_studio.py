@@ -260,6 +260,20 @@ class _SegmentModal(discord.ui.Modal, title="Set exact segment"):
 
 
 class SoundReviewView(_PrivateView):
+    """Staged-upload review, partitioned into focused sections.
+
+    The Mobile Panel UX guardrail caps an unpartitioned view at 9
+    buttons; the review surface outgrew that once the segment
+    editor landed, so the view is split the house way (one section
+    visible at a time, rebuilt via ``clear_items``):
+
+    * **Review section** (9 buttons): clip navigation, both listen
+      controls, name/emoji/volume edit, the door to the segment
+      editor, publish, cancel.
+    * **Segment section** (13 buttons): start steppers + exact
+      numbers, length steppers, the 5.0/5.1/5.2s presets, Done.
+    """
+
     def __init__(
         self,
         owner_id: int,
@@ -274,15 +288,75 @@ class SoundReviewView(_PrivateView):
         self.index = 0
         self.busy = False
         self.message: Any = None
+        self.section = "review"
         # When the upload started from the Studio browse panel, this is
         # that panel's message; publishing refreshes it in place so the
         # sound list/count the member is looking at stays truthful.
         self.browse_message = browse_message
         self.browse_page = int(browse_page)
+        self._rebuild()
 
     @property
     def current(self) -> PreparedSound:
         return self.sounds[self.index]
+
+    # -- Section construction -------------------------------------------
+
+    def _make_button(self, label: str, handler: Any, *, style: Any, row: int, emoji: str | None = None) -> discord.ui.Button:
+        button = discord.ui.Button(label=label, style=style, row=row, emoji=emoji)
+
+        async def _callback(interaction: discord.Interaction, _handler: Any = handler) -> None:
+            await _handler(interaction)
+
+        button.callback = _callback  # type: ignore[method-assign]
+        return button
+
+    def _rebuild(self, section: str | None = None) -> None:
+        if section is not None:
+            self.section = section
+        self.clear_items()
+        primary = discord.ButtonStyle.primary
+        secondary = discord.ButtonStyle.secondary
+        success = discord.ButtonStyle.success
+        danger = discord.ButtonStyle.danger
+        if self.section == "segment":
+            self.add_item(self._make_button("Start −1s", self._start_back_coarse, style=secondary, row=0))
+            self.add_item(self._make_button("Start −0.1s", self._start_back_fine, style=secondary, row=0))
+            self.add_item(self._make_button("Start +0.1s", self._start_fwd_fine, style=secondary, row=0))
+            self.add_item(self._make_button("Start +1s", self._start_fwd_coarse, style=secondary, row=0))
+            self.add_item(self._make_button("Exact…", self._exact_segment, style=primary, row=0, emoji="✂️"))
+            self.add_item(self._make_button("Length −1s", self._length_back_coarse, style=secondary, row=1))
+            self.add_item(self._make_button("Length −0.1s", self._length_back_fine, style=secondary, row=1))
+            self.add_item(self._make_button("Length +0.1s", self._length_fwd_fine, style=secondary, row=1))
+            self.add_item(self._make_button("Length +1s", self._length_fwd_coarse, style=secondary, row=1))
+            self.add_item(self._make_button("5.0s", self._preset_50, style=secondary, row=2))
+            self.add_item(self._make_button("5.1s", self._preset_51, style=secondary, row=2))
+            self.add_item(self._make_button("5.2s", self._preset_52, style=secondary, row=2))
+            self.add_item(self._make_button("Done", self._close_segment_section, style=primary, row=2, emoji="✔️"))
+            return
+        self.add_item(self._make_button("◀ Previous", self._previous, style=secondary, row=0))
+        self.add_item(self._make_button("Next ▶", self._next_sound, style=secondary, row=0))
+        self.add_item(self._make_button("Preview audio", self._preview, style=primary, row=0, emoji="🔉"))
+        self.add_item(self._make_button("Listen to source", self._listen_source, style=primary, row=0, emoji="▶️"))
+        self.add_item(self._make_button("Edit", self._edit_sound, style=secondary, row=0, emoji="✏️"))
+        self.add_item(self._make_button("Edit segment", self._open_segment_section, style=primary, row=1, emoji="✂️"))
+        self.add_item(self._make_button("Publish clip", self._publish_one, style=success, row=1, emoji="✅"))
+        self.add_item(self._make_button("Publish all", self._publish_all, style=success, row=1, emoji="📤"))
+        self.add_item(self._make_button("Cancel", self._cancel, style=danger, row=1, emoji="✖️"))
+
+    async def _open_segment_section(self, interaction: discord.Interaction) -> None:
+        if self.busy or not self.sounds:
+            return await _notice(interaction, "The preview is no longer available.")
+        self._rebuild("segment")
+        await interaction.response.edit_message(embed=self.embed(), view=self)
+
+    async def _close_segment_section(self, interaction: discord.Interaction) -> None:
+        if self.busy or not self.sounds:
+            return await _notice(interaction, "The preview is no longer available.")
+        self._rebuild("review")
+        await interaction.response.edit_message(embed=self.embed(), view=self)
+
+    # -- Embed ------------------------------------------------------------
 
     def _segment_line(self) -> str:
         item = self.current
@@ -319,9 +393,10 @@ class SoundReviewView(_PrivateView):
                 f"{SOURCE_PREVIEW_SECONDS:g} seconds of the recording from "
                 "your start point, so you can find your cut by ear. "
                 "**Preview audio** plays the exact segment.\n"
-                "**2. Adjust** — move the start or change the length with "
-                "the segment buttons, tap a 5.0s / 5.1s / 5.2s preset for "
-                "a one-tap length, or use ✂️ Exact… for typed numbers.\n"
+                "**2. Adjust** — press **✂️ Edit segment** to move the "
+                "start or change the length with the stepper buttons, "
+                "tap a 5.0s / 5.1s / 5.2s preset for a one-tap length, "
+                "or type exact numbers there.\n"
                 "**3. Listen again** — every change re-cuts the clip and "
                 "posts a fresh preview of the new segment.\n"
                 "**4. Publish** — only when the preview sounds right. "
@@ -329,29 +404,28 @@ class SoundReviewView(_PrivateView):
             ),
             color=discord.Color.blurple(),
         )
-        e.set_footer(text="Segment too fiddly with buttons? Press ✂️ Exact… and type the numbers.")
+        e.set_footer(text="Segment too fiddly with buttons? In Edit segment, press ✂️ Exact… and type the numbers.")
         return e
 
     async def on_timeout(self) -> None:
         self.sounds.clear()
         self.message = None
 
-    @discord.ui.button(label="◀ Previous", style=discord.ButtonStyle.secondary, row=0)
-    async def previous(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
+    # -- Review section handlers -------------------------------------------
+
+    async def _previous(self, interaction: discord.Interaction) -> None:
         if self.busy or not self.sounds:
             return await _notice(interaction, "That upload is already being processed.")
         self.index = (self.index - 1) % len(self.sounds)
         await interaction.response.edit_message(embed=self.embed(), view=self)
 
-    @discord.ui.button(label="Next ▶", style=discord.ButtonStyle.secondary, row=0)
-    async def next_sound(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
+    async def _next_sound(self, interaction: discord.Interaction) -> None:
         if self.busy or not self.sounds:
             return await _notice(interaction, "That upload is already being processed.")
         self.index = (self.index + 1) % len(self.sounds)
         await interaction.response.edit_message(embed=self.embed(), view=self)
 
-    @discord.ui.button(label="Preview audio", emoji="🔉", style=discord.ButtonStyle.primary, row=0)
-    async def preview(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
+    async def _preview(self, interaction: discord.Interaction) -> None:
         if self.busy or not self.sounds:
             return await _notice(interaction, "The preview is no longer available.")
         await interaction.response.send_message(
@@ -360,14 +434,12 @@ class SoundReviewView(_PrivateView):
             ephemeral=True, allowed_mentions=_ALLOWED_MENTIONS,
         )
 
-    @discord.ui.button(label="Edit", emoji="✏️", style=discord.ButtonStyle.secondary, row=0)
-    async def edit_sound(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
+    async def _edit_sound(self, interaction: discord.Interaction) -> None:
         if self.busy or not self.sounds:
             return await _notice(interaction, "The preview is no longer available.")
         await interaction.response.send_modal(_ReviewEdit(self))
 
-    @discord.ui.button(label="Listen to source", emoji="▶️", style=discord.ButtonStyle.primary, row=0)
-    async def listen_source(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
+    async def _listen_source(self, interaction: discord.Interaction) -> None:
         if not self.sounds:
             return await _notice(interaction, "The preview is no longer available.")
         if self.busy:
@@ -394,10 +466,11 @@ class SoundReviewView(_PrivateView):
             ephemeral=True, allowed_mentions=_ALLOWED_MENTIONS,
         )
 
-    # -- Segment editor (rows 1–2) -------------------------------------
-    # Start steppers + exact-numbers modal on row 1, length steppers on
-    # row 2. Every press re-cuts the preview from the kept source, so
-    # the audio the member hears is the segment that will publish.
+    # -- Segment editor -----------------------------------------------------
+    # Start steppers + exact-numbers modal, length steppers, and the
+    # one-tap length presets. Every adjustment re-cuts the preview
+    # from the kept source, so the audio the member hears is the
+    # segment that will publish.
 
     async def _apply_segment(
         self, interaction: discord.Interaction, *, start: float, length: float
@@ -477,49 +550,40 @@ class SoundReviewView(_PrivateView):
             length=current.length + length_delta,
         )
 
-    @discord.ui.button(label="Start −1s", style=discord.ButtonStyle.secondary, row=1)
-    async def start_back_coarse(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
+    async def _start_back_coarse(self, interaction: discord.Interaction) -> None:
         await self._nudge(interaction, start_delta=-1.0)
 
-    @discord.ui.button(label="Start −0.1s", style=discord.ButtonStyle.secondary, row=1)
-    async def start_back_fine(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
+    async def _start_back_fine(self, interaction: discord.Interaction) -> None:
         await self._nudge(interaction, start_delta=-0.1)
 
-    @discord.ui.button(label="Start +0.1s", style=discord.ButtonStyle.secondary, row=1)
-    async def start_fwd_fine(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
+    async def _start_fwd_fine(self, interaction: discord.Interaction) -> None:
         await self._nudge(interaction, start_delta=0.1)
 
-    @discord.ui.button(label="Start +1s", style=discord.ButtonStyle.secondary, row=1)
-    async def start_fwd_coarse(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
+    async def _start_fwd_coarse(self, interaction: discord.Interaction) -> None:
         await self._nudge(interaction, start_delta=1.0)
 
-    @discord.ui.button(label="Exact…", emoji="✂️", style=discord.ButtonStyle.primary, row=1)
-    async def exact_segment(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
+    async def _exact_segment(self, interaction: discord.Interaction) -> None:
         if self.busy or not self.sounds:
             return await _notice(interaction, "The preview is no longer available.")
         await interaction.response.send_modal(_SegmentModal(self))
 
-    @discord.ui.button(label="Length −1s", style=discord.ButtonStyle.secondary, row=2)
-    async def length_back_coarse(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
+    async def _length_back_coarse(self, interaction: discord.Interaction) -> None:
         await self._nudge(interaction, length_delta=-1.0)
 
-    @discord.ui.button(label="Length −0.1s", style=discord.ButtonStyle.secondary, row=2)
-    async def length_back_fine(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
+    async def _length_back_fine(self, interaction: discord.Interaction) -> None:
         await self._nudge(interaction, length_delta=-0.1)
 
-    @discord.ui.button(label="Length +0.1s", style=discord.ButtonStyle.secondary, row=2)
-    async def length_fwd_fine(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
+    async def _length_fwd_fine(self, interaction: discord.Interaction) -> None:
         await self._nudge(interaction, length_delta=0.1)
 
-    @discord.ui.button(label="Length +1s", style=discord.ButtonStyle.secondary, row=2)
-    async def length_fwd_coarse(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
+    async def _length_fwd_coarse(self, interaction: discord.Interaction) -> None:
         await self._nudge(interaction, length_delta=1.0)
 
-    # -- One-tap length presets (row 3) ---------------------------------
-    # Quick-set the length, keeping the current start. A preset press
-    # is an ordinary segment adjustment: same resolver, same bounds
-    # (a preset longer than what remains of the recording clamps to
-    # the end with the bound stated), same re-cut + fresh preview.
+    # One-tap length presets: quick-set the length, keeping the
+    # current start. A preset press is an ordinary segment
+    # adjustment — same resolver, same bounds (a preset longer than
+    # what remains of the recording clamps to the end with the bound
+    # stated), same re-cut + fresh preview.
 
     async def _preset_length(self, interaction: discord.Interaction, length: float) -> None:
         if not self.sounds:
@@ -528,17 +592,16 @@ class SoundReviewView(_PrivateView):
             interaction, start=self.current.start, length=length
         )
 
-    @discord.ui.button(label="5.0s", style=discord.ButtonStyle.secondary, row=3)
-    async def preset_50(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
+    async def _preset_50(self, interaction: discord.Interaction) -> None:
         await self._preset_length(interaction, 5.0)
 
-    @discord.ui.button(label="5.1s", style=discord.ButtonStyle.secondary, row=3)
-    async def preset_51(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
+    async def _preset_51(self, interaction: discord.Interaction) -> None:
         await self._preset_length(interaction, 5.1)
 
-    @discord.ui.button(label="5.2s", style=discord.ButtonStyle.secondary, row=3)
-    async def preset_52(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
+    async def _preset_52(self, interaction: discord.Interaction) -> None:
         await self._preset_length(interaction, 5.2)
+
+    # -- Publish ------------------------------------------------------------
 
     async def _publish(self, interaction: discord.Interaction, *, all_sounds: bool) -> None:
         if self.busy or not self.sounds:
@@ -606,16 +669,13 @@ class SoundReviewView(_PrivateView):
         except discord.HTTPException:
             pass
 
-    @discord.ui.button(label="Publish clip", emoji="✅", style=discord.ButtonStyle.success, row=4)
-    async def publish_one(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
+    async def _publish_one(self, interaction: discord.Interaction) -> None:
         await self._publish(interaction, all_sounds=False)
 
-    @discord.ui.button(label="Publish all", emoji="📤", style=discord.ButtonStyle.success, row=4)
-    async def publish_all(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
+    async def _publish_all(self, interaction: discord.Interaction) -> None:
         await self._publish(interaction, all_sounds=True)
 
-    @discord.ui.button(label="Cancel", emoji="✖️", style=discord.ButtonStyle.danger, row=4)
-    async def cancel(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
+    async def _cancel(self, interaction: discord.Interaction) -> None:
         if self.busy:
             return await _notice(interaction, "Publishing is already in progress.")
         self.sounds.clear()

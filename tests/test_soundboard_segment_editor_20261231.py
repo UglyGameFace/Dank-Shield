@@ -194,6 +194,24 @@ def _review(*sounds):
     return studio.SoundReviewView(42, GUILD_ID, list(sounds))
 
 
+def _rows(view) -> dict[int, list[str]]:
+    rows: dict[int, list[str]] = {}
+    for item in view.children:
+        rows.setdefault(item.row, []).append(item.label)
+    return rows
+
+
+async def _open_editor(view) -> None:
+    """Press ✂️ Edit segment: the review swaps to its editor section."""
+    await _btn(view, "Edit segment").callback(_interaction())
+    assert view.section == "segment"
+
+
+async def _close_editor(view) -> None:
+    await _btn(view, "Done").callback(_interaction())
+    assert view.section == "review"
+
+
 # ---------------------------------------------------------------------------
 # 1. resolve_segment: the bounds themselves, in plain words
 # ---------------------------------------------------------------------------
@@ -287,15 +305,22 @@ def test_modal_bad_length_is_a_clean_refusal(fake_convert, fake_probe) -> None:
 # ---------------------------------------------------------------------------
 
 def test_review_layout_has_the_full_segment_editor() -> None:
-    view = _review(_staged_sound())
-    rows: dict[int, list[str]] = {}
-    for item in view.children:
-        rows.setdefault(item.row, []).append(item.label)
-    assert rows[1] == ["Start −1s", "Start −0.1s", "Start +0.1s", "Start +1s", "Exact…"]
-    assert rows[2] == ["Length −1s", "Length −0.1s", "Length +0.1s", "Length +1s"]
-    assert rows[3] == ["5.0s", "5.1s", "5.2s"]
-    assert "Publish clip" in rows[4] and "Publish all" in rows[4] and "Cancel" in rows[4]
-    assert "Listen to source" in rows[0] and "Preview audio" in rows[0]
+    async def run() -> None:
+        view = _review(_staged_sound())
+        # Review section: navigation, both listen controls, edit,
+        # the editor door, publish — 9 buttons, one focused section.
+        rows = _rows(view)
+        assert rows[0] == ["◀ Previous", "Next ▶", "Preview audio", "Listen to source", "Edit"]
+        assert rows[1] == ["Edit segment", "Publish clip", "Publish all", "Cancel"]
+        # Segment section: steppers, presets, exact numbers, Done.
+        await _open_editor(view)
+        rows = _rows(view)
+        assert rows[0] == ["Start −1s", "Start −0.1s", "Start +0.1s", "Start +1s", "Exact…"]
+        assert rows[1] == ["Length −1s", "Length −0.1s", "Length +0.1s", "Length +1s"]
+        assert rows[2] == ["5.0s", "5.1s", "5.2s", "Done"]
+        await _close_editor(view)
+
+    asyncio.run(run())
 
 
 def test_review_copy_orders_listen_adjust_listen_publish_and_states_the_cap() -> None:
@@ -338,7 +363,9 @@ def test_listen_to_source_posts_playable_audio_before_any_adjustment(fake_conver
 def test_listen_to_source_follows_the_start_point_after_adjustment(fake_convert) -> None:
     async def run() -> None:
         view = _review(_staged_sound(start=2.0, length=3.0))
+        await _open_editor(view)
         await _btn(view, "Start +1s").callback(_interaction())
+        await _close_editor(view)
         interaction = _interaction()
         await _btn(view, "Listen to source").callback(interaction)
         assert fake_convert.calls[-1] == (512, 3.0, audio.SOURCE_PREVIEW_SECONDS)
@@ -366,6 +393,7 @@ def test_preview_audio_posts_the_current_segment(fake_convert) -> None:
 def test_start_stepper_recuts_and_posts_a_fresh_preview(fake_convert) -> None:
     async def run() -> None:
         view = _review(_staged_sound(start=2.0, length=3.0))
+        await _open_editor(view)
         interaction = _interaction()
         await _btn(view, "Start +1s").callback(interaction)
         assert fake_convert.calls == [(512, 3.0, 3.0)]
@@ -384,6 +412,7 @@ def test_start_stepper_recuts_and_posts_a_fresh_preview(fake_convert) -> None:
 def test_length_stepper_recuts_with_the_new_length(fake_convert) -> None:
     async def run() -> None:
         view = _review(_staged_sound(start=2.0, length=3.0))
+        await _open_editor(view)
         interaction = _interaction()
         await _btn(view, "Length −1s").callback(interaction)
         assert fake_convert.calls == [(512, 2.0, 2.0)]
@@ -395,6 +424,7 @@ def test_length_stepper_recuts_with_the_new_length(fake_convert) -> None:
 def test_fine_steppers_move_by_a_tenth(fake_convert) -> None:
     async def run() -> None:
         view = _review(_staged_sound(start=2.0, length=3.0))
+        await _open_editor(view)
         await _btn(view, "Start +0.1s").callback(_interaction())
         await _btn(view, "Length +0.1s").callback(_interaction())
         assert fake_convert.calls == [(512, 2.1, 3.0), (512, 2.1, 3.1)]
@@ -406,6 +436,7 @@ def test_fine_steppers_move_by_a_tenth(fake_convert) -> None:
 def test_press_during_a_recut_is_queued_off_with_a_visible_state(fake_convert) -> None:
     async def run() -> None:
         view = _review(_staged_sound())
+        await _open_editor(view)
         view.busy = True  # a re-cut (or publish) is already in flight
         interaction = _interaction()
         await _btn(view, "Start +1s").callback(interaction)
@@ -422,6 +453,7 @@ def test_press_during_a_recut_is_queued_off_with_a_visible_state(fake_convert) -
 def test_start_cannot_step_before_zero(fake_convert) -> None:
     async def run() -> None:
         view = _review(_staged_sound(start=0.0, length=3.0))
+        await _open_editor(view)
         interaction = _interaction()
         await _btn(view, "Start −1s").callback(interaction)
         assert "Start is already at 0:00.0" in _notice_text(interaction)
@@ -433,6 +465,7 @@ def test_start_cannot_step_before_zero(fake_convert) -> None:
 def test_length_cannot_step_past_the_discord_ceiling(fake_convert) -> None:
     async def run() -> None:
         view = _review(_staged_sound(start=0.0, length=audio.MAX_CLIP_SECONDS))
+        await _open_editor(view)
         interaction = _interaction()
         await _btn(view, "Length +1s").callback(interaction)
         assert "Discord soundboard cap of 5.2 seconds" in _notice_text(interaction)
@@ -444,6 +477,7 @@ def test_length_cannot_step_past_the_discord_ceiling(fake_convert) -> None:
 def test_length_cannot_step_past_the_end_of_the_recording(fake_convert) -> None:
     async def run() -> None:
         view = _review(_staged_sound(start=35.0, length=2.5))
+        await _open_editor(view)
         interaction = _interaction()
         await _btn(view, "Length +1s").callback(interaction)
         assert "already runs to the end of the recording (0:37.5)" in _notice_text(interaction)
@@ -455,6 +489,7 @@ def test_length_cannot_step_past_the_end_of_the_recording(fake_convert) -> None:
 def test_length_cannot_step_below_the_minimum(fake_convert) -> None:
     async def run() -> None:
         view = _review(_staged_sound(start=0.0, length=audio.MIN_CLIP_SECONDS))
+        await _open_editor(view)
         interaction = _interaction()
         await _btn(view, "Length −0.1s").callback(interaction)
         assert "Length must be at least 0.1 seconds" in _notice_text(interaction)
@@ -477,6 +512,7 @@ def _segment_modal(view, *, start: str, length: str) -> studio._SegmentModal:
 def test_exact_modal_opens_from_the_review_and_sets_both_numbers(fake_convert) -> None:
     async def run() -> None:
         view = _review(_staged_sound(start=2.0, length=3.0))
+        await _open_editor(view)
         opener = _interaction()
         await _btn(view, "Exact…").callback(opener)
         assert len(opener.response.modals) == 1
@@ -544,8 +580,10 @@ def test_publish_uses_the_final_adjusted_segment_not_the_staged_one(fake_convert
         view = stage_interaction.followup.sent[0]["kwargs"]["view"]
         staged_bytes = view.current.data
 
+        await _open_editor(view)
         await _btn(view, "Start +1s").callback(_interaction())
         await _btn(view, "Start +1s").callback(_interaction())
+        await _close_editor(view)
         assert view.current.start == 2.0
         final_bytes = view.current.data
         assert final_bytes != staged_bytes
@@ -569,6 +607,7 @@ def test_publish_uses_the_final_adjusted_segment_not_the_staged_one(fake_convert
 def test_length_presets_quickset_and_recut(fake_convert, label, expected) -> None:
     async def run() -> None:
         view = _review(_staged_sound(start=2.0, length=3.0))
+        await _open_editor(view)
         interaction = _interaction()
         await _btn(view, label).callback(interaction)
         # Keeping the current start, the preset length re-cuts…
@@ -588,6 +627,7 @@ def test_length_preset_clamps_to_what_remains_of_a_short_source(fake_convert) ->
         # 5.2s preset follows the editor's one bound rule — clamp to
         # what remains and state the bound in the preview post.
         view = _review(_staged_sound(start=35.0, length=1.0))
+        await _open_editor(view)
         interaction = _interaction()
         await _btn(view, "5.2s").callback(interaction)
         assert fake_convert.calls == [(512, 35.0, 2.5)]
@@ -654,6 +694,7 @@ def test_batch_editor_edits_only_the_clip_on_screen(fake_convert, fake_probe) ->
 
         await _btn(view, "Next ▶").callback(_interaction())
         assert view.index == 1
+        await _open_editor(view)
         await _btn(view, "Start +1s").callback(_interaction())
         assert (view.sounds[0].start, view.sounds[0].length) == (1.0, 3.0)
         assert (view.sounds[1].start, view.sounds[1].length) == (2.0, 3.0)
