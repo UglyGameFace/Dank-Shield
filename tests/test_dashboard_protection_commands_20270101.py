@@ -242,3 +242,72 @@ def test_lift_raid_mode_not_active(monkeypatch):
     _wire_raid(monkeypatch, config)
     result = run(runtime.lift_raid_mode(SimpleNamespace(id=GID)))
     assert result["status"] == "not_active"
+
+
+# ---------------------------------------------------------------------------
+# Quarantine list (dashboard reads it through the bot — the table lives
+# in the bot's own Postgres, not in the dashboard's Supabase)
+# ---------------------------------------------------------------------------
+
+class _ListCursor:
+    def __init__(self, rows):
+        self._rows = rows
+        self.queries = []
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return False
+
+    def execute(self, sql, params=None):
+        self.queries.append((sql, params))
+
+    def fetchall(self):
+        return self._rows
+
+
+class _ListConnection:
+    def __init__(self, rows):
+        self._rows = rows
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return False
+
+    def cursor(self):
+        return _ListCursor(self._rows)
+
+
+def test_list_quarantine_sync_shapes_rows(monkeypatch):
+    stamp = datetime(2027, 1, 1, 9, 30, tzinfo=timezone.utc)
+    rows = [(777, [55, 56], "tripped anti-nuke", stamp), (888, [], "honeypot", stamp)]
+    monkeypatch.setattr(svc, "_connect", lambda: _ListConnection(rows))
+    out = svc.list_quarantine_sync(GID)
+    assert out[0] == {"user_id": 777, "role_ids": [55, 56], "reason": "tripped anti-nuke", "created_at": stamp.isoformat()}
+    assert out[1]["role_ids"] == []
+
+
+def test_list_quarantine_entries_resolves_names(monkeypatch):
+    async def fake_list(guild_id):
+        return [{"user_id": 777, "role_ids": [55], "reason": "anti-nuke", "created_at": "2027-01-01T09:30:00+00:00"}]
+
+    monkeypatch.setattr(runtime.svc, "list_quarantine", fake_list)
+    guild = FakeGuild()
+    guild._members = {777: SimpleNamespace(id=777, display_name="newleaf_99", name="newleaf_99")}
+    result = run(runtime.list_quarantine_entries(guild))
+    assert result["status"] == "ok"
+    assert result["entries"][0]["username"] == "newleaf_99"
+    assert result["entries"][0]["role_count"] == 1
+
+
+def test_dispatch_quarantine_list(fake_bot, monkeypatch):
+    async def fake_entries(guild):
+        return {"status": "ok", "entries": [{"user_id": "777"}]}
+
+    monkeypatch.setattr(runtime, "list_quarantine_entries", fake_entries)
+    result = run(worker.execute_command(_cmd("quarantine_list")))
+    assert result["status"] == "ok"
+    assert result["entries"][0]["user_id"] == "777"

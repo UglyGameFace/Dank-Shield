@@ -315,6 +315,43 @@ async def restore_quarantine_roles(guild: Any, user_id: int) -> dict[str, Any]:
     return {"status": "restored", "granted": granted, "skipped": skipped}
 
 
+async def list_quarantine_entries(guild: Any) -> dict[str, Any]:
+    """Pending quarantine saves for the dashboard list (bot-command path).
+
+    The quarantine table lives in the bot's own Postgres, unreachable
+    from the dashboard's Supabase reads — so the dashboard queues a
+    ``quarantine_list`` command and the bot returns the rows (with
+    member names resolved here, where the guild is in hand) as the
+    command result.
+    """
+    try:
+        rows = await svc.list_quarantine(int(guild.id))
+    except svc.QuarantineUnavailable:
+        return {"status": "storage_unavailable", "entries": []}
+    entries: list[dict[str, Any]] = []
+    for row in rows:
+        user_id = int(row["user_id"])
+        name = ""
+        member = guild.get_member(user_id) if hasattr(guild, "get_member") else None
+        if member is None and hasattr(guild, "fetch_member"):
+            try:
+                member = await guild.fetch_member(user_id)
+            except Exception:
+                member = None
+        if member is not None:
+            name = str(getattr(member, "display_name", "") or getattr(member, "name", "") or "")
+        entries.append(
+            {
+                "user_id": str(user_id),
+                "username": name or None,
+                "role_count": len(row["role_ids"]),
+                "reason": row["reason"],
+                "held_at": row["created_at"],
+            }
+        )
+    return {"status": "ok", "entries": entries}
+
+
 class QuarantineRestoreView(discord.ui.View):
     """Persistent Restore Roles button on a quarantine incident post."""
 
@@ -559,6 +596,7 @@ __all__ = [
     "PANIC_RESTORE_BUTTON_PREFIX", "PanicRestoreBackupView",
     "QuarantineRestoreView", "enforce_raid_join", "engage_raid_mode",
     "install_security_depth_runtime", "lift_raid_mode",
+    "list_quarantine_entries",
     "maybe_activate_raid_mode", "maybe_auto_panic", "on_message",
     "restore_quarantine_roles",
     "register_panic_restore_view", "register_quarantine_view",
