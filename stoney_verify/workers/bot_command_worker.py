@@ -2536,6 +2536,54 @@ async def execute_command(cmd: Dict[str, Any]):
             raise RuntimeError("leveling_update_settings requires payload.settings object")
         return await apply_leveling_settings(guild, settings_patch)
 
+    # --------------------------------------------------------------
+    # Starboard + giveaways (dashboard revamp Slice 5). Starboard
+    # settings live in the guild config (starboard_settings_v1) and
+    # its stats in the bot's Postgres; giveaways live entirely in
+    # the bot's Postgres with per-giveaway rules (there is no
+    # guild-level giveaway settings object). Reads and writes go
+    # through the bot: starboard saves re-read and verify every
+    # patched field; giveaway end-early / reroll call the same
+    # runtime functions the Discord panel's buttons call and return
+    # the giveaway re-read after the action.
+    # --------------------------------------------------------------
+    if action == "starboard_snapshot":
+        from ..starboard_dashboard import build_starboard_snapshot
+
+        return await build_starboard_snapshot(guild, _safe_int(payload.get("limit"), 10))
+
+    if action == "starboard_update_settings":
+        from ..starboard_dashboard import apply_starboard_settings
+
+        settings_patch = payload.get("settings")
+        if not isinstance(settings_patch, dict):
+            raise RuntimeError("starboard_update_settings requires payload.settings object")
+        return await apply_starboard_settings(guild, settings_patch)
+
+    if action == "giveaways_snapshot":
+        from ..giveaway_dashboard import build_giveaways_snapshot
+
+        return await build_giveaways_snapshot(guild, _safe_int(payload.get("limit"), 10))
+
+    if action == "giveaway_end_early":
+        from ..giveaway_dashboard import end_giveaway_early
+
+        return await end_giveaway_early(bot, guild, payload.get("giveaway_id"))
+
+    if action == "giveaway_reroll":
+        from ..giveaway_dashboard import reroll_giveaway_action
+
+        return await reroll_giveaway_action(bot, guild, payload.get("giveaway_id"))
+
+    if action == "giveaway_create":
+        from ..giveaway_dashboard import create_giveaway_from_dashboard
+
+        params = payload.get("params")
+        if not isinstance(params, dict):
+            raise RuntimeError("giveaway_create requires payload.params object")
+        actor_id = _safe_int(cmd.get("requested_by")) or _safe_int(payload.get("actor_id"))
+        return await create_giveaway_from_dashboard(bot, guild, params, actor_id)
+
     raise RuntimeError(f"Unknown action: {action}")
 
 
