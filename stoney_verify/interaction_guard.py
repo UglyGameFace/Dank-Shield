@@ -30,6 +30,7 @@ from . import construction_gates
 from . import press_answer
 from .panel_lifecycle import PRIVATE_MENU_RECOVERY_GRACE_SECONDS
 from .runtime_release import runtime_release_label
+from .startup_guards import discord_api_safety
 
 T = TypeVar("T")
 _LOG = logging.getLogger("dank_shield.interactions")
@@ -808,6 +809,13 @@ def install_component_interaction_runtime(bot: Any) -> bool:
 
     async def interaction_listener(interaction: discord.Interaction) -> None:
         _record_component_ingress(bot, interaction)
+        # Interaction priority over recovery work: this listener sees every
+        # interaction the bot receives (commands, components, modals), so it
+        # is the single ingress stamp. Recovery-class REST reservations in
+        # discord_api_safety yield while an interaction is in flight here or
+        # arrived within the quiet window. The stamp is one monotonic write;
+        # it never blocks the interaction path.
+        discord_api_safety.begin_interaction_activity()
         # Slice 1 press-answer guarantee: every component/modal press gets
         # a press -> answer log pair, and a plain-words fallback answer if
         # no handler answers it. The tracker never double-answers.
@@ -838,6 +846,7 @@ def install_component_interaction_runtime(bot: Any) -> bool:
             await _observe_component_ack(bot, interaction)
         finally:
             self_action.reset_action_actor(token)
+            discord_api_safety.end_interaction_activity()
 
     async def ready_listener() -> None:
         global _COMPONENT_OBSERVER_READY_LOGGED
