@@ -11,9 +11,16 @@ the modal File Upload component (``discord.ui.FileUpload``,
 ComponentType 19), and its resolved values are real
 ``discord.Attachment`` objects — the exact type the command path
 hands to ``stage_soundboard_upload``. So the panel's Upload button
-opens a modal (file field for up to 3 clips + a trim-start text
-input) whose submit lands in the EXISTING trim/preview/publish
-pipeline, unchanged.
+opens a modal whose submit lands in the EXISTING
+trim/preview/publish pipeline, unchanged.
+
+The modal is FILES-ONLY (owner order, 2027-01-01): it briefly
+carried Trim start / Length fields, but the owner killed them —
+"why would you have trim options before the upload? how would
+they know what parts to keep?" Staging from the modal starts at
+0 with the default length; every cut decision happens in the
+review, after listening. Up-front trim survives only on the
+``/dank upload`` command, the deliberate expert path.
 
 Press tests follow the PR #1019 pattern: REAL buttons, REAL modal,
 REAL staging function — only Discord I/O (responses, followups,
@@ -187,7 +194,7 @@ def test_browse_panel_with_no_sounds_still_offers_upload() -> None:
 # 2. Real press chain: panel -> Upload press -> modal
 # ---------------------------------------------------------------------------
 
-def test_press_upload_opens_modal_with_file_upload_and_trim() -> None:
+def test_press_upload_opens_files_only_modal() -> None:
     async def run() -> None:
         panel_message = FakeMessage()
         view = studio.SoundboardBrowseView(42, GUILD_ID, _fake_sounds(3))
@@ -198,11 +205,19 @@ def test_press_upload_opens_modal_with_file_upload_and_trim() -> None:
         assert isinstance(modal, studio._UploadModal)
         # The modal remembers which panel message to refresh after publish.
         assert modal.browse_message is panel_message
+        # Files ONLY (owner order, 2027-01-01): the modal used to ask
+        # for Trim start and Length before the member had heard a
+        # second of audio — "how would they know what parts to
+        # keep?" The pop-up now just chooses the clips; every cut
+        # decision lives in the review, after listening.
+        assert modal.title == "Choose your clips"
+        assert not hasattr(modal, "trim")
+        assert not hasattr(modal, "length")
         payload = modal.to_dict()
         component_types = [
             comp.get("component", {}).get("type") for comp in payload["components"]
         ]
-        assert 19 in component_types  # ComponentType.file_upload
+        assert component_types == [19]  # the file upload, and nothing else
         file_component = next(
             comp["component"] for comp in payload["components"]
             if comp.get("component", {}).get("type") == 19
@@ -245,10 +260,9 @@ def test_press_upload_refusal_matches_command_path_words() -> None:
 # 4. Modal submit lands in the existing pipeline, unchanged
 # ---------------------------------------------------------------------------
 
-def _modal_with(files, *, trim: str = "0", browse_message=None) -> studio._UploadModal:
+def _modal_with(files, *, browse_message=None) -> studio._UploadModal:
     modal = studio._UploadModal(browse_message=browse_message, browse_page=0)
     modal.files._values = list(files)
-    modal.trim._value = trim
     return modal
 
 
@@ -271,11 +285,15 @@ def test_modal_submit_valid_mp3_stages_review(fake_convert) -> None:
     asyncio.run(run())
 
 
-def test_modal_submit_trim_start_reaches_the_pipeline(fake_convert) -> None:
+def test_staging_trim_start_reaches_the_pipeline(fake_convert) -> None:
+    # Trim start up front now belongs to the /dank upload command
+    # (the deliberate expert path) — it reaches the pipeline through
+    # stage_soundboard_upload, the function the command calls.
     async def run() -> None:
-        modal = _modal_with([FakeAttachment("phone_recording.m4a")], trim="12")
         interaction = _interaction()
-        await modal.on_submit(interaction)
+        await studio.stage_soundboard_upload(
+            interaction, [FakeAttachment("phone_recording.m4a")], trim_start=12,
+        )
         assert fake_convert == [(512, 12.0)]
 
     asyncio.run(run())
@@ -311,17 +329,17 @@ def test_modal_submit_invalid_type_matches_command_refusal(fake_convert) -> None
     asyncio.run(run())
 
 
-def test_modal_submit_non_numeric_trim_is_a_clean_refusal(fake_convert) -> None:
+def test_modal_submit_stages_from_the_start_with_default_length(fake_convert) -> None:
+    # The files-only modal has no trim to type wrong: submit stages
+    # from second 0 with the default length behaviour, and the cut
+    # is chosen later, in the review, by ear.
     async def run() -> None:
-        modal = _modal_with([FakeAttachment()], trim="abc")
+        modal = _modal_with([FakeAttachment("phone_recording.m4a")])
         interaction = _interaction()
         await modal.on_submit(interaction)
-        assert _notice_text(interaction) == (
-            "❌ Trim start must be a number of seconds between 0 and 300."
-        )
-        assert not interaction.response.defers
-        assert not interaction.followup.sent
-        assert fake_convert == []
+        assert fake_convert == [(512, 0.0)]
+        view = interaction.followup.sent[0]["kwargs"]["view"]
+        assert view.sounds[0].start == 0.0
 
     asyncio.run(run())
 
@@ -364,7 +382,7 @@ def test_command_path_review_view_has_no_browse_panel_to_refresh() -> None:
 
 
 # ---------------------------------------------------------------------------
-# 5. The hand-off: Submit must SAY the review appeared, and where
+# 6. The hand-off: Submit must SAY the review appeared, and where
 #    hearing/editing lives (owner: "at what point and where does the
 #    user actually hear and edit the audio?")
 #

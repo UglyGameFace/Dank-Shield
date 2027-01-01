@@ -252,7 +252,7 @@ HELP_GUIDES: dict[str, HelpGuide] = {
         "Staff studios still require the same permissions as before; the hub only gathers the doors in one place."),
     "soundboard_studio": HelpGuide(
         "Create native Discord Soundboard clips from phone recordings or audio files.",
-        ("Open Soundboard Studio from Voice & Accessibility and press Upload, then attach up to three audio or video files in the pop-up and optionally set a trim start and length. (/dank upload → Soundboard Clip works too.)",
+        ("Open Soundboard Studio from Voice & Accessibility and press Upload, then attach up to three audio or video files in the pop-up — the pop-up only asks for the files. Your private review then appears in the channel: that is where you hear and edit each clip before publishing. (/dank upload → Soundboard Clip works too, and keeps its trim start parameter for anyone who already knows their numbers.)",
          "In the review, listen first: Listen to Source plays up to 30 seconds of the recording from your start point so you can find your cut by ear. Then move the segment start/length with the stepper buttons or type exact numbers — every change re-cuts the clip and posts a fresh preview of the new segment.",
          "Preview the exact segment, change its name, emoji or playback volume, then choose Publish Clip or Publish All; the Studio panel refreshes with the new sounds counted."),
         "Only sounds you explicitly publish are added to this server's native Soundboard.",

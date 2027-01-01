@@ -124,8 +124,8 @@ class _ReviewEdit(discord.ui.Modal, title="Edit sound before uploading"):
                 pass
 
 
-class _UploadModal(discord.ui.Modal, title="Upload soundboard clips"):
-    """Panel-first upload intake.
+class _UploadModal(discord.ui.Modal, title="Choose your clips"):
+    """Panel-first upload intake — files only, by owner order.
 
     A plain button press cannot open Discord's file picker, but the
     pinned discord.py (2.7.1) ships the modal File Upload component
@@ -134,7 +134,18 @@ class _UploadModal(discord.ui.Modal, title="Upload soundboard clips"):
     the ``/dank upload`` command path hands to
     :func:`stage_soundboard_upload`. So the Studio panel's Upload
     button opens this modal and the submit lands in the same
-    trim/preview/publish pipeline, unchanged.
+    staging/review/publish pipeline, unchanged.
+
+    The modal deliberately asks for NOTHING but the files. It used
+    to carry Trim start and Length fields, but the owner killed
+    them live: "why would you have trim options before the upload?
+    how would they know what parts to keep?" Cut decisions made
+    before hearing a second of audio are guesses, so staging from
+    here always starts at 0 with the default length (up to the
+    Discord cap / the end of the recording) and EVERY segment
+    decision happens in the review, after listening. The
+    ``/dank upload`` command keeps its trim parameters — that is
+    the deliberate expert path, not this panel flow.
     """
 
     def __init__(
@@ -153,50 +164,18 @@ class _UploadModal(discord.ui.Modal, title="Upload soundboard clips"):
             text=f"Clips (up to {MAX_BATCH} files)",
             description=(
                 "MP3, WAV, OGG, M4A, FLAC and common video clips, "
-                "up to 8 MB each."
+                "up to 8 MB each. You hear and trim each clip in "
+                "the review before anything is posted."
             ),
             component=self.files,
         ))
-        self.trim = discord.ui.TextInput(
-            label="Trim start (seconds into each clip, 0–300)",
-            required=False, default="0", max_length=3,
-        )
-        self.add_item(self.trim)
-        self.length = discord.ui.TextInput(
-            label=f"Length (seconds, blank = up to the {MAX_CLIP_SECONDS:g}s max)",
-            required=False, max_length=4,
-            placeholder=f"{MIN_CLIP_SECONDS}–{MAX_CLIP_SECONDS:g}",
-        )
-        self.add_item(self.length)
 
     async def on_submit(self, interaction: discord.Interaction) -> None:
-        try:
-            start = float(str(self.trim.value or "0").strip() or 0)
-        except ValueError:
-            return await _notice(
-                interaction,
-                "❌ Trim start must be a number of seconds between 0 and 300.",
-            )
-        raw_length = str(self.length.value or "").strip()
-        length: float | None = None
-        if raw_length:
-            try:
-                length = float(raw_length)
-            except ValueError:
-                length = None
-            if length is None or not MIN_CLIP_SECONDS <= length <= MAX_CLIP_SECONDS:
-                return await _notice(
-                    interaction,
-                    f"❌ Length must be a number of seconds between "
-                    f"{MIN_CLIP_SECONDS} and {MAX_CLIP_SECONDS:g} — Discord "
-                    f"soundboard clips cap at {MAX_CLIP_SECONDS:g} seconds. "
-                    "Leave it blank to use the full length.",
-                )
         await stage_soundboard_upload(
             interaction,
             list(self.files.values),
-            trim_start=start,
-            length_seconds=length,
+            trim_start=0,
+            length_seconds=None,
             browse_message=self.browse_message,
             browse_page=self.browse_page,
         )
@@ -915,10 +894,11 @@ class SoundboardBrowseView(_PrivateView):
             description=(
                 f"**{len(self.sounds)} sounds** on this server · page {self.page + 1}\n\n"
                 "📤 **Upload:** press **Upload** below and attach up to 3 files "
-                "in the pop-up — set an optional trim start and length, then "
-                "press Submit. **Your private review then appears right "
-                "here in this channel — that's where you hear and edit "
-                "your clip before publishing.** MP3, WAV, OGG, M4A, FLAC and common video clips are "
+                "in the pop-up, then press Submit. **Your private review "
+                "then appears right here in this channel — that's where "
+                "you hear and edit your clip before publishing** — "
+                "listen first, then cut the exact part you want there. "
+                "MP3, WAV, OGG, M4A, FLAC and common video clips are "
                 "supported. (`/dank upload` → **Soundboard Clip** works too.)\n\n"
                 "📚 **Manage:** pick an existing sound below to rename, set its emoji/volume, "
                 "or remove it. No separate file library or subscription required."

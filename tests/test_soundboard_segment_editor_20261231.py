@@ -14,8 +14,12 @@ really edit the part of the audio clip they want." And on follow-up:
   (±1s, ±0.1s) plus an exact-numbers modal. Every adjustment re-cuts
   from the kept source bytes and posts a FRESH preview of the new
   segment, so the last thing heard is exactly what publishes.
-* The Upload modal gained an optional Length field beside Trim
-  start; blank keeps the old behaviour (start → 5s ceiling/end).
+* Up-front numbers live at staging level (the /dank upload
+  command's trim parameter). The panel Upload modal briefly had
+  Trim/Length fields; the owner made it files-only on 2027-01-01
+  ("why would you have trim options before the upload?") — from
+  the modal, staging starts at 0 with the default length and the
+  segment is chosen in the review, by ear.
 
 Bounds are the real ones from the pipeline: start ≥ 0, length ≥
 0.1s, end ≤ probed source duration, length ≤ MAX_CLIP_SECONDS
@@ -250,22 +254,25 @@ def test_resolve_segment_refuses_hard_invalid_requests() -> None:
 
 
 # ---------------------------------------------------------------------------
-# 2. Upload modal: start + length up front; blank length = old behaviour
+# 2. Staging level (the /dank upload command's level): start +
+#    length up front. The panel modal used to ask for these before
+#    the member had heard anything; the owner made it files-only
+#    (2027-01-01), so up-front numbers live here now — the level
+#    the command's trim_start parameter feeds.
 # ---------------------------------------------------------------------------
 
-def _modal_with(files, *, trim: str = "0", length: str = "") -> studio._UploadModal:
+def _files_only_modal(files) -> studio._UploadModal:
+    """The panel-path modal as it now is: files, nothing else."""
     modal = studio._UploadModal(browse_message=None, browse_page=0)
     modal.files._values = list(files)
-    modal.trim._value = trim
-    modal.length._value = length
     return modal
 
-
-def test_modal_start_and_length_both_reach_the_converter(fake_convert, fake_probe) -> None:
+def test_staging_start_and_length_both_reach_the_converter(fake_convert, fake_probe) -> None:
     async def run() -> None:
-        modal = _modal_with([FakeAttachment()], trim="12", length="3")
         interaction = _interaction()
-        await modal.on_submit(interaction)
+        await studio.stage_soundboard_upload(
+            interaction, [FakeAttachment()], trim_start=12, length_seconds=3,
+        )
         assert fake_convert.calls == [(512, 12.0, 3.0)]
         view = interaction.followup.sent[0]["kwargs"]["view"]
         sound = view.sounds[0]
@@ -275,24 +282,29 @@ def test_modal_start_and_length_both_reach_the_converter(fake_convert, fake_prob
     asyncio.run(run())
 
 
-def test_modal_blank_length_keeps_the_old_behaviour(fake_convert, fake_probe) -> None:
+def test_staging_default_length_uses_the_full_ceiling(fake_convert, fake_probe) -> None:
+    # What the files-only panel modal stages with: start wherever
+    # the caller said (0 from the modal), length None → the full
+    # Discord ceiling / end of recording.
     async def run() -> None:
-        modal = _modal_with([FakeAttachment()], trim="12", length="")
         interaction = _interaction()
-        await modal.on_submit(interaction)
+        await studio.stage_soundboard_upload(
+            interaction, [FakeAttachment()], trim_start=12, length_seconds=None,
+        )
         assert fake_convert.calls == [(512, 12.0, audio.MAX_CLIP_SECONDS)]
 
     asyncio.run(run())
 
 
-def test_modal_bad_length_is_a_clean_refusal(fake_convert, fake_probe) -> None:
+def test_staging_bad_length_is_a_clean_refusal(fake_convert, fake_probe) -> None:
     async def run() -> None:
-        for bad in ("abc", "9", "0", "5.3"):
-            modal = _modal_with([FakeAttachment()], length=bad)
+        for bad in (9.0, 0.0, 5.3):
             interaction = _interaction()
-            await modal.on_submit(interaction)
+            await studio.stage_soundboard_upload(
+                interaction, [FakeAttachment()], length_seconds=bad,
+            )
             text = _notice_text(interaction)
-            assert "Length must be a number of seconds between 0.1 and 5.2" in text
+            assert "Length must be between 0.1 and 5.2 seconds" in text
             assert "Discord soundboard clips cap at 5.2 seconds" in text
             assert not interaction.followup.sent
         assert fake_convert.calls == []
@@ -574,7 +586,7 @@ def test_exact_modal_non_numeric_input_is_a_clean_refusal(fake_convert) -> None:
 
 def test_publish_uses_the_final_adjusted_segment_not_the_staged_one(fake_convert, fake_probe) -> None:
     async def run() -> None:
-        modal = _modal_with([FakeAttachment()], trim="0", length="")
+        modal = _files_only_modal([FakeAttachment()])
         stage_interaction = _interaction()
         await modal.on_submit(stage_interaction)
         view = stage_interaction.followup.sent[0]["kwargs"]["view"]
@@ -686,9 +698,13 @@ def test_real_ffmpeg_full_52_cut_does_not_run_over(tmp_path) -> None:
 def test_batch_editor_edits_only_the_clip_on_screen(fake_convert, fake_probe) -> None:
     async def run() -> None:
         files = [FakeAttachment(f"clip_{i}.mp3") for i in range(3)]
-        modal = _modal_with(files, trim="1", length="3")
         interaction = _interaction()
-        await modal.on_submit(interaction)
+        # Staged with known segments at staging level (where
+        # up-front numbers live now) so the isolation assertions
+        # below read exactly as before.
+        await studio.stage_soundboard_upload(
+            interaction, files, trim_start=1, length_seconds=3,
+        )
         view = interaction.followup.sent[0]["kwargs"]["view"]
         assert len(view.sounds) == 3
 
