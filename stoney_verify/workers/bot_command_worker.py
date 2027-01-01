@@ -2698,6 +2698,57 @@ async def execute_command(cmd: Dict[str, Any]):
 
         return await build_member_detail(guild, payload.get("user_id"))
 
+    # --------------------------------------------------------------
+    # Embed Studio editor (dashboard). The Studio library lives
+    # behind the bot's own storage helpers (legacy guild-config CAS
+    # or the v2 store), so reads, saves and publishing all run here
+    # through embed_studio_core's validation and the Studio's own
+    # load/save path; every write is re-read and verified bot-side
+    # before the dashboard may call it saved. Publishing is limited
+    # to plain projects — role-button / form projects are refused
+    # with the reason, because their live controls are wired inside
+    # the Discord publish flow.
+    # --------------------------------------------------------------
+    if action == "embed_library_snapshot":
+        from ..embed_dashboard import build_embed_snapshot
+
+        return await build_embed_snapshot(guild)
+
+    if action == "embed_save_draft":
+        from ..embed_dashboard import save_embed_draft
+
+        return await save_embed_draft(guild, payload)
+
+    if action == "embed_delete_draft":
+        from ..embed_dashboard import delete_embed_draft
+
+        return await delete_embed_draft(guild, payload)
+
+    if action == "embed_save_template":
+        from ..embed_dashboard import save_embed_template
+
+        return await save_embed_template(guild, payload)
+
+    if action == "embed_save_theme":
+        from ..embed_dashboard import save_embed_theme
+
+        return await save_embed_theme(guild, payload)
+
+    if action == "embed_save_media":
+        from ..embed_dashboard import save_embed_media
+
+        return await save_embed_media(guild, payload)
+
+    if action == "embed_delete_item":
+        from ..embed_dashboard import delete_embed_item
+
+        return await delete_embed_item(guild, payload)
+
+    if action == "embed_publish":
+        from ..embed_dashboard import publish_embed
+
+        return await publish_embed(guild, payload)
+
     raise RuntimeError(f"Unknown action: {action}")
 
 
