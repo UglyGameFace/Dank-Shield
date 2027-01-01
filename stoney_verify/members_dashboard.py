@@ -10,15 +10,29 @@ standalone Members page, following the same queue pattern as Slices
 2–6:
 
 - ``build_members_snapshot`` returns one page of the guild's REAL
-  roster — the bot's cached member list (who is actually in the
-  server, with current roles and join dates) — enriched per member
-  with the stores the dashboard cannot read itself: XP / level from
+  roster — the bot's member list (who is actually in the server,
+  with current roles and join dates) — enriched per member with
+  the stores the dashboard cannot read itself: XP / level from
   the leveling service's Postgres table (one bulk read,
   ``xp_rows_for_users``), quarantine state from the security-depth
   service (Slice 2's store), and warning counts from the ``warns``
   table. Search + filters (verified / unverified / quarantined /
   role) and pagination happen here, over the enriched rows, so the
   page the dashboard renders is the page the bot actually has.
+
+  Roster completeness: the bot runs with
+  ``chunk_guilds_at_startup=False``, so its member cache only holds
+  members seen through gateway events — for The 420 Lobby that was
+  exactly 1 of 220 members (the bot itself) when this slice was
+  first exercised live. The snapshot therefore ensures the roster
+  the same way the bot's own member sync does
+  (``members_new.service._ensure_member_list``): when the guild
+  isn't chunked yet, ``guild.chunk()`` loads the full list through
+  the gateway (one request per 1,000 members, cached afterwards) —
+  never a REST roster scrape. If the roster still comes back empty
+  for a non-empty guild the snapshot reports ``roster_unavailable``
+  instead of serving a phantom page, and a still-partial roster is
+  flagged ``roster_partial`` with both counts attached.
 - ``build_member_detail`` assembles one member's full picture from
   the SAME stores the earlier slices used — verification role state
   + the latest ID result (member_events allowlist: provider /
@@ -322,6 +336,27 @@ def _clamp_page_size(value: Any) -> int:
     return max(PAGE_SIZE_MIN, min(PAGE_SIZE_MAX, size))
 
 
+async def _ensure_roster(guild: Any) -> list[Any]:
+    """The guild's full member list, chunking first if needed.
+
+    Mirrors ``members_new.service._ensure_member_list``: the bot
+    starts with ``chunk_guilds_at_startup=False``, so without this
+    the cache can hold a tiny fraction of the guild (measured live:
+    1 of 220 in The 420 Lobby — the bot itself). ``guild.chunk()``
+    is the gateway path the bot's own sync uses; once chunked, the
+    cache serves every later snapshot with no further requests.
+    """
+    try:
+        if not getattr(guild, "chunked", False) and hasattr(guild, "chunk"):
+            try:
+                await guild.chunk(cache=True)
+            except Exception:
+                pass
+    except Exception:
+        pass
+    return list(getattr(guild, "members", None) or [])
+
+
 async def build_members_snapshot(
     guild: Any,
     *,
@@ -343,7 +378,7 @@ async def build_members_snapshot(
     verified_role_id = _safe_int(config.get("verified_role_id"))
     unverified_role_id = _safe_int(config.get("unverified_role_id"))
 
-    roster = list(getattr(guild, "members", None) or [])
+    roster = await _ensure_roster(guild)
     member_count = _safe_int(getattr(guild, "member_count", None), len(roster))
     if not roster and member_count > 0:
         # The cache has nobody but Discord says the guild has members:
@@ -477,6 +512,7 @@ async def build_members_snapshot(
         "status": "ok",
         "member_count": member_count,
         "roster_count": len(rows),
+        "roster_partial": bool(member_count and len(rows) < member_count),
         "counts": counts,
         "xp_available": xp_available,
         "quarantine_available": quarantine_available,
