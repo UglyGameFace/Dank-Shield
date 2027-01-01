@@ -2514,6 +2514,28 @@ async def execute_command(cmd: Dict[str, Any]):
 
         return await build_analytics_snapshot(guild, _safe_int(payload.get("days"), 30))
 
+    # --------------------------------------------------------------
+    # Leveling snapshot + settings apply (dashboard revamp Slice 4).
+    # Settings live in the guild config (leveling_settings_v1) and XP
+    # rows in the bot's Postgres, so both go through the bot: the
+    # snapshot returns parsed settings + leaderboard, and the apply
+    # merges the patch through the leveling service's own parser,
+    # writes via the guild-config path, then reads back and verifies
+    # every patched field before the dashboard may say "saved".
+    # --------------------------------------------------------------
+    if action == "leveling_snapshot":
+        from ..leveling_dashboard import build_leveling_snapshot
+
+        return await build_leveling_snapshot(guild, _safe_int(payload.get("limit"), 10))
+
+    if action == "leveling_update_settings":
+        from ..leveling_dashboard import apply_leveling_settings
+
+        settings_patch = payload.get("settings")
+        if not isinstance(settings_patch, dict):
+            raise RuntimeError("leveling_update_settings requires payload.settings object")
+        return await apply_leveling_settings(guild, settings_patch)
+
     raise RuntimeError(f"Unknown action: {action}")
 
 
