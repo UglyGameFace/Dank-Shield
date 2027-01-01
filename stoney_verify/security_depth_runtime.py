@@ -119,6 +119,54 @@ async def maybe_activate_raid_mode(guild: Any) -> bool:
         return False
 
 
+async def engage_raid_mode(guild: Any, *, actor_label: str = "") -> dict[str, Any]:
+    """Start raid mode manually (dashboard / staff action).
+
+    Same state the RaidGuard path writes — ``raid_mode_until`` in the
+    guild config plus paused invites — so the join enforcement, the
+    60-second expiry tick and the dashboard all read one truth. Manual
+    engage does not require the auto (RaidGuard) switch: a staff member
+    pressing the button IS the trigger.
+    """
+    config = await get_guild_config(int(guild.id))
+    settings = svc.settings_from_config(config)
+    now = datetime.now(timezone.utc)
+    if svc.raid_active(config, now=now):
+        return {"status": "already_active", "until": config.get(svc.RAID_UNTIL_KEY)}
+    until = now + timedelta(minutes=int(settings.raid_duration_minutes))
+    await upsert_guild_config(int(guild.id), {svc.RAID_UNTIL_KEY: until.isoformat()})
+    await panic_mode_runtime._set_invites_paused(guild, True)
+    embed = discord.Embed(
+        title="🚨 Raid mode ON",
+        color=discord.Color.red(),
+        timestamp=now,
+    )
+    embed.add_field(
+        name="What happened",
+        value=(
+            f"Raid mode was started manually{f' by {actor_label}' if actor_label else ''}. "
+            f"Invites are paused and accounts younger than "
+            f"**{settings.raid_min_account_age_days} day(s)** are kicked on join. "
+            f"Raid mode ends by itself in **{settings.raid_duration_minutes} minutes** "
+            f"or when staff end it."
+        ),
+        inline=False,
+    )
+    embed.set_footer(text="Raid mode • Protection Center")
+    await _post_modlog(guild, embed)
+    return {"status": "engaged", "until": until.isoformat()}
+
+
+async def lift_raid_mode(guild: Any) -> dict[str, Any]:
+    """End raid mode now (dashboard / staff action)."""
+    config = await get_guild_config(int(guild.id))
+    now = datetime.now(timezone.utc)
+    if not svc.raid_active(config, now=now):
+        return {"status": "not_active"}
+    await _end_raid_mode(guild)
+    return {"status": "lifted"}
+
+
 async def enforce_raid_join(member: Any) -> str:
     """Kick a too-new account while raid mode is active. '' = no action."""
     try:
@@ -221,6 +269,52 @@ async def on_message(message: discord.Message) -> None:
 # Quarantine restore button (community-prison pattern)
 # ---------------------------------------------------------------------------
 
+async def restore_quarantine_roles(guild: Any, user_id: int) -> dict[str, Any]:
+    """Hand a quarantined member's saved roles back (one source of truth).
+
+    Used by the incident post's Restore Roles button AND the dashboard's
+    bot-command queue, so both surfaces run the identical restore: fetch
+    the save, re-add every role the bot may manage, mark the save
+    restored. Returns a status dict instead of raising on storage issues:
+
+    * ``storage_unavailable`` — quarantine table unreachable.
+    * ``already_closed`` — no save, or it was already restored.
+    * ``member_absent`` — member not in the guild; the save stays open.
+    * ``restored`` — with ``granted`` / ``skipped`` role-name lists.
+    """
+    guild_id = int(guild.id)
+    user_id = int(user_id)
+    try:
+        save = await svc.fetch_quarantine(guild_id, user_id)
+    except svc.QuarantineUnavailable:
+        return {"status": "storage_unavailable", "granted": [], "skipped": []}
+    if save is None or save.get("restored_at") is not None:
+        return {"status": "already_closed", "granted": [], "skipped": []}
+    member = guild.get_member(user_id)
+    if member is None:
+        return {"status": "member_absent", "granted": [], "skipped": []}
+    granted: list[str] = []
+    skipped: list[str] = []
+    for role_id in save["role_ids"]:
+        role = guild.get_role(int(role_id))
+        blocker = _role_blocker(guild, role)
+        if blocker is not None:
+            skipped.append(f"{getattr(role, 'name', role_id)} ({blocker})")
+            continue
+        if role in member.roles:
+            continue
+        try:
+            await member.add_roles(role, reason="Quarantine restore (roles saved at containment)")
+            granted.append(role.name)
+        except (discord.Forbidden, discord.HTTPException) as exc:
+            skipped.append(f"{role.name} ({type(exc).__name__})")
+    try:
+        await svc.mark_quarantine_restored(guild_id, user_id)
+    except svc.QuarantineUnavailable:
+        pass
+    return {"status": "restored", "granted": granted, "skipped": skipped}
+
+
 class QuarantineRestoreView(discord.ui.View):
     """Persistent Restore Roles button on a quarantine incident post."""
 
@@ -256,37 +350,18 @@ class QuarantineRestoreView(discord.ui.View):
         if guild is None or int(guild.id) != guild_id:
             return await interaction.response.send_message("Open this inside the same server.", ephemeral=True)
         await interaction.response.defer(ephemeral=True)
-        try:
-            save = await svc.fetch_quarantine(guild_id, user_id)
-        except svc.QuarantineUnavailable:
+        result = await restore_quarantine_roles(guild, user_id)
+        if result["status"] == "storage_unavailable":
             return await interaction.followup.send("Quarantine storage is not ready yet.", ephemeral=True)
-        if save is None or save.get("restored_at") is not None:
+        if result["status"] == "already_closed":
             return await interaction.followup.send("That quarantine record is already closed.", ephemeral=True)
-        member = guild.get_member(user_id)
-        if member is None:
+        if result["status"] == "member_absent":
             return await interaction.followup.send(
                 "That member is not in the server right now. The saved roles stay on record — "
                 "press Restore Roles again after they rejoin.",
                 ephemeral=True,
             )
-        granted, skipped = [], []
-        for role_id in save["role_ids"]:
-            role = guild.get_role(int(role_id))
-            blocker = _role_blocker(guild, role)
-            if blocker is not None:
-                skipped.append(f"{getattr(role, 'name', role_id)} ({blocker})")
-                continue
-            if role in member.roles:
-                continue
-            try:
-                await member.add_roles(role, reason="Quarantine restore (roles saved at containment)")
-                granted.append(role.name)
-            except (discord.Forbidden, discord.HTTPException) as exc:
-                skipped.append(f"{role.name} ({type(exc).__name__})")
-        try:
-            await svc.mark_quarantine_restored(guild_id, user_id)
-        except svc.QuarantineUnavailable:
-            pass
+        granted, skipped = result["granted"], result["skipped"]
         try:
             for child in self.children:
                 child.disabled = True
@@ -482,8 +557,10 @@ def install_security_depth_runtime(bot: Any) -> bool:
 
 __all__ = [
     "PANIC_RESTORE_BUTTON_PREFIX", "PanicRestoreBackupView",
-    "QuarantineRestoreView", "enforce_raid_join", "install_security_depth_runtime",
+    "QuarantineRestoreView", "enforce_raid_join", "engage_raid_mode",
+    "install_security_depth_runtime", "lift_raid_mode",
     "maybe_activate_raid_mode", "maybe_auto_panic", "on_message",
+    "restore_quarantine_roles",
     "register_panic_restore_view", "register_quarantine_view",
     "resolve_pre_panic_backup", "start_security_depth_worker",
 ]
