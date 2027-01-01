@@ -2459,6 +2459,45 @@ async def execute_command(cmd: Dict[str, Any]):
         summary = await sync_role_members(role)
         return summary
 
+    # --------------------------------------------------------------
+    # Protection commands (dashboard revamp Slice 2). These run the
+    # bot's own panic / raid / quarantine functions — the dashboard
+    # never writes panic or raid state directly, because engaging
+    # panic also snapshots + rewrites channel overwrites and pauses
+    # invites, which only the bot can do.
+    # --------------------------------------------------------------
+    if action in {"panic_engage", "panic_lift", "raid_engage", "raid_lift", "quarantine_restore"}:
+        from types import SimpleNamespace
+
+        from .. import panic_mode_runtime
+        from ..security_depth_runtime import (
+            engage_raid_mode,
+            lift_raid_mode,
+            restore_quarantine_roles,
+        )
+
+        actor_id = _safe_int(cmd.get("requested_by")) or _safe_int(payload.get("actor_id"))
+        actor_name = _safe_str(payload.get("actor_name")) or "Dashboard"
+        actor = SimpleNamespace(
+            id=actor_id,
+            mention=f"<@{actor_id}>" if actor_id else actor_name,
+            name=actor_name,
+        )
+
+        if action == "panic_engage":
+            return await panic_mode_runtime.engage_panic_mode(guild, actor=actor)
+        if action == "panic_lift":
+            return await panic_mode_runtime.lift_panic_mode(guild, actor=actor)
+        if action == "raid_engage":
+            return await engage_raid_mode(guild, actor_label=actor_name)
+        if action == "raid_lift":
+            return await lift_raid_mode(guild)
+
+        target_user_id = _safe_int(payload.get("user_id"))
+        if target_user_id <= 0:
+            raise RuntimeError("quarantine_restore requires payload.user_id")
+        return await restore_quarantine_roles(guild, target_user_id)
+
     raise RuntimeError(f"Unknown action: {action}")
 
 
