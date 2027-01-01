@@ -162,10 +162,14 @@ class _UploadModal(discord.ui.Modal, title="Choose your clips"):
         )
         self.add_item(discord.ui.Label(
             text=f"Clips (up to {MAX_BATCH} files)",
+            # Discord caps a modal Label description at 100
+            # characters and rejects the whole modal (400/50035)
+            # past it — the previous 134-char text broke every
+            # Upload press. Keep this at or under 100; a test
+            # pins the serialized length.
             description=(
-                "MP3, WAV, OGG, M4A, FLAC and common video clips, "
-                "up to 8 MB each. You hear and trim each clip in "
-                "the review before anything is posted."
+                "MP3, WAV, OGG, M4A, FLAC, video clips — 8 MB max. "
+                "You hear and trim in the review."
             ),
             component=self.files,
         ))
