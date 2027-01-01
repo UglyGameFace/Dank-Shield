@@ -169,7 +169,10 @@ def test_presence_is_privileged_optional_enrichment() -> None:
     globals_source = _text(GLOBALS)
     ui = _text(UI)
     migration = _text(MIGRATION)
-    assert 'intents.presences = _env_bool("DANK_ENABLE_PRESENCE_INTENT", False)' in globals_source
+    # Portal Presence Intent verified ON 2027-01-01, so the code default
+    # flipped to True; the env var remains the kill switch (a deployment
+    # without portal approval would disconnect with close code 4014).
+    assert 'intents.presences = _env_bool("DANK_ENABLE_PRESENCE_INTENT", True)' in globals_source
     assert "presence_analytics_enabled boolean not null default false" in migration
     assert "Presence is privileged" in ui or "privileged Presence" in ui
     assert "Raw member presence never crosses server boundaries." in ui

@@ -130,12 +130,12 @@ def test_app_starts_canonical_bot_command_worker_not_legacy_queue() -> None:
     assert "from .workers.bot_command_worker import start_worker" in app
     assert "worker_task = start_worker()" in app
     assert "start_command_queue_worker(" not in app
-    assert "POLL_INTERVAL = 5.0" in worker
+    assert "POLL_INTERVAL = 1.0" in worker
     assert "DB_FAILURE_POLL_SECONDS = 30.0" in worker
     ast.parse(worker)
 
 
-def test_active_command_worker_idle_queue_uses_five_second_poll(monkeypatch) -> None:
+def test_active_command_worker_idle_queue_uses_one_second_poll(monkeypatch) -> None:
     from stoney_verify.workers import bot_command_worker as mod
 
     waits: list[float] = []

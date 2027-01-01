@@ -75,7 +75,31 @@ ROLES_PER_ROW = 3
 HISTORY_LIMIT = 25
 WARNS_LIMIT = 25
 QUARANTINE_LIST_LIMIT = 1000
-FILTERS = ("all", "verified", "unverified", "quarantined", "role")
+FILTERS = ("all", "verified", "unverified", "quarantined", "role", "online")
+
+
+def _presence_available(guild: Any) -> bool:
+    """True when the gateway connection actually carries presence data.
+
+    Presence only exists when the bot connected with the privileged
+    GUILD_PRESENCES intent (portal toggle + build_intents). Without it
+    discord.py reports every member offline, so an "online" count built
+    from statuses would be a fabricated zero — callers must be able to
+    tell "nobody is online" apart from "presence is not available".
+    Reads the intent set off the guild's gateway state defensively so
+    roster fakes without a state simply report unavailable.
+    """
+    state = getattr(guild, "_state", None)
+    intents = getattr(state, "_intents", None)
+    return bool(getattr(intents, "presences", False))
+
+
+def _member_status(member: Any) -> str:
+    """The member's Discord status string ('online', 'idle', 'dnd',
+    'offline', ...). discord.py's Status enum stringifies to exactly
+    these words; anything unrecognized collapses to 'offline'."""
+    raw = _safe_str(getattr(member, "status", "offline")).lower()
+    return raw if raw in {"online", "idle", "dnd", "offline", "invisible"} else "offline"
 
 
 def _safe_int(value: Any, default: int = 0) -> int:
@@ -406,10 +430,13 @@ async def build_members_snapshot(
     except LevelingUnavailable:
         xp_available = False
 
+    presence_available = _presence_available(guild)
+
     rows: list[dict[str, Any]] = []
     verified_count = 0
     unverified_count = 0
     quarantined_count = 0
+    online_count = 0
     for member in roster:
         user_id = int(getattr(member, "id", 0) or 0)
         if user_id <= 0:
@@ -424,6 +451,12 @@ async def build_members_snapshot(
         held = user_id in quarantined
         if held:
             quarantined_count += 1
+        status = _member_status(member)
+        # Invisible members report as offline — that is what Discord
+        # shows everyone, the bot included. Only count a member as
+        # online when presence data actually exists.
+        if presence_available and status != "offline":
+            online_count += 1
         xp = xp_by_user.get(user_id) if xp_available else None
         level = level_progress(int(xp))[0] if xp is not None else None
         rows.append(
@@ -442,6 +475,7 @@ async def build_members_snapshot(
                 "verified": verified,
                 "has_unverified_role": bool(unverified_role_id and unverified_role_id in role_ids),
                 "quarantined": held,
+                "status": status,
                 "xp": xp,
                 "level": level,
                 "warns": (warn_counts.get(user_id, 0) if warn_counts is not None else None),
@@ -461,6 +495,10 @@ async def build_members_snapshot(
         # role holders in Discord).
         "unverified": unverified_count,
         "quarantined": quarantined_count,
+        # Online is a real count only when presence data exists; null
+        # (not 0) when it does not, so the dashboard can say
+        # "unavailable" instead of inventing an empty server.
+        "online": online_count if presence_available else None,
     }
 
     # -- filter + search over the enriched rows.
@@ -476,6 +514,8 @@ async def build_members_snapshot(
         if active_filter == "unverified" and not row["has_unverified_role"]:
             return False
         if active_filter == "quarantined" and not row["quarantined"]:
+            return False
+        if active_filter == "online" and not (presence_available and row["status"] != "offline"):
             return False
         if active_filter == "role" and wanted_role > 0 and str(wanted_role) not in row["role_ids"]:
             return False
@@ -522,6 +562,7 @@ async def build_members_snapshot(
         "roster_count": len(rows),
         "roster_partial": bool(member_count and len(rows) < member_count),
         "counts": counts,
+        "presence_available": presence_available,
         "xp_available": xp_available,
         "quarantine_available": quarantine_available,
         "warns_available": warn_counts is not None,

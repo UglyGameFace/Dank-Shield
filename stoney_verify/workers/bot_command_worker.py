@@ -47,7 +47,9 @@ from ..verification_new.provider_result import (
     sanitize_provider_result_payload,
 )
 
-POLL_INTERVAL = 5.0  # Canonical app.py worker: reduce idle Supabase polling.
+POLL_INTERVAL = 1.0  # Dashboard responsiveness: a queued command should be
+# picked up within ~1s, not ~5s (owner-measured slowness, 2027-01-01). The
+# idle Supabase poll cost was accepted in exchange.
 DB_FAILURE_POLL_SECONDS = 30.0  # Distinguish storage outages from empty queues.
 COMMAND_STALE_PROCESSING_SECONDS = 300
 

@@ -630,10 +630,14 @@ def build_intents() -> discord.Intents:
     intents.messages = True
     intents.message_content = True
     intents.voice_states = True
-    # Discord classifies GUILD_PRESENCES as privileged. Keep it off by default
-    # so an unapproved deployment cannot disconnect with Gateway close code
-    # 4014. Community Hub presence/game aggregates are optional enrichment.
-    intents.presences = _env_bool("DANK_ENABLE_PRESENCE_INTENT", False)
+    # Discord classifies GUILD_PRESENCES as privileged: requesting it
+    # without the portal toggle disconnects with Gateway close code 4014.
+    # The Presence Intent toggle for this application was verified ON in
+    # the Discord Developer Portal on 2027-01-01 (with Server Members and
+    # Message Content), so the default is on; the dashboard's online
+    # roster depends on it. DANK_ENABLE_PRESENCE_INTENT=false remains as
+    # the kill switch if the portal approval is ever revoked.
+    intents.presences = _env_bool("DANK_ENABLE_PRESENCE_INTENT", True)
     return intents
 
 

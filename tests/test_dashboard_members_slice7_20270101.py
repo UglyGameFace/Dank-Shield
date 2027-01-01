@@ -171,7 +171,8 @@ def test_snapshot_roster_enriched_and_sorted(wired):
     result = run(md.build_members_snapshot(_guild()))
     assert result["status"] == "ok"
     assert result["member_count"] == 4
-    assert result["counts"] == {"total": 4, "verified": 3, "unverified": 1, "quarantined": 1}
+    assert result["counts"] == {"total": 4, "verified": 3, "unverified": 1, "quarantined": 1, "online": None}
+    assert result["presence_available"] is False
     names = [row["name"] for row in result["members"]]
     assert names == ["sage", "rowan", "clover", "juniper"]  # XP desc, no-XP last
     sage = result["members"][0]
@@ -233,7 +234,7 @@ def test_snapshot_unverified_counts_only_unverified_role_holders(wired):
     assert result["status"] == "ok"
     # 6 total, 3 verified, and unverified is ONLY juniper (the one
     # member actually holding the Unverified role) — not 6 - 3 = 3.
-    assert result["counts"] == {"total": 6, "verified": 3, "unverified": 1, "quarantined": 1}
+    assert result["counts"] == {"total": 6, "verified": 3, "unverified": 1, "quarantined": 1, "online": None}
 
     unverified = run(
         md.build_members_snapshot(_guild_with_neither_role_members(), filter="unverified")
@@ -443,3 +444,52 @@ def test_dispatch_member_detail(fake_bot, wired, monkeypatch):
     result = run(worker.execute_command(_cmd("member_detail", {"user_id": "1002"})))
     assert result["status"] == "ok"
     assert result["member"]["name"] == "rowan"
+
+
+# ---------------------------------------------------------------------------
+# Presence / online roster (2027-01-01): Home's "Online now" tile and the
+# Members page Online filter. Presence exists only when the bot connected
+# with the privileged presences intent (portal toggle verified ON that
+# day); without it the online count must be null — unavailable — never a
+# fabricated 0, and the online filter must match nobody rather than
+# pretending the whole server is offline-by-choice.
+# ---------------------------------------------------------------------------
+
+
+def _presence_guild() -> FakeGuild:
+    guild = _guild()
+    guild._state = SimpleNamespace(_intents=SimpleNamespace(presences=True))
+    by_id = {int(m.id): m for m in guild.members}
+    by_id[1001].status = "online"
+    by_id[1002].status = "idle"
+    by_id[1003].status = "offline"
+    by_id[1004].status = "dnd"
+    return guild
+
+
+def test_snapshot_online_count_and_statuses_with_presence(wired):
+    result = run(md.build_members_snapshot(_presence_guild()))
+    assert result["status"] == "ok"
+    assert result["presence_available"] is True
+    # online + idle + dnd count as online; offline does not.
+    assert result["counts"]["online"] == 3
+    statuses = {row["name"]: row["status"] for row in result["members"]}
+    assert statuses == {"sage": "online", "rowan": "idle", "juniper": "offline", "clover": "dnd"}
+
+
+def test_snapshot_online_filter_lists_only_online_members(wired):
+    result = run(md.build_members_snapshot(_presence_guild(), filter="online"))
+    assert result["status"] == "ok"
+    assert result["total_filtered"] == 3
+    assert {row["name"] for row in result["members"]} == {"sage", "rowan", "clover"}
+
+
+def test_snapshot_online_unavailable_without_presence_intent(wired):
+    # The plain fake guild has no gateway state: statuses default to
+    # offline, but the snapshot must report presence as unavailable and
+    # the count as null instead of claiming 0 members are online.
+    result = run(md.build_members_snapshot(_guild()))
+    assert result["presence_available"] is False
+    assert result["counts"]["online"] is None
+    filtered = run(md.build_members_snapshot(_guild(), filter="online"))
+    assert filtered["total_filtered"] == 0
