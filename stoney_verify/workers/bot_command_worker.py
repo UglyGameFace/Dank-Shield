@@ -2466,13 +2466,14 @@ async def execute_command(cmd: Dict[str, Any]):
     # panic also snapshots + rewrites channel overwrites and pauses
     # invites, which only the bot can do.
     # --------------------------------------------------------------
-    if action in {"panic_engage", "panic_lift", "raid_engage", "raid_lift", "quarantine_restore"}:
+    if action in {"panic_engage", "panic_lift", "raid_engage", "raid_lift", "quarantine_restore", "quarantine_list"}:
         from types import SimpleNamespace
 
         from .. import panic_mode_runtime
         from ..security_depth_runtime import (
             engage_raid_mode,
             lift_raid_mode,
+            list_quarantine_entries,
             restore_quarantine_roles,
         )
 
@@ -2492,6 +2493,9 @@ async def execute_command(cmd: Dict[str, Any]):
             return await engage_raid_mode(guild, actor_label=actor_name)
         if action == "raid_lift":
             return await lift_raid_mode(guild)
+
+        if action == "quarantine_list":
+            return await list_quarantine_entries(guild)
 
         target_user_id = _safe_int(payload.get("user_id"))
         if target_user_id <= 0:

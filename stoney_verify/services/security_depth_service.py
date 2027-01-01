@@ -255,6 +255,41 @@ def pending_quarantine_sync() -> list[dict[str, Any]]:
         raise QuarantineUnavailable("quarantine storage unavailable") from None
 
 
+def list_quarantine_sync(guild_id: int, *, limit: int = 100) -> list[dict[str, Any]]:
+    """Unrestored quarantine saves for one guild, newest first.
+
+    Feeds the dashboard's Quarantine list through the bot-command
+    queue: the table lives in the bot's own Postgres, which the
+    dashboard cannot read directly, so the bot returns the rows as a
+    command result instead.
+    """
+    gid = int(guild_id)
+    if gid <= 0:
+        return []
+    try:
+        with _connect() as db, db.cursor() as cur:
+            cur.execute(
+                f"select user_id, role_ids, reason, created_at from {QUARANTINE_TABLE} "
+                "where guild_id=%s and restored_at is null order by created_at desc limit %s",
+                (gid, int(limit)),
+            )
+            rows = cur.fetchall()
+    except Exception as exc:
+        raise QuarantineUnavailable("quarantine storage unavailable") from None
+    out: list[dict[str, Any]] = []
+    for row in rows:
+        created = row[3]
+        out.append(
+            {
+                "user_id": int(row[0]),
+                "role_ids": _clean_role_ids(row[1], guild_id=gid),
+                "reason": str(row[2] or ""),
+                "created_at": created.isoformat() if hasattr(created, "isoformat") else (str(created) if created else None),
+            }
+        )
+    return out
+
+
 def quarantine_ready_sync() -> bool:
     try:
         with _connect() as db, db.cursor() as cur:
@@ -284,13 +319,18 @@ async def pending_quarantine() -> list[dict[str, Any]]:
     return await asyncio.to_thread(pending_quarantine_sync)
 
 
+async def list_quarantine(guild_id: int, **kwargs: Any) -> list[dict[str, Any]]:
+    return await asyncio.to_thread(list_quarantine_sync, guild_id, **kwargs)
+
+
 __all__ = [
     "HONEYPOT_ACTIONS", "HONEYPOT_TIMEOUT_DEFAULT_MINUTES",
     "PANIC_AUTO_LIFT_DEFAULT", "PANIC_AUTO_LIFT_MAX", "QUARANTINE_TABLE",
     "RAID_AGE_DEFAULT_DAYS", "RAID_DURATION_DEFAULT_MINUTES",
     "RAID_UNTIL_KEY", "SETTINGS_KEY", "QuarantineUnavailable",
     "SecurityDepthSettings", "account_age_days", "fetch_quarantine",
-    "fetch_quarantine_sync", "mark_quarantine_restored",
+    "fetch_quarantine_sync", "list_quarantine", "list_quarantine_sync",
+    "mark_quarantine_restored",
     "mark_quarantine_restored_sync", "panic_lift_due", "parse_settings",
     "parse_until", "pending_quarantine", "pending_quarantine_sync",
     "quarantine_ready_sync", "raid_active", "save_quarantine",
