@@ -167,6 +167,9 @@ async def _panel_embed(guild: discord.Guild, guild_id: int, user_id: int) -> dis
             f"Pay another member up to **{settings.pay_cap} {name}** at a time"
             + (f", then wait {settings.pay_cooldown_seconds} seconds before paying again. " if settings.pay_cooldown_seconds else ". ")
             + "Buy from the store below; if an item's role can't be given, the buy fails and charges nothing."
+            + (f"\n🎲 Games: coinflip pays **2× your bet** when you call heads or tails right. "
+               f"Slots paytable, posted before you bet: {slots_paytable_text()}. "
+               f"Biggest bet: **{settings.max_bet} {name}**." if settings.gambling_enabled else "")
         ),
         color=discord.Color.gold(),
     )
@@ -198,16 +201,6 @@ async def _panel_embed(guild: discord.Guild, guild_id: int, user_id: int) -> dis
     except EconomyUnavailable:
         embed.add_field(name="Storage", value="Economy storage is not ready yet, so no money can move right now.", inline=False)
         return embed
-    if settings.gambling_enabled:
-        embed.add_field(
-            name="Games",
-            value=(
-                f"Coinflip: call heads or tails — a win pays **2× your bet** back. "
-                f"Slots paytable, posted before you bet: {slots_paytable_text()}. "
-                f"Biggest bet: **{settings.max_bet} {name}**."
-            ),
-            inline=False,
-        )
     store_text = (
         "\n".join(_item_line(i, guild, settings) for i in items[:STORE_PAGE_SIZE])[:1024]
         if items
