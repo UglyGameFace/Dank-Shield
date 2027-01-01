@@ -2667,6 +2667,35 @@ async def execute_command(cmd: Dict[str, Any]):
 
         return await delete_backup(guild, payload.get("backup_id"))
 
+    # --------------------------------------------------------------
+    # Members roster + detail (dashboard revamp Slice 7). Member
+    # information was scattered across Home's #members deep-link,
+    # Verification, Protection and Engagement; this gives it one
+    # home. The roster is the bot's cached member list enriched with
+    # the stores the dashboard cannot read (leveling Postgres,
+    # quarantine Postgres) plus Supabase warns — search / filters /
+    # pagination run bot-side over the enriched rows. Read-only:
+    # the page's one write (quarantine restore) reuses Slice 2's
+    # quarantine_restore command above; no new moderation powers
+    # are exposed here.
+    # --------------------------------------------------------------
+    if action == "members_snapshot":
+        from ..members_dashboard import build_members_snapshot
+
+        return await build_members_snapshot(
+            guild,
+            search=payload.get("search") or "",
+            filter=payload.get("filter") or "all",
+            role_id=payload.get("role_id"),
+            page=payload.get("page") or 1,
+            page_size=payload.get("page_size") or 25,
+        )
+
+    if action == "member_detail":
+        from ..members_dashboard import build_member_detail
+
+        return await build_member_detail(guild, payload.get("user_id"))
+
     raise RuntimeError(f"Unknown action: {action}")
 
 
