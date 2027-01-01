@@ -200,6 +200,24 @@ async def build_analytics_snapshot(guild: Any, days: Any = 30) -> dict[str, Any]
         }
         for channel_id in channel_ids[:5]
     ]
+    # The mockup's Top channels mixes the busiest voice channel in with
+    # the message leaders. If the top voice channel didn't make the
+    # message list, it takes the last slot — a server whose life is in
+    # voice (the Lobby: 699 voice minutes vs 67 messages in the first
+    # live snapshot) shouldn't have voice invisible on its own page.
+    if voice["top_channel"]:
+        voice_id, voice_minutes = voice["top_channel"]
+        if str(voice_id) not in {row["channel_id"] for row in top_channels}:
+            voice_entry = {
+                "channel_id": str(voice_id),
+                "name": _channel_name(guild, int(voice_id)),
+                "messages": int(message_by_channel.get(int(voice_id), 0)),
+                "voice_minutes": int(voice_minutes),
+            }
+            if len(top_channels) >= 5:
+                top_channels[-1] = voice_entry
+            else:
+                top_channels.append(voice_entry)
 
     top_members = []
     for user_id, messages in summarize_members(member_rows, limit=5):

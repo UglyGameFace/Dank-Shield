@@ -131,6 +131,25 @@ def test_snapshot_shape_and_names(monkeypatch):
     assert "day,channel_id,messages,joins,leaves" in result["csv"]
 
 
+def test_snapshot_top_voice_channel_represented(monkeypatch):
+    # Voice-heavy server: the top voice channel has no counted messages
+    # and the message list is full — it still takes a Top channels slot.
+    day = TODAY - timedelta(days=1)
+    daily = [
+        {"day": day, "channel_id": cid, "messages": 10 - i, "joins": 0, "leaves": 0}
+        for i, cid in enumerate([11, 22, 33, 44, 55])
+    ]
+    voice = [{"day": day, "channel_id": 99, "user_id": 777, "minutes": 300}]
+    _wire(monkeypatch, daily=daily, voice=voice)
+    guild = FakeGuild()
+    guild._channels = {99: SimpleNamespace(name="the-hotbox")}
+    result = run(runtime.build_analytics_snapshot(guild, 30))
+    ids = [row["channel_id"] for row in result["top_channels"]]
+    assert "99" in ids
+    voice_row = next(row for row in result["top_channels"] if row["channel_id"] == "99")
+    assert voice_row["voice_minutes"] == 300 and voice_row["name"] == "the-hotbox"
+
+
 def test_snapshot_window_validation(monkeypatch):
     _wire(monkeypatch)
     guild = FakeGuild()
