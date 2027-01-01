@@ -446,3 +446,69 @@ def test_browse_copy_says_the_private_review_appears_in_this_channel() -> None:
     description = view.embed().description
     assert "Your private review then appears right here in this channel" in description
     assert "where you hear and edit" in description
+
+
+# ---------------------------------------------------------------------------
+# Modal Label limits (incident 2027-01-01 06:04 UTC): Discord caps a modal
+# Label description AND label text at 100 characters each and rejects the
+# whole modal with 400 (50035) past it. discord.py does NOT validate this
+# client-side, so the files-only modal shipped with a 134-char description
+# and every Upload press died in send_modal — the interaction was never
+# acknowledged and the guard posted its "no answer came back" fallback.
+# These tests pin the serialized payload (what Discord actually receives)
+# for every modal in the soundboard flow.
+# ---------------------------------------------------------------------------
+
+_DISCORD_MODAL_LABEL_LIMIT = 100
+
+
+def _label_strings(node):
+    """Every (kind, text) pair Discord's modal limit applies to."""
+    found = []
+    if isinstance(node, dict):
+        for key, value in node.items():
+            if key in ("label", "description") and isinstance(value, str):
+                found.append((key, value))
+            else:
+                found.extend(_label_strings(value))
+    elif isinstance(node, (list, tuple)):
+        for item in node:
+            found.extend(_label_strings(item))
+    return found
+
+
+def _assert_modal_within_limits(modal) -> None:
+    pairs = _label_strings(modal.to_components())
+    assert pairs, "modal serialized with no label/description strings at all"
+    for kind, text in pairs:
+        assert len(text) <= _DISCORD_MODAL_LABEL_LIMIT, (
+            f"modal {kind} is {len(text)} chars (Discord limit "
+            f"{_DISCORD_MODAL_LABEL_LIMIT}): {text!r}"
+        )
+
+
+def test_upload_modal_serialized_label_within_discord_limit() -> None:
+    modal = studio._UploadModal()
+    _assert_modal_within_limits(modal)
+    descriptions = [
+        text for kind, text in _label_strings(modal.to_components())
+        if kind == "description"
+    ]
+    assert descriptions, "the upload Label lost its description entirely"
+    # Both facts survive the shortening: formats/size + trim-in-review.
+    assert "8 MB" in descriptions[0]
+    assert "trim" in descriptions[0] and "review" in descriptions[0]
+
+
+def test_sibling_soundboard_modals_serialized_labels_within_limit() -> None:
+    fake_sound = SimpleNamespace(id=1, name="Airhorn", emoji=None, volume=1.0)
+    _assert_modal_within_limits(studio._EditExisting(42, fake_sound))
+    # _ReviewEdit / _SegmentModal need a live review parent to build;
+    # pin their declared TextInput labels directly.
+    for modal_cls in (studio._ReviewEdit, studio._SegmentModal):
+        for item in modal_cls.__dict__.values():
+            label = getattr(item, "label", None)
+            if isinstance(label, str):
+                assert len(label) <= _DISCORD_MODAL_LABEL_LIMIT, (
+                    f"{modal_cls.__name__} label is {len(label)} chars: {label!r}"
+                )
