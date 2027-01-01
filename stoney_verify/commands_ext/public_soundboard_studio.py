@@ -122,13 +122,82 @@ class _ReviewEdit(discord.ui.Modal, title="Edit sound before uploading"):
                 pass
 
 
+class _UploadModal(discord.ui.Modal, title="Upload soundboard clips"):
+    """Panel-first upload intake.
+
+    A plain button press cannot open Discord's file picker, but the
+    pinned discord.py (2.7.1) ships the modal File Upload component
+    (``discord.ui.FileUpload``, ComponentType 19), whose resolved
+    values are real ``discord.Attachment`` objects — the exact type
+    the ``/dank upload`` command path hands to
+    :func:`stage_soundboard_upload`. So the Studio panel's Upload
+    button opens this modal and the submit lands in the same
+    trim/preview/publish pipeline, unchanged.
+    """
+
+    def __init__(
+        self,
+        *,
+        browse_message: Any = None,
+        browse_page: int = 0,
+    ) -> None:
+        super().__init__(timeout=300)
+        self.browse_message = browse_message
+        self.browse_page = int(browse_page)
+        self.files = discord.ui.FileUpload(
+            min_values=1, max_values=MAX_BATCH, required=True
+        )
+        self.add_item(discord.ui.Label(
+            text=f"Clips (up to {MAX_BATCH} files)",
+            description=(
+                "MP3, WAV, OGG, M4A, FLAC and common video clips, "
+                "up to 8 MB each."
+            ),
+            component=self.files,
+        ))
+        self.trim = discord.ui.TextInput(
+            label="Trim start (seconds into each clip, 0–300)",
+            required=False, default="0", max_length=3,
+        )
+        self.add_item(self.trim)
+
+    async def on_submit(self, interaction: discord.Interaction) -> None:
+        try:
+            start = float(str(self.trim.value or "0").strip() or 0)
+        except ValueError:
+            return await _notice(
+                interaction,
+                "❌ Trim start must be a number of seconds between 0 and 300.",
+            )
+        await stage_soundboard_upload(
+            interaction,
+            list(self.files.values),
+            trim_start=start,
+            browse_message=self.browse_message,
+            browse_page=self.browse_page,
+        )
+
+
 class SoundReviewView(_PrivateView):
-    def __init__(self, owner_id: int, guild_id: int, sounds: list[PreparedSound]) -> None:
+    def __init__(
+        self,
+        owner_id: int,
+        guild_id: int,
+        sounds: list[PreparedSound],
+        *,
+        browse_message: Any = None,
+        browse_page: int = 0,
+    ) -> None:
         super().__init__(owner_id, guild_id)
         self.sounds = sounds
         self.index = 0
         self.busy = False
         self.message: Any = None
+        # When the upload started from the Studio browse panel, this is
+        # that panel's message; publishing refreshes it in place so the
+        # sound list/count the member is looking at stays truthful.
+        self.browse_message = browse_message
+        self.browse_page = int(browse_page)
 
     @property
     def current(self) -> PreparedSound:
@@ -229,7 +298,30 @@ class SoundReviewView(_PrivateView):
         summary = f"✅ Published {len(success)} sound(s)." if success else "No sounds were published."
         if failure:
             summary += "\n❌ " + "\n❌ ".join(failure)[:1200]
+        if success:
+            await self._refresh_browse(interaction)
         await interaction.followup.send(summary, ephemeral=True, allowed_mentions=_ALLOWED_MENTIONS)
+
+    async def _refresh_browse(self, interaction: discord.Interaction) -> None:
+        """Re-render the Studio browse panel this upload came from.
+
+        Best-effort only: a failed refresh must never mask a completed
+        publish. The fresh view is rebuilt from Discord's own sound
+        list, so the count includes the sounds just published.
+        """
+        if self.browse_message is None:
+            return
+        try:
+            sounds = await interaction.guild.fetch_soundboard_sounds()
+        except discord.HTTPException:
+            return
+        view = SoundboardBrowseView(
+            self.owner_id, self.guild_id, sounds, self.browse_page
+        )
+        try:
+            await self.browse_message.edit(embed=view.embed(), view=view)
+        except discord.HTTPException:
+            pass
 
     @discord.ui.button(label="Publish clip", emoji="✅", style=discord.ButtonStyle.success, row=1)
     async def publish_one(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
@@ -255,6 +347,8 @@ async def stage_soundboard_upload(
     attachments: list[discord.Attachment],
     *,
     trim_start: float = 0,
+    browse_message: Any = None,
+    browse_page: int = 0,
 ) -> None:
     if not await _require(interaction, "create"):
         return
@@ -284,7 +378,10 @@ async def stage_soundboard_upload(
             "❌ No clips could be prepared.\n" + "\n".join(errors)[:1500],
             ephemeral=True, allowed_mentions=_ALLOWED_MENTIONS,
         )
-    view = SoundReviewView(interaction.user.id, interaction.guild.id, staged)
+    view = SoundReviewView(
+        interaction.user.id, interaction.guild.id, staged,
+        browse_message=browse_message, browse_page=browse_page,
+    )
     message = await interaction.followup.send(
         content=("⚠️ Some files failed:\n" + "\n".join(errors)[:900]) if errors else None,
         embed=view.embed(), view=view, ephemeral=True,
@@ -406,15 +503,34 @@ class SoundboardBrowseView(_PrivateView):
             title="🔊 Soundboard Studio",
             description=(
                 f"**{len(self.sounds)} sounds** on this server · page {self.page + 1}\n\n"
-                "📤 **Upload:** use `/dank upload` → **Soundboard Clip**. "
-                "Attach up to 3 files, choose a trim start, preview, and publish. "
-                "MP3, WAV, OGG, M4A, FLAC and common video clips are supported.\n\n"
+                "📤 **Upload:** press **Upload** below and attach up to 3 files "
+                "in the pop-up — set an optional trim start, then preview and "
+                "publish. MP3, WAV, OGG, M4A, FLAC and common video clips are "
+                "supported. (`/dank upload` → **Soundboard Clip** works too.)\n\n"
                 "📚 **Manage:** pick an existing sound below to rename, set its emoji/volume, "
                 "or remove it. No separate file library or subscription required."
             ),
             color=discord.Color.blurple(),
         )
         return e
+
+    @discord.ui.button(
+        label="Upload", emoji="📤", style=discord.ButtonStyle.primary,
+        row=0, custom_id="dank:soundboard:upload_open:v1",
+    )
+    async def upload(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
+        # Same gate, same words as the /dank upload command path:
+        # stage_soundboard_upload re-checks _require("create") on
+        # submit, and the press checks first so a member without the
+        # permission never fills in a form that can only refuse them.
+        if not await _require(interaction, "create"):
+            return
+        await interaction.response.send_modal(
+            _UploadModal(
+                browse_message=getattr(interaction, "message", None),
+                browse_page=self.page,
+            )
+        )
 
     @discord.ui.button(label="Previous page", style=discord.ButtonStyle.secondary, row=1)
     async def previous(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
