@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import colorsys
+import math
 import random
 import re
 from dataclasses import dataclass, replace
@@ -789,6 +790,55 @@ def _draw_meta_dates(image: Image.Image, dates: Sequence[str], palette: ProfileP
             x += 19
 
 
+def _draw_star(draw: ImageDraw.ImageDraw, cx: int, cy: int, radius: int, fill: tuple[int, int, int, int]) -> None:
+    points: list[tuple[float, float]] = []
+    for index in range(10):
+        angle = -1.5708 + index * 0.6283
+        r = radius if index % 2 == 0 else radius * 0.45
+        points.append((cx + r * math.cos(angle), cy + r * math.sin(angle)))
+    draw.polygon(points, fill=fill)
+
+
+def _draw_level_stat(
+    image: Image.Image,
+    level: Optional[int],
+    total_xp: Optional[int],
+    palette: ProfilePalette,
+    spec: Layout,
+    assets: Mapping[str, bytes],
+) -> None:
+    """Draw the dedicated Level/XP stat line (never a role/date slot).
+
+    Sits in the band between the meta dates (y=151) and the pills row
+    (tags_y >= 202 in every layout), so it coexists with tags, roles, and
+    platforms at their caps.
+    """
+    if level is None:
+        return
+    draw = ImageDraw.Draw(image, "RGBA")
+    x = spec.content_x
+    y = 178
+    max_width = spec.content_right - spec.content_x
+    _draw_star(draw, x + 10, y + 10, 10, palette.tertiary + (255,))
+    text_x = x + 28
+    label = f"LEVEL {int(level)}"
+    font = _font(19)
+    if _rich_width(draw, label, font, assets, 19) > max_width - 28:
+        font = _font(16)
+    text_end = _draw_rich(
+        image, draw, (text_x, y), label,
+        font=font, fill=palette.tertiary + (255,), assets=assets, emoji_size=19,
+    )
+    if total_xp is not None:
+        xp_text = f" • {int(total_xp):,} XP"
+        xp_font = _font(17, regular=True)
+        if text_end + _rich_width(draw, xp_text, xp_font, assets, 17) <= spec.content_right:
+            _draw_rich(
+                image, draw, (text_end, y + 2), xp_text,
+                font=xp_font, fill=palette.muted + (245,), assets=assets, emoji_size=17,
+            )
+
+
 def _draw_pills(image: Image.Image, labels: Sequence[tuple[str, tuple[int, int, int]]], palette: ProfilePalette, spec: Layout, assets: Mapping[str, bytes]) -> None:
     draw = ImageDraw.Draw(image, "RGBA")
     x, y = spec.content_x, spec.tags_y
@@ -1085,6 +1135,8 @@ def render_profile_signature(
     guild_icon_bytes: bytes = b"",
     emoji_assets: Optional[Mapping[str, bytes]] = None,
     show_server_branding: bool = True,
+    level: Optional[int] = None,
+    total_xp: Optional[int] = None,
 ) -> bytes:
     palette = _palette(style, avatar_bytes)
     theme_key = _canonical_theme(style)
@@ -1136,6 +1188,8 @@ def render_profile_signature(
     image.alpha_composite(name_tile, (spec.content_x, spec.name_y - 6))
 
     _draw_meta_dates(image, date_labels, palette, spec, assets)
+
+    _draw_level_stat(image, level, total_xp, palette, spec, assets)
 
     server_roles = [_safe(value, 80) for value in server_role_labels if _safe(value, 80)]
     tags = [_safe(value, 110) for value in profile_tag_labels if _safe(value, 110)]
@@ -1206,6 +1260,8 @@ async def render_member_profile_signature(
     profile_tag_labels: Sequence[str] = (),
     platform_entries: Sequence[Mapping[str, Any]] = (),
     show_server_branding: bool = True,
+    level: Optional[int] = None,
+    total_xp: Optional[int] = None,
 ) -> bytes:
     entries = [dict(entry) for entry in platform_entries if isinstance(entry, Mapping)]
     display_name = getattr(member, "display_name", None) or str(member)
@@ -1230,6 +1286,8 @@ async def render_member_profile_signature(
         guild_icon_bytes=guild_icon,
         emoji_assets=emojis,
         show_server_branding=show_server_branding,
+        level=level,
+        total_xp=total_xp,
     )
 
 

@@ -529,9 +529,13 @@ async def _rank_card_file(member: discord.Member, guild_config: Any) -> discord.
         image = await render_member_profile_signature(
             member,
             style=style,
-            role_labels=[f"Level {info['level']}", f"Rank #{rank}" if rank else "Unranked"],
-            date_labels=[f"{info['xp']} XP total"],
+            # Level/XP ride the renderer's dedicated level field; only the
+            # rank still uses a label slot (there is no rank element).
+            role_labels=[f"Rank #{rank}" if rank else "Unranked"],
+            date_labels=[],
             platform_labels=[],
+            level=int(info["level"]),
+            total_xp=int(info["xp"]),
         )
         return discord.File(BytesIO(image), filename=f"rank-{member.id}.png")
     except Exception:

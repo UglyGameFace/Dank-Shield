@@ -626,6 +626,7 @@ async def _studio_embed(member: discord.Member) -> discord.Embed:
             f"**Server branding:** {'Shown' if effective_privacy.get('show_server_branding', True) else 'Hidden'}\n"
             f"**Profile tags:** {'Shown' if effective_privacy.get('show_profile_tags', True) else 'Hidden'}\n"
             f"**Dates:** {'Shown' if effective_privacy.get('show_account_dates', True) else 'Hidden'}\n"
+            f"**Level & XP:** {'Shown' if effective_privacy.get('show_level', True) else 'Hidden'}\n"
             f"**Platforms:** {shared} shared"
         ),
         inline=True,

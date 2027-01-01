@@ -19,7 +19,7 @@ PROFILE_USER_TABLE = "dank_profile_users"
 PROFILE_GUILD_SETTINGS_TABLE = "dank_profile_guild_settings"
 LIVE_CARD_STATE_TABLE = "dank_live_profile_cards"
 
-PROFILE_FIELDS = frozenset({"server_roles", "profile_tags", "account_dates", "platforms"})
+PROFILE_FIELDS = frozenset({"server_roles", "profile_tags", "account_dates", "platforms", "level"})
 DEFAULT_PROFILE_PREFERENCES: dict[str, bool] = {
     # Signatures are opt-in. Missing/legacy rows remain off until the member enables them.
     "live_cards_enabled": False,
@@ -29,6 +29,9 @@ DEFAULT_PROFILE_PREFERENCES: dict[str, bool] = {
     "show_profile_tags": True,
     "show_account_dates": True,
     "show_platforms": True,
+    # Level/XP is earned in-server and non-sensitive, so it defaults on like
+    # tags/dates/platforms (unlike server roles above).
+    "show_level": True,
     # The server icon/name panel is independently optional.
     "show_server_branding": True,
 }

@@ -19,6 +19,7 @@ _FIELD_LABELS = {
     "profile_tags": "Profile tags",
     "account_dates": "Account dates",
     "platforms": "Shared platforms",
+    "level": "Level & XP",
 }
 
 
@@ -115,7 +116,7 @@ class _FieldToggleButton(discord.ui.Button):
         label = _FIELD_LABELS[field_key]
         super().__init__(
             label=f"{label}: {'Allowed' if allowed else 'Hidden'}",
-            emoji={"server_roles": "🏷️", "profile_tags": "🎭", "account_dates": "📅", "platforms": "🔗"}[field_key],
+            emoji={"server_roles": "🏷️", "profile_tags": "🎭", "account_dates": "📅", "platforms": "🔗", "level": "⭐"}[field_key],
             style=discord.ButtonStyle.success if allowed else discord.ButtonStyle.secondary,
             custom_id=f"dank_setup_profile_cards:field:{field_key}",
             row=2,
