@@ -27,6 +27,7 @@ from .economy_service import (
     StoreItem,
     buy_item,
     credit_balance,
+    restock_item,
 )
 from .leveling_runtime import role_grant_blocker
 
@@ -51,10 +52,14 @@ async def buy_store_item(guild: Any, member: Any, item: StoreItem, *, currency_n
                 "role_blocked",
                 f"Can't buy **{item.name}** right now: {blocker}. Nothing was charged.",
             )
+    if item.sold_out:
+        return "sold_out", f"**{item.name}** is sold out. Nothing was charged."
     try:
         result = await buy_item(int(guild.id), int(member.id), item)
     except EconomyUnavailable:
         return "unavailable", "Economy storage is not ready yet, so nothing was charged."
+    if result.status == "sold_out":
+        return "sold_out", f"**{item.name}** just sold out. Nothing was charged."
     if result.status != "ok":
         return (
             "insufficient",
@@ -71,6 +76,7 @@ async def buy_store_item(guild: Any, member: Any, item: StoreItem, *, currency_n
             )
             try:
                 await credit_balance(int(guild.id), int(member.id), int(item.price))
+                await restock_item(int(guild.id), int(item.item_id))
             except EconomyUnavailable:
                 logger.warning("economy buy refund failed guild=%s user=%s item=%s", guild.id, member.id, item.item_id)
             return (

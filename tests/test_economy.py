@@ -115,7 +115,7 @@ class FakeCursor:
         return self._all
 
     def _row(self, guild, user):
-        return self.state["balances"].setdefault((guild, user), {"balance": 0, "last_pay_at": None, "last_daily_day": None})
+        return self.state["balances"].setdefault((guild, user), {"balance": 0, "last_pay_at": None, "last_daily_day": None, "last_weekly_day": None, "last_work_at": None})
 
     def execute(self, sql, params=()):
         q = " ".join(str(sql).lower().split())
@@ -134,17 +134,31 @@ class FakeCursor:
             row["balance"] += params[2]
             self._one = (row["balance"],)
         elif q.startswith("insert into public.dank_economy_store_items"):
-            guild, name, price, role_id, created_by = params
+            guild, name, price, role_id, created_by, description, stock = params
             item_id = self.state["next_item_id"]
             self.state["next_item_id"] += 1
-            row = (item_id, guild, name, price, role_id, created_by)
+            row = (item_id, guild, name, price, role_id, created_by, description, stock)
             self.state["items"][item_id] = row
             self._one = row
+        elif "stock = stock - 1" in q:
+            guild, item_id = params
+            old = self.state["items"].get(item_id)
+            if old and old[1] == guild and (old[7] is None or old[7] > 0):
+                new_stock = None if old[7] is None else old[7] - 1
+                self.state["items"][item_id] = (*old[:7], new_stock)
+                self._one = (item_id,)
+                self.rowcount = 1
+        elif "stock = stock + 1" in q:
+            guild, item_id = params
+            old = self.state["items"].get(item_id)
+            if old and old[1] == guild and old[7] is not None:
+                self.state["items"][item_id] = (*old[:7], old[7] + 1)
+                self.rowcount = 1
         elif q.startswith("update public.dank_economy_store_items"):
-            name, price, role_id, guild, item_id = params
+            name, price, role_id, description, stock, guild, item_id = params
             old = self.state["items"].get(item_id)
             if old and old[1] == guild:
-                self.state["items"][item_id] = (item_id, guild, name, price, role_id, old[5])
+                self.state["items"][item_id] = (item_id, guild, name, price, role_id, old[5], description, stock)
                 self._one = self.state["items"][item_id]
         elif q.startswith("delete from public.dank_economy_store_items"):
             guild, item_id = params
@@ -171,6 +185,20 @@ class FakeCursor:
                 row["balance"] += amount
                 row["last_daily_day"] = day
                 self._one = (row["balance"],)
+        elif q.startswith("update public.dank_economy_balances") and "last_weekly_day = %s" in q:
+            amount, day, guild, user, cutoff = params
+            row = self._row(guild, user)
+            if row["last_weekly_day"] is None or row["last_weekly_day"] <= cutoff:
+                row["balance"] += amount
+                row["last_weekly_day"] = day
+                self._one = (row["balance"],)
+        elif q.startswith("update public.dank_economy_balances") and "last_work_at = %s" in q:
+            amount, when, guild, user, cutoff = params
+            row = self._row(guild, user)
+            if row["last_work_at"] is None or row["last_work_at"] <= cutoff:
+                row["balance"] += amount
+                row["last_work_at"] = when
+                self._one = (row["balance"],)
         elif q.startswith("update public.dank_economy_balances") and "balance >= %s" in q and "balance + %s" in q:
             delta, guild, user, need = params
             row = self._row(guild, user)
@@ -190,13 +218,25 @@ class FakeCursor:
             self._one = (row["balance"],)
         elif q.startswith("select balance, last_pay_at, last_daily_day"):
             row = self.state["balances"].get((params[0], params[1]))
-            self._one = (row["balance"], row["last_pay_at"], row["last_daily_day"]) if row else None
+            self._one = (row["balance"], row["last_pay_at"], row["last_daily_day"], row["last_weekly_day"], row["last_work_at"]) if row else None
         elif q.startswith("select balance, last_pay_at"):
             row = self.state["balances"].get((params[0], params[1]))
             self._one = (row["balance"], row["last_pay_at"]) if row else None
+        elif q.startswith("select balance, last_work_at"):
+            row = self.state["balances"].get((params[0], params[1]))
+            self._one = (row["balance"], row["last_work_at"]) if row else None
         elif q.startswith("select balance from"):
             row = self.state["balances"].get((params[0], params[1]))
             self._one = (row["balance"],) if row else None
+        elif q.startswith("select user_id, balance from"):
+            rows = [(u, r["balance"]) for (g, u), r in self.state["balances"].items() if g == params[0]]
+            rows.sort(key=lambda t: (-t[1], t[0]))
+            self._all = rows[:params[1]]
+        elif q.startswith("select count(*)"):
+            self._one = (sum(1 for (g, _u), r in self.state["balances"].items() if g == params[0] and r["balance"] > params[1]),)
+        elif q.startswith("select actor_id") and "actor_id=%s" in q:
+            guild, user = params[0], params[1]
+            self._all = [(a["actor_id"], a["target_id"], a["amount"], a["kind"], NOW) for a in self.state["audit"] if a["actor_id"] == user or a["target_id"] == user]
         elif q.startswith("select actor_id"):
             self._all = [(a["actor_id"], a["target_id"], a["amount"], a["kind"], NOW) for a in self.state["audit"]]
         else:  # pragma: no cover - a new SQL shape must extend the fake on purpose
@@ -225,7 +265,7 @@ def db(monkeypatch):
 
 
 def _seed(db, guild, user, balance):
-    db["balances"][(guild, user)] = {"balance": balance, "last_pay_at": None, "last_daily_day": None}
+    db["balances"][(guild, user)] = {"balance": balance, "last_pay_at": None, "last_daily_day": None, "last_weekly_day": None, "last_work_at": None}
 
 
 # --- balances / atomicity ---------------------------------------------------------
@@ -291,7 +331,7 @@ def test_adjust_add_remove_and_audit_entry(db):
 
 def test_buy_sync_insufficient_and_success(db):
     _seed(db, 111, 5, 30)
-    item = svc.StoreItem(item_id=1, guild_id=111, name="Hat", price=50)
+    item = svc._create_item_sync(111, 42, "Hat", 50, 0)  # a real store row (unlimited stock)
     poor = svc._buy_sync(111, 5, item)
     assert poor.status == "insufficient" and db["balances"][(111, 5)]["balance"] == 30
     svc._adjust_sync(111, 42, 5, 50)
@@ -493,9 +533,14 @@ def test_buy_grant_failure_refunds(buy_store):
 def test_panel_views_within_mobile_button_limit():
     from stoney_verify.commands_ext.public_economy import EconomyPanelView, StoreManagerView
     main = EconomyPanelView(owner_id=1)
-    assert 0 < len(main.children) <= 9
+    assert 0 < len(main.children) <= 25  # Discord's hard per-message component limit
+    rows = {}
+    for child in main.children:
+        rows.setdefault(child.row, 0)
+        rows[child.row] += 1
+    assert all(count <= 5 for count in rows.values())  # Discord's per-row limit
     manager = StoreManagerView(owner_id=1)
-    assert 0 < len(manager.children) <= 9
+    assert 0 < len(manager.children) <= 25
 
 
 def test_panel_embed_states_rules_and_balance(monkeypatch):
@@ -627,3 +672,355 @@ def test_debits_use_atomic_balance_guards():
     assert "balance >= %s" in buy_src
     assert "last_daily_day is null or last_daily_day < %s" in daily_src
     assert '_audit(cur, guild_id, actor_id, target_id' in adjust_src and '"adjust"' in adjust_src
+
+
+# --- expansion: settings, weekly, work, gambling, stock, leaderboard, history ------
+
+def test_settings_expansion_defaults_and_round_trip():
+    s = svc.parse_settings(None)
+    assert s.weekly_amount == 700 and s.work_min_amount == 30 and s.work_max_amount == 100
+    assert s.work_cooldown_seconds == 3600 and s.gambling_enabled is True and s.max_bet == 500
+    assert svc.parse_settings(svc.settings_payload(s)) == s
+    off = svc.parse_settings({"gambling_enabled": False})
+    assert off.gambling_enabled is False
+    assert svc.parse_settings(svc.settings_payload(off)) == off
+    # Old payloads (pre-expansion keys only) still parse to the defaults.
+    old = svc.parse_settings({"enabled": True, "daily_amount": 100})
+    assert old.weekly_amount == 700 and old.max_bet == 500
+
+
+def test_weekly_once_per_seven_days(db):
+    first = svc._claim_weekly_sync(111, 7, 700, DAY)
+    second = svc._claim_weekly_sync(111, 7, 700, DAY + timedelta(days=6))
+    third = svc._claim_weekly_sync(111, 7, 700, DAY + timedelta(days=7))
+    assert first.status == "claimed" and first.balance == 700
+    assert second.status == "already_claimed" and second.balance == 700
+    assert third.status == "claimed" and third.balance == 1400
+    assert [a["kind"] for a in db["audit"]] == ["weekly", "weekly"]
+    assert svc.weekly_ready(DAY, DAY + timedelta(days=6)) is False
+    assert svc.weekly_ready(DAY, DAY + timedelta(days=7)) is True
+    assert svc.weekly_next_day(DAY) == DAY + timedelta(days=7)
+
+
+def test_work_cooldown_blocks_double_claim(db):
+    first = svc._claim_work_sync(111, 7, 50, now=NOW, cooldown_seconds=3600)
+    second = svc._claim_work_sync(111, 7, 50, now=NOW + timedelta(minutes=30), cooldown_seconds=3600)
+    third = svc._claim_work_sync(111, 7, 50, now=NOW + timedelta(hours=1, seconds=1), cooldown_seconds=3600)
+    assert first.status == "worked" and first.balance == 50 and first.amount == 50
+    assert second.status == "cooldown" and second.balance == 50
+    assert second.ready_at == NOW + timedelta(hours=1)
+    assert third.status == "worked" and third.balance == 100
+    assert [a["kind"] for a in db["audit"]] == ["work", "work"]
+
+
+def test_coinflip_win_and_loss_accounting(db):
+    _seed(db, 111, 5, 100)
+    win = asyncio.run(svc.coinflip(111, 5, 40, True))
+    assert win.status == "ok" and win.payout == 80 and win.balance == 140
+    loss = asyncio.run(svc.coinflip(111, 5, 40, False))
+    assert loss.status == "ok" and loss.payout == 0 and loss.balance == 100
+    assert db["audit"][-2]["kind"] == "coinflip" and db["audit"][-2]["amount"] == 40  # net
+    assert db["audit"][-1]["kind"] == "coinflip" and db["audit"][-1]["amount"] == -40
+    assert svc.coinflip_won("heads", "heads") is True
+    assert svc.coinflip_won("tails", "heads") is False
+
+
+def test_gamble_bet_over_balance_rejected_and_never_negative(db):
+    _seed(db, 111, 5, 30)
+    result = asyncio.run(svc.coinflip(111, 5, 40, True))
+    assert result.status == "insufficient" and result.balance == 30
+    assert db["balances"][(111, 5)]["balance"] == 30
+    assert db["audit"] == []
+
+
+def test_slots_payout_table_and_house_edge():
+    assert svc.slots_payout(100, ("🍒", "🍒", "🍒")) == 600
+    assert svc.slots_payout(100, ("💎", "💎", "💎")) == 10_000
+    assert svc.slots_payout(100, ("🍋", "🍋", "🍒")) == 50  # pair returns half
+    assert svc.slots_payout(100, ("🍋", "🍒", "🍋")) == 50
+    assert svc.slots_payout(100, ("🍒", "🍋", "🍇")) == 0
+    ev = svc.slots_expected_return()
+    # Computed from the weights: 0.67275 (three-of-a-kind) + 0.279 (pairs).
+    assert abs(ev - 0.95175) < 1e-9
+    assert 0.90 < ev < 1.0  # a real house edge, and not a rip-off
+
+
+def test_slots_settlement_through_service(db):
+    _seed(db, 111, 5, 100)
+    win = asyncio.run(svc.play_slots(111, 5, 10, ("⭐", "⭐", "⭐")))
+    assert win.status == "ok" and win.payout == 400 and win.balance == 490
+    pair = asyncio.run(svc.play_slots(111, 5, 10, ("🍇", "🍇", "🍒")))
+    assert pair.payout == 5 and pair.balance == 485
+    loss = asyncio.run(svc.play_slots(111, 5, 10, ("🍒", "🍋", "🍇")))
+    assert loss.payout == 0 and loss.balance == 475
+    assert db["balances"][(111, 5)]["balance"] == 475  # never negative, adds up
+
+
+def test_parse_bet_enforces_max_bet():
+    import stoney_verify.commands_ext.public_economy as panel
+    settings = svc.EconomySettings(max_bet=500)
+    assert panel._parse_bet("500", settings) == (500, None)
+    bet, error = panel._parse_bet("501", settings)
+    assert bet is None and "biggest bet" in error
+    assert panel._parse_bet("x", settings)[0] is None
+    assert panel._parse_bet("0", settings)[0] is None
+
+
+def test_gambling_buttons_disabled_when_gambling_off():
+    from stoney_verify.commands_ext.public_economy import EconomyPanelView
+    view = EconomyPanelView(owner_id=1, settings=svc.EconomySettings(enabled=True, gambling_enabled=False))
+    by_label = {c.label: c for c in view.children}
+    assert by_label["Coinflip"].disabled is True and by_label["Slots"].disabled is True
+    assert by_label["Claim Daily"].disabled is False
+    off_view = EconomyPanelView(owner_id=1, settings=svc.EconomySettings(enabled=False))
+    by_label = {c.label: c for c in off_view.children}
+    assert by_label["Claim Daily"].disabled is True and by_label["Pay a Member"].disabled is True
+    assert by_label["Leaderboard"].disabled is False  # reading is fine while off
+
+
+def test_store_stock_decrements_and_sells_out(db):
+    _seed(db, 111, 5, 1000)
+    item = svc._create_item_sync(111, 42, "Rare Hat", 50, 0, "A very rare hat", 2)
+    assert item.description == "A very rare hat" and item.stock == 2 and item.sold_out is False
+    first = svc._buy_sync(111, 5, item)
+    assert first.status == "ok"
+    after_one = svc._get_item_sync(111, item.item_id)
+    assert after_one.stock == 1
+    second = svc._buy_sync(111, 5, after_one)
+    assert second.status == "ok"
+    after_two = svc._get_item_sync(111, item.item_id)
+    assert after_two.stock == 0 and after_two.sold_out is True
+    third = svc._buy_sync(111, 5, after_two)
+    assert third.status == "sold_out"
+    assert db["balances"][(111, 5)]["balance"] == 900  # only two buys charged
+
+
+def test_buy_insufficient_restores_stock(db):
+    _seed(db, 111, 5, 30)
+    item = svc._create_item_sync(111, 42, "Pricey Hat", 50, 0, "", 3)
+    result = svc._buy_sync(111, 5, item)
+    assert result.status == "insufficient"
+    assert svc._get_item_sync(111, item.item_id).stock == 3  # stock went back
+    assert db["balances"][(111, 5)]["balance"] == 30
+
+
+def test_restock_puts_one_back(db):
+    item = svc._create_item_sync(111, 42, "Hat", 50, 0, "", 1)
+    _seed(db, 111, 5, 100)
+    assert svc._buy_sync(111, 5, item).status == "ok"
+    assert svc._get_item_sync(111, item.item_id).stock == 0
+    assert asyncio.run(svc.restock_item(111, item.item_id)) is True
+    assert svc._get_item_sync(111, item.item_id).stock == 1
+
+
+def test_parse_stock_rules():
+    assert svc.parse_stock("") == (True, None)
+    assert svc.parse_stock("5") == (True, 5)
+    assert svc.parse_stock("0") == (True, 0)
+    assert svc.parse_stock("-1") == (False, None)
+    assert svc.parse_stock("many") == (False, None)
+    assert svc.clean_item_description("  hello   world ") == "hello world"
+
+
+def test_leaderboard_ordering_and_rank(db):
+    _seed(db, 111, 1, 50)
+    _seed(db, 111, 2, 500)
+    _seed(db, 111, 3, 200)
+    _seed(db, 222, 9, 9999)  # another guild never leaks in
+    rows, rank, mine = svc._leaderboard_sync(111, 3)
+    assert rows == [(2, 500), (3, 200), (1, 50)]
+    assert rank == 2 and mine == 200
+    rows, rank, mine = svc._leaderboard_sync(111, 77)
+    assert rank is None and mine == 0
+
+
+def test_member_audit_filters_to_the_member(db):
+    _seed(db, 111, 1, 100)
+    svc._transfer_sync(111, 1, 2, 40, cooldown_seconds=0, now=NOW)
+    svc._claim_daily_sync(111, 3, 100, DAY)
+    mine = svc._list_member_audit_sync(111, 2)
+    assert len(mine) == 1 and mine[0]["kind"] == "pay" and mine[0]["target_id"] == 2
+    other = svc._list_member_audit_sync(111, 3)
+    assert len(other) == 1 and other[0]["kind"] == "daily"
+    everyone = svc._list_audit_sync(111)
+    assert len(everyone) == 2
+
+
+def test_expansion_migration_is_additive_and_idempotent():
+    from pathlib import Path
+    sql = (Path(__file__).resolve().parents[1] / "postgres/migrations/202701010001_economy_expansion.sql").read_text("utf-8")
+    assert "add column if not exists last_weekly_day" in sql
+    assert "add column if not exists last_work_at" in sql
+    assert "add column if not exists description" in sql
+    assert "add column if not exists stock" in sql
+    body = "\n".join(line for line in sql.splitlines() if not line.strip().startswith("--")).lower()
+    assert "drop table" not in body and "delete from" not in body
+
+
+# --- panel: in-place refresh (the 2027-01-01 defect) --------------------------------
+
+class _FakeResponse:
+    def __init__(self):
+        from unittest.mock import AsyncMock
+        self.edit_message = AsyncMock()
+        self.send_message = AsyncMock()
+        self.send_modal = AsyncMock()
+        self._done = False
+
+    def is_done(self):
+        return self._done
+
+
+class _FakePanelMessage:
+    def __init__(self):
+        from unittest.mock import AsyncMock
+        self.edit = AsyncMock()
+
+
+def _panel_interaction(*, user_id=8, manager=True):
+    from unittest.mock import AsyncMock
+    guild = SimpleNamespace(
+        id=111, name="G",
+        get_role=lambda rid: None,
+        get_member=lambda uid: SimpleNamespace(id=uid, display_name=f"Member {uid}", bot=False),
+    )
+    return SimpleNamespace(
+        guild=guild,
+        user=SimpleNamespace(id=user_id),
+        message=_FakePanelMessage(),
+        response=_FakeResponse(),
+        followup=SimpleNamespace(send=AsyncMock()),
+    )
+
+
+def _patch_panel_data(monkeypatch, *, enabled=True, balance=0, claimed_today=False, gambling=True):
+    import stoney_verify.commands_ext.public_economy as panel
+    store = {"config": {"economy_settings_v1": {
+        "enabled": enabled, "currency_name": "coins", "daily_amount": 100,
+        "weekly_amount": 700, "gambling_enabled": gambling,
+    }}}
+
+    async def fake_get_config(guild_id):
+        return store["config"]
+
+    async def fake_upsert(guild_id, payload):
+        store["config"].update(payload)
+
+    state = {"balance": balance}
+
+    async def fake_account(guild_id, user_id):
+        return svc.Account(
+            balance=state["balance"],
+            last_daily_day=date.today() if claimed_today else None,
+        )
+
+    async def fake_items(guild_id, limit=100):
+        return []
+
+    monkeypatch.setattr(panel, "get_guild_config", fake_get_config)
+    monkeypatch.setattr(panel, "upsert_guild_config", fake_upsert)
+    monkeypatch.setattr(panel, "get_account", fake_account)
+    monkeypatch.setattr(panel, "list_items", fake_items)
+    monkeypatch.setattr(panel, "interaction_has_manage_guild_authority", lambda interaction: manager_flag["value"])
+    manager_flag = {"value": True}
+    return panel, store, state
+
+
+manager_flag = {"value": True}
+
+
+def test_toggle_edits_the_same_panel_message(monkeypatch):
+    panel, store, _state = _patch_panel_data(monkeypatch, enabled=False)
+    view = panel.EconomyPanelView(owner_id=8, settings=svc.EconomySettings(enabled=False))
+    interaction = _panel_interaction()
+    asyncio.run(view.toggle_button(interaction))
+    # Edited in place — and NO new panel message was sent.
+    interaction.response.edit_message.assert_awaited_once()
+    interaction.response.send_message.assert_not_awaited()
+    interaction.followup.send.assert_not_awaited()
+    kwargs = interaction.response.edit_message.await_args.kwargs
+    fields = {f.name: f.value for f in kwargs["embed"].fields}
+    assert fields["Economy is"] == "On ✅"
+    assert "now **on**" in kwargs["content"]
+    assert store["config"]["economy_settings_v1"]["enabled"] is True
+
+
+def test_daily_claim_refreshes_balance_in_place(monkeypatch):
+    panel, _store, state = _patch_panel_data(monkeypatch, enabled=True, balance=0)
+    state["claimed"] = False
+
+    async def fake_claim(guild_id, user_id, amount):
+        state["balance"] += amount
+        state["claimed"] = True
+        return svc.DailyResult("claimed", state["balance"])
+
+    async def fake_account(guild_id, user_id):
+        from datetime import datetime as _dt, timezone as _tz
+        return svc.Account(
+            balance=state["balance"],
+            last_daily_day=svc.server_day(_dt.now(_tz.utc)) if state["claimed"] else None,
+        )
+
+    monkeypatch.setattr(panel, "claim_daily", fake_claim)
+    monkeypatch.setattr(panel, "get_account", fake_account)
+    view = panel.EconomyPanelView(owner_id=8, settings=svc.EconomySettings(enabled=True))
+    interaction = _panel_interaction()
+    asyncio.run(view.daily_button(interaction))
+    interaction.response.edit_message.assert_awaited_once()
+    interaction.response.send_message.assert_not_awaited()
+    kwargs = interaction.response.edit_message.await_args.kwargs
+    fields = {f.name: f.value for f in kwargs["embed"].fields}
+    assert "100 coins" in fields["Your balance"]  # the NEW balance, on the same panel
+    assert "Already claimed today" in fields["Your balance"]
+    assert "+100" in kwargs["content"]
+
+
+def test_buy_pick_buys_and_refreshes_store_in_place(monkeypatch):
+    panel, _store, _state = _patch_panel_data(monkeypatch, enabled=True, balance=500)
+    item = svc.StoreItem(item_id=1, guild_id=111, name="Hat", price=40)
+
+    async def fake_items(guild_id, limit=100):
+        return [item]
+
+    async def fake_buy(guild, member, bought, currency_name="coins"):
+        return "bought", "✅ You bought **Hat** for 40 coins. Your new balance is 460 coins."
+
+    monkeypatch.setattr(panel, "list_items", fake_items)
+    monkeypatch.setattr(panel, "buy_store_item", fake_buy)
+    handle = panel._BackView(owner_id=8, back_mode="store")
+    view = panel._item_pick_view(
+        owner_id=8, action="buy", items=[item],
+        settings=svc.EconomySettings(enabled=True), back_mode="store", handle=handle,
+    )
+    interaction = _panel_interaction()
+    asyncio.run(view.handle_pick(interaction, "1"))
+    interaction.response.edit_message.assert_awaited_once()
+    interaction.response.send_message.assert_not_awaited()
+    kwargs = interaction.response.edit_message.await_args.kwargs
+    assert kwargs["embed"].title == "🛒 Store"  # landed back on the store, in place
+    assert "You bought" in kwargs["content"]
+
+
+def test_modal_submit_edits_the_panel_message_it_came_from(monkeypatch):
+    panel, _store, _state = _patch_panel_data(monkeypatch, enabled=True, balance=100)
+
+    async def fake_transfer(guild_id, sender_id, target_id, amount, *, cooldown_seconds=60, now=None):
+        return svc.TransferResult("ok", sender_balance=50, target_balance=amount)
+
+    monkeypatch.setattr(panel, "transfer", fake_transfer)
+    view = panel.EconomyPanelView(owner_id=8, settings=svc.EconomySettings(enabled=True))
+    panel_message = _FakePanelMessage()
+    view.message = panel_message
+    target = SimpleNamespace(id=2, display_name="Buddy", bot=False)
+    modal = panel.PayAmountModal(owner_id=8, panel_view=view, target=target)
+    modal.amount._value = "50"
+    interaction = _panel_interaction()
+    interaction.message = None  # modal submits carry no message of their own
+    asyncio.run(modal.on_submit(interaction))
+    # The ORIGINAL panel message was edited with the fresh panel…
+    panel_message.edit.assert_awaited_once()
+    kwargs = panel_message.edit.await_args.kwargs
+    assert kwargs["embed"].title == "💰 Economy & Store"
+    assert "You paid" in kwargs["content"]
+    # …and the modal itself only got a one-line acknowledgement.
+    interaction.response.send_message.assert_awaited_once()
