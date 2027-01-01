@@ -18,6 +18,12 @@ from PIL import Image, ImageDraw, ImageFilter, ImageOps
 
 from . import profile_signature_renderer as _legacy
 from .profile_card_service import PLATFORM_SPECS, platform_entry_mode
+from .unicode_font_fallback import (
+    FontRun,
+    load_font as _load_fallback_font,
+    measure_text as _measure_fallback_text,
+    resolve_font_runs as _resolve_font_runs,
+)
 from .welcome_card_typography_engine import (
     CUSTOM_FONT_STYLE_KEY,
     FONT_STYLES,
@@ -122,8 +128,54 @@ def _mix(a: tuple[int, int, int], b: tuple[int, int, int], amount: float) -> tup
     return tuple(int(round(x + (y - x) * amount)) for x, y in zip(a, b))
 
 
+# Source stack (primary family paths, bold, custom font bytes) for every font
+# minted through ``_font`` below, keyed by the font object.  ``_draw_rich``
+# uses it to route each grapheme through the Unicode font fallback engine —
+# the same mechanism the welcome/exit cards and the bounded name tile use —
+# instead of trusting the single primary face to cover styled display names
+# (e.g. mathematical fraktur, which DejaVu lacks and STIX Two Math covers).
+_FONT_SOURCE_INFO: dict[int, tuple[tuple[str, ...], bool, Optional[bytes]]] = {}
+
+
 def _font(size: int, *, style_key: str = "clean", custom_font: Optional[bytes] = None, regular: bool = False):
-    return _legacy._font(size, style_key=style_key, custom_font=custom_font, regular=regular)
+    font = _legacy._font(size, style_key=style_key, custom_font=custom_font, regular=regular)
+    try:
+        style = FONT_STYLES.get(style_key) or FONT_STYLES.get("clean") or next(iter(FONT_STYLES.values()))
+        families = _legacy._REGULAR_FONT_FAMILIES if regular else _legacy._FONT_FAMILIES
+        paths = tuple(families.get(style.family, families["sans"]))
+        custom_bytes = (
+            bytes(custom_font)
+            if custom_font and style_key == CUSTOM_FONT_STYLE_KEY
+            else None
+        )
+        if len(_FONT_SOURCE_INFO) > 1024:
+            _FONT_SOURCE_INFO.clear()
+        _FONT_SOURCE_INFO[id(font)] = (paths, not regular, custom_bytes)
+    except Exception:
+        pass
+    return font
+
+
+def _fallback_runs(text: str, font: Any) -> tuple[FontRun, ...]:
+    """Resolve ``text`` to coverage-checked font runs for a ``_font`` face.
+
+    Returns an empty tuple when the font did not come from ``_font`` or the
+    fallback engine cannot run, leaving the caller on its legacy path.
+    """
+
+    info = _FONT_SOURCE_INFO.get(id(font))
+    if info is None:
+        return ()
+    paths, bold, custom_bytes = info
+    try:
+        return _resolve_font_runs(
+            text,
+            primary_paths=paths,
+            bold=bold,
+            custom_font_bytes=custom_bytes,
+        )
+    except Exception:
+        return ()
 
 
 def _avatar_image(payload: bytes, size: tuple[int, int]) -> Optional[Image.Image]:
@@ -466,6 +518,41 @@ def _rich_width(draw: ImageDraw.ImageDraw, text: str, font: Any, assets: Mapping
     return width
 
 
+def _rich_width_fallback(draw: ImageDraw.ImageDraw, text: str, font: Any, assets: Mapping[str, bytes], emoji_size: int) -> int:
+    """``_rich_width`` measured with the faces ``_draw_rich`` will really use.
+
+    Text tokens are measured through the Unicode fallback engine so styled
+    names are fitted against their covering face's metrics, not DejaVu's
+    .notdef box widths.
+    """
+
+    width = 0
+    info = _FONT_SOURCE_INFO.get(id(font))
+    for token, is_emoji in _emoji_tokens(text):
+        if is_emoji:
+            width += emoji_size
+        elif token:
+            if info is None:
+                box = draw.textbbox((0, 0), token, font=font)
+                width += box[2] - box[0]
+            else:
+                paths, bold, custom_bytes = info
+                size = int(getattr(font, "size", emoji_size) or emoji_size)
+                measured = _measure_fallback_text(
+                    token,
+                    size=size,
+                    primary_paths=paths,
+                    bold=bold,
+                    custom_font_bytes=custom_bytes,
+                )
+                if measured > 0:
+                    width += measured
+                else:
+                    box = draw.textbbox((0, 0), token, font=font)
+                    width += box[2] - box[0]
+    return width
+
+
 def _fit(draw: ImageDraw.ImageDraw, value: Any, font: Any, max_width: int, assets: Mapping[str, bytes], emoji_size: int, limit: int = 160) -> str:
     clean = _safe(value, limit)
     if _rich_width(draw, clean, font, assets, emoji_size) <= max_width:
@@ -572,6 +659,7 @@ def _draw_complete(
 
 def _draw_rich(image: Image.Image, draw: ImageDraw.ImageDraw, xy: tuple[int, int], text: str, *, font: Any, fill: tuple[int, int, int, int], assets: Mapping[str, bytes], emoji_size: int) -> int:
     x, y = xy
+    run_fonts: dict[tuple[str, int], Any] = {}
     for token, is_emoji in _emoji_tokens(text):
         if is_emoji:
             payload = assets.get(token, b"")
@@ -588,6 +676,24 @@ def _draw_rich(image: Image.Image, draw: ImageDraw.ImageDraw, xy: tuple[int, int
             cy = y + emoji_size // 2
             draw.ellipse((x + 2, cy - radius, x + 2 + radius * 2, cy + radius), fill=fill)
             x += emoji_size
+            continue
+        runs = _fallback_runs(token, font)
+        if runs:
+            # Draw each run with a face that actually covers its graphemes;
+            # the primary face alone tofu-boxes styled Unicode names.
+            size = int(getattr(font, "size", emoji_size) or emoji_size)
+            for run in runs:
+                cache_key = (run.source.key, size)
+                run_font = run_fonts.get(cache_key)
+                if run_font is None:
+                    try:
+                        run_font = _load_fallback_font(run.source, size)
+                    except Exception:
+                        run_font = font
+                    run_fonts[cache_key] = run_font
+                draw.text((x, y), run.text, font=run_font, fill=fill)
+                box = draw.textbbox((0, 0), run.text, font=run_font)
+                x += box[2] - box[0]
             continue
         draw.text((x, y), token, font=font, fill=fill)
         box = draw.textbbox((0, 0), token, font=font)
@@ -748,13 +854,13 @@ def _single_line_emoji_name_tile(
     for attempt in range(spec.name_size, min_size - 1, -2):
         font = _font(attempt, style_key=style_key, custom_font=custom_font_bytes)
         emoji_size = max(15, int(attempt * 0.84))
-        if _rich_width(probe, name, font, assets, emoji_size) + 12 <= max_width:
+        if _rich_width_fallback(probe, name, font, assets, emoji_size) + 12 <= max_width:
             size = attempt
             break
 
     font = _font(size, style_key=style_key, custom_font=custom_font_bytes)
     emoji_size = max(15, int(size * 0.84))
-    rendered_width = max(1, _rich_width(probe, name, font, assets, emoji_size) + 12)
+    rendered_width = max(1, _rich_width_fallback(probe, name, font, assets, emoji_size) + 12)
     # Allocate the measured complete line before any downscaling, so even
     # multiple emoji ZWJ sequences cannot be accidentally clipped mid-token.
     full = Image.new("RGBA", (rendered_width, max_height), (0, 0, 0, 0))
