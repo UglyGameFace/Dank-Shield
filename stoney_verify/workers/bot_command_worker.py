@@ -2584,6 +2584,89 @@ async def execute_command(cmd: Dict[str, Any]):
         actor_id = _safe_int(cmd.get("requested_by")) or _safe_int(payload.get("actor_id"))
         return await create_giveaway_from_dashboard(bot, guild, params, actor_id)
 
+    # --------------------------------------------------------------
+    # Verification + backups (dashboard revamp Slice 6). Verification
+    # config lived only in the Discord setup panels and backups had
+    # no dashboard surface at all. Reads and writes go through the
+    # bot: verification saves run the bot's own savers/parsers and
+    # verify every patched field on read-back; staff decisions call
+    # the same service functions the Discord staff panel calls, with
+    # the token resolved bot-side (it never leaves the bot); backup
+    # restores follow the engine's plan-first flow — the dry-run
+    # plan command changes nothing, and execute rebuilds the plan
+    # and runs the engine's own apply (preflight + pre-restore
+    # safety backup included).
+    # --------------------------------------------------------------
+    if action == "verification_snapshot":
+        from ..verification_dashboard import build_verification_snapshot
+
+        return await build_verification_snapshot(guild, _safe_int(payload.get("limit"), 10))
+
+    if action == "verification_update_settings":
+        from ..verification_dashboard import apply_verification_settings
+
+        settings_patch = payload.get("settings")
+        if not isinstance(settings_patch, dict):
+            raise RuntimeError("verification_update_settings requires payload.settings object")
+        return await apply_verification_settings(guild, settings_patch)
+
+    if action == "verification_decide":
+        from ..verification_dashboard import decide_verification
+
+        actor_id = _safe_int(cmd.get("requested_by")) or _safe_int(payload.get("actor_id"))
+        return await decide_verification(
+            guild,
+            user_id=payload.get("user_id"),
+            decision=payload.get("decision"),
+            staff_id=actor_id,
+        )
+
+    if action == "backups_snapshot":
+        from ..backups_dashboard import build_backups_snapshot
+
+        return await build_backups_snapshot(guild, _safe_int(payload.get("limit"), 10))
+
+    if action == "backups_update_schedule":
+        from ..backups_dashboard import apply_backup_schedule
+
+        schedule_patch = payload.get("schedule")
+        if not isinstance(schedule_patch, dict):
+            raise RuntimeError("backups_update_schedule requires payload.schedule object")
+        return await apply_backup_schedule(guild, schedule_patch)
+
+    if action == "backup_create":
+        from ..backups_dashboard import create_backup_now
+
+        actor_id = _safe_int(cmd.get("requested_by")) or _safe_int(payload.get("actor_id"))
+        return await create_backup_now(bot, guild, actor_id)
+
+    if action == "backup_restore_plan":
+        from ..backups_dashboard import plan_backup_restore
+
+        return await plan_backup_restore(guild, payload.get("backup_id"))
+
+    if action == "backup_restore_execute":
+        from ..backups_dashboard import execute_backup_restore
+
+        actor_id = _safe_int(cmd.get("requested_by")) or _safe_int(payload.get("actor_id"))
+        return await execute_backup_restore(
+            bot,
+            guild,
+            payload.get("backup_id"),
+            actor_id=actor_id,
+            delete_confirmed=payload.get("delete_confirmed") is True,
+        )
+
+    if action == "backup_set_pinned":
+        from ..backups_dashboard import set_backup_pinned
+
+        return await set_backup_pinned(guild, payload.get("backup_id"), payload.get("pinned"))
+
+    if action == "backup_delete":
+        from ..backups_dashboard import delete_backup
+
+        return await delete_backup(guild, payload.get("backup_id"))
+
     raise RuntimeError(f"Unknown action: {action}")
 
 
