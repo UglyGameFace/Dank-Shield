@@ -21,17 +21,25 @@ is built here (see ``analytics_service``).
 
 import asyncio
 import logging
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any
 
 import discord
 
 from .analytics_service import (
     AnalyticsUnavailable,
+    daily_csv,
+    fetch_member_window,
+    fetch_voice_window,
+    fetch_window,
+    heatmap_grid,
     event_from_member,
     event_from_message,
     record_event,
     rollup_recent,
+    summarize,
+    summarize_members,
+    summarize_voice,
 )
 
 logger = logging.getLogger(__name__)
@@ -90,6 +98,138 @@ async def on_member_remove(member: discord.Member) -> None:
     )
 
 
+ANALYTICS_WINDOWS = (7, 30, 90, 365)
+_WEEKDAY_NAMES = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
+
+
+def _channel_name(guild: Any, channel_id: int) -> str | None:
+    channel = guild.get_channel(int(channel_id)) if hasattr(guild, "get_channel") else None
+    name = str(getattr(channel, "name", "") or "").strip() if channel is not None else ""
+    return name or None
+
+
+async def _member_name(guild: Any, user_id: int) -> str | None:
+    member = guild.get_member(int(user_id)) if hasattr(guild, "get_member") else None
+    if member is None and hasattr(guild, "fetch_member"):
+        try:
+            member = await guild.fetch_member(int(user_id))
+        except Exception:
+            member = None
+    if member is None:
+        return None
+    name = str(getattr(member, "display_name", "") or getattr(member, "name", "") or "").strip()
+    return name or None
+
+
+async def build_analytics_snapshot(guild: Any, days: Any = 30) -> dict[str, Any]:
+    """Dashboard snapshot for one guild + window (bot-command path).
+
+    The analytics aggregates live in the bot's own Postgres
+    (``dank_analytics_*``), unreachable from the dashboard's Supabase
+    reads — so the dashboard queues an ``analytics_snapshot`` command
+    and the bot returns the window's numbers, with channel/member
+    names resolved here, where the guild is in hand. Mirrors the
+    /dank analytics panel's own math (analytics_service.summarize et
+    al.) exactly; nothing is recomputed differently for the web.
+    """
+    try:
+        window = int(days)
+    except (TypeError, ValueError):
+        window = 30
+    if window not in ANALYTICS_WINDOWS:
+        window = 30
+    guild_id = int(guild.id)
+    try:
+        await rollup_recent(guild_id)
+        daily, hourly = await fetch_window(guild_id, days=window)
+        member_rows = await fetch_member_window(guild_id, days=window)
+        voice_rows = await fetch_voice_window(guild_id, days=window)
+    except AnalyticsUnavailable:
+        return {"status": "storage_unavailable", "window_days": window}
+
+    summary = summarize(daily, hourly)
+    voice = summarize_voice(voice_rows)
+
+    # Per-day series across the whole window (zero-filled so the
+    # dashboard's volume chart shows quiet days as quiet, not missing).
+    today = datetime.now(timezone.utc).date()
+    per_day: dict[Any, dict[str, int]] = {}
+    for row in daily:
+        day = row.get("day")
+        if day is None:
+            continue
+        entry = per_day.setdefault(day, {"messages": 0, "joins": 0, "leaves": 0})
+        if int(row.get("channel_id") or 0) == 0:
+            entry["joins"] += int(row.get("joins") or 0)
+            entry["leaves"] += int(row.get("leaves") or 0)
+        else:
+            entry["messages"] += int(row.get("messages") or 0)
+    series = []
+    for offset in range(window - 1, -1, -1):
+        day = today - timedelta(days=offset)
+        entry = per_day.get(day, {"messages": 0, "joins": 0, "leaves": 0})
+        series.append(
+            {"day": day.isoformat(), "messages": entry["messages"], "joins": entry["joins"], "leaves": entry["leaves"]}
+        )
+
+    # Active members: posted a counted message OR spent voice minutes.
+    active_ids = {
+        int(row.get("user_id") or 0)
+        for row in list(member_rows) + list(voice_rows)
+        if int(row.get("user_id") or 0)
+    }
+
+    # Top channels: message counts from the summary, voice minutes
+    # merged in per channel, names resolved from the live guild.
+    voice_per_channel: dict[int, int] = {}
+    for row in voice_rows:
+        channel_id = int(row.get("channel_id") or 0)
+        if channel_id:
+            voice_per_channel[channel_id] = voice_per_channel.get(channel_id, 0) + int(row.get("minutes") or 0)
+    channel_ids = [channel_id for channel_id, _ in summary.top_channels]
+    for channel_id in sorted(voice_per_channel, key=lambda cid: -voice_per_channel[cid]):
+        if channel_id not in channel_ids:
+            channel_ids.append(channel_id)
+    message_by_channel = dict(summary.top_channels)
+    top_channels = [
+        {
+            "channel_id": str(channel_id),
+            "name": _channel_name(guild, channel_id),
+            "messages": int(message_by_channel.get(channel_id, 0)),
+            "voice_minutes": int(voice_per_channel.get(channel_id, 0)),
+        }
+        for channel_id in channel_ids[:5]
+    ]
+
+    top_members = []
+    for user_id, messages in summarize_members(member_rows, limit=5):
+        top_members.append(
+            {"user_id": str(user_id), "name": await _member_name(guild, user_id), "messages": int(messages)}
+        )
+
+    grid = heatmap_grid(hourly)
+    has_data = bool(summary.has_data or voice["total_minutes"])
+    return {
+        "status": "ok" if has_data else "empty",
+        "window_days": window,
+        "days_with_data": int(summary.days_with_data),
+        "kpis": {
+            "messages": int(summary.total_messages),
+            "joins": int(summary.joins),
+            "leaves": int(summary.leaves),
+            "net_growth": int(summary.net_growth),
+            "voice_minutes": int(voice["total_minutes"]),
+            "active_members": len(active_ids),
+        },
+        "series": series,
+        "heatmap": grid,
+        "weekdays": list(_WEEKDAY_NAMES),
+        "top_channels": top_channels,
+        "top_members": top_members,
+        "csv": daily_csv(daily),
+    }
+
+
 async def rollup_dirty_guilds() -> int:
     """One worker pass: roll up every dirty guild, return how many."""
     guilds = list(_dirty_guilds)
@@ -140,6 +280,7 @@ def install_analytics_runtime(bot: Any) -> bool:
 
 
 __all__ = [
+    "ANALYTICS_WINDOWS", "build_analytics_snapshot",
     "install_analytics_runtime", "mark_dirty", "on_member_join",
     "on_member_remove", "on_message", "rollup_dirty_guilds",
     "start_analytics_worker",

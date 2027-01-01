@@ -2502,6 +2502,18 @@ async def execute_command(cmd: Dict[str, Any]):
             raise RuntimeError("quarantine_restore requires payload.user_id")
         return await restore_quarantine_roles(guild, target_user_id)
 
+    # --------------------------------------------------------------
+    # Analytics snapshot (dashboard revamp Slice 3). Read-only: the
+    # aggregates live in the bot's own Postgres (dank_analytics_*),
+    # which the dashboard cannot read, so the bot builds the window
+    # snapshot and returns it as the command result — the same queue
+    # pattern as quarantine_list.
+    # --------------------------------------------------------------
+    if action == "analytics_snapshot":
+        from ..analytics_runtime import build_analytics_snapshot
+
+        return await build_analytics_snapshot(guild, _safe_int(payload.get("days"), 30))
+
     raise RuntimeError(f"Unknown action: {action}")
 
 
