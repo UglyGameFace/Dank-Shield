@@ -13,7 +13,9 @@ tests prove:
   the roster; quarantine unavailable is reported, never faked as
   "nobody held");
 - an empty cache in a non-empty guild reports roster_unavailable
-  instead of an empty roster;
+  instead of an empty roster, and an unchunked guild is chunked
+  first (the live cache held 1 of 220 members before this fix),
+  with a still-partial roster flagged roster_partial;
 - the detail view assembles verification (role state + latest ID
   result + latest staff decision), leveling (row + rank), the
   quarantine save, warnings and member_events history — and falls
@@ -93,6 +95,26 @@ class FakeGuild:
 
     def get_role(self, role_id: int):
         return self._roles.get(int(role_id))
+
+
+class UnchunkedGuild(FakeGuild):
+    """The live condition measured 2027-01-01: the bot runs with
+    chunk_guilds_at_startup=False, so its cache held only the bot
+    itself (1 of 220 members) until something chunked the guild."""
+
+    chunked = False
+
+    def __init__(self, cached, full):
+        super().__init__(cached)
+        self._full = list(full)
+        self.chunk_calls = 0
+
+    async def chunk(self, *, cache=True):
+        self.chunk_calls += 1
+        self.members = list(self._full)
+        self._members = {int(m.id): m for m in self._full}
+        self.chunked = True
+        return list(self._full)
 
 
 def _guild() -> FakeGuild:
@@ -234,6 +256,29 @@ def test_snapshot_empty_cache_in_nonempty_guild(wired):
     result = run(md.build_members_snapshot(guild))
     assert result["status"] == "roster_unavailable"
     assert result["member_count"] == 216
+
+
+def test_snapshot_chunks_an_unchunked_guild_before_reading_the_roster(wired):
+    # Regression for the first live exercise of this slice: the cache
+    # held only the bot (1 of 220 in The 420 Lobby). The snapshot must
+    # chunk — the bot's own member-sync path — and serve the real
+    # roster, flagged partial while Discord's count is still higher.
+    full = _guild()
+    bot_only = FakeMember(full, 900, "Dank Shield", bot=True)
+    guild = UnchunkedGuild([bot_only], full.members)
+    guild.member_count = 220
+    result = run(md.build_members_snapshot(guild))
+    assert guild.chunk_calls == 1
+    assert result["status"] == "ok"
+    assert result["roster_count"] == 4
+    assert result["member_count"] == 220
+    assert result["roster_partial"] is True
+    assert result["counts"]["total"] == 4
+
+
+def test_snapshot_complete_roster_is_not_partial(wired):
+    result = run(md.build_members_snapshot(_guild()))
+    assert result["roster_partial"] is False
 
 
 def test_snapshot_config_unavailable(wired, monkeypatch):
