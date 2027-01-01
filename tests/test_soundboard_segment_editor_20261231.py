@@ -701,3 +701,37 @@ def test_batch_editor_edits_only_the_clip_on_screen(fake_convert, fake_probe) ->
         assert (view.sounds[2].start, view.sounds[2].length) == (1.0, 3.0)
 
     asyncio.run(run())
+
+
+# ---------------------------------------------------------------------------
+# 12. The hand-off header: the review announces itself at the top,
+#     the numbered flow is stated exactly once, and the segment
+#     section names itself as the same review's cutter
+# ---------------------------------------------------------------------------
+
+def test_review_embed_opens_with_the_handoff_header_and_states_the_flow_once() -> None:
+    view = _review(_staged_sound())
+    description = view.embed().description
+    assert description.startswith(
+        "🎧 **Your sound review — this is where you hear and edit your clip.**"
+    )
+    for marker in ("**1. Listen**", "**2. Adjust**", "**3. Listen again**", "**4. Publish**"):
+        assert description.count(marker) == 1, marker
+    # Header + flow come before the clip details.
+    assert description.index("**1. Listen**") < description.index("ready to publish")
+
+
+def test_segment_section_embed_is_the_cutter_for_the_same_review() -> None:
+    async def run() -> None:
+        view = _review(_staged_sound())
+        await _open_editor(view)
+        description = view.embed().description
+        assert description.startswith("✂️ **Segment cutter**")
+        assert "the cutter for your sound review" in description
+        # The numbered flow belongs to the review section only.
+        assert "**1. Listen**" not in description
+        await _close_editor(view)
+        # Back in the review section, the hand-off header is restored.
+        assert view.embed().description.startswith("🎧 **Your sound review")
+
+    asyncio.run(run())

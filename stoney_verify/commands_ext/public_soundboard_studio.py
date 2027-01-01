@@ -379,29 +379,53 @@ class SoundReviewView(_PrivateView):
                 f"**Recording:** length unknown · Discord soundboard clips "
                 f"cap at {MAX_CLIP_SECONDS:g} seconds\n"
             )
+        details = (
+            f"**{self.index + 1} of {len(self.sounds)}** ready to publish\n"
+            f"**Name:** {discord.utils.escape_markdown(item.name)}\n"
+            f"**File:** {discord.utils.escape_markdown(item.filename[:80])}\n"
+            f"**Segment:** {self._segment_line()}\n"
+            f"{bounds}"
+            f"**MP3:** {len(item.data) // 1024} KB\n"
+            f"**Emoji:** {item.emoji or 'none'} · **Volume:** {round(item.volume * 100)}%"
+        )
+        if self.section == "segment":
+            # The cutter is one section of the same review message,
+            # not a new place: say so at the top, and don't repeat
+            # the review's numbered flow here.
+            description = (
+                "✂️ **Segment cutter** — the cutter for your sound "
+                "review. Move the start or change the length here, "
+                "then press **✔️ Done** to go back, listen again, "
+                "and publish.\n\n"
+                f"{details}"
+            )
+        else:
+            # The header + numbered flow come FIRST, exactly once:
+            # this message has to announce itself as the place where
+            # hearing and editing happen (the owner asked where they
+            # live). The paragraph after the clip details only adds
+            # the specifics — it does not restate the flow.
+            description = (
+                "🎧 **Your sound review — this is where you hear "
+                "and edit your clip.**\n"
+                "**1. Listen** (**Preview audio** = your cut · "
+                "**Listen to source** = the original) → "
+                "**2. Adjust** (**✂️ Edit segment**) → "
+                "**3. Listen again** → **4. Publish**\n\n"
+                f"{details}\n\n"
+                "**Listen to source** plays up to "
+                f"{SOURCE_PREVIEW_SECONDS:g} seconds of the recording "
+                "from your start point, so you can find your cut by "
+                "ear. In **✂️ Edit segment**, move the start or "
+                "change the length with the steppers, tap a 5.0s / "
+                "5.1s / 5.2s preset for a one-tap length, or type "
+                "exact numbers. Every change re-cuts the clip and "
+                "posts a fresh preview of the new segment — nothing "
+                "goes live until you press **Publish**."
+            )
         e = discord.Embed(
             title="🔊 Review Soundboard Upload",
-            description=(
-                f"**{self.index + 1} of {len(self.sounds)}** ready to publish\n"
-                f"**Name:** {discord.utils.escape_markdown(item.name)}\n"
-                f"**File:** {discord.utils.escape_markdown(item.filename[:80])}\n"
-                f"**Segment:** {self._segment_line()}\n"
-                f"{bounds}"
-                f"**MP3:** {len(item.data) // 1024} KB\n"
-                f"**Emoji:** {item.emoji or 'none'} · **Volume:** {round(item.volume * 100)}%\n\n"
-                "**1. Listen** — ▶ **Listen to source** plays up to "
-                f"{SOURCE_PREVIEW_SECONDS:g} seconds of the recording from "
-                "your start point, so you can find your cut by ear. "
-                "**Preview audio** plays the exact segment.\n"
-                "**2. Adjust** — press **✂️ Edit segment** to move the "
-                "start or change the length with the stepper buttons, "
-                "tap a 5.0s / 5.1s / 5.2s preset for a one-tap length, "
-                "or type exact numbers there.\n"
-                "**3. Listen again** — every change re-cuts the clip and "
-                "posts a fresh preview of the new segment.\n"
-                "**4. Publish** — only when the preview sounds right. "
-                "Nothing goes live until you confirm."
-            ),
+            description=description,
             color=discord.Color.blurple(),
         )
         e.set_footer(text="Segment too fiddly with buttons? In Edit segment, press ✂️ Exact… and type the numbers.")
@@ -685,6 +709,35 @@ class SoundReviewView(_PrivateView):
         )
 
 
+def _review_handoff_pointer(staged_count: int) -> str:
+    """The hand-off line that rides on top of the review message.
+
+    Both upload paths (the Studio panel's Upload modal and
+    ``/dank upload``) funnel through :func:`stage_soundboard_upload`,
+    whose first interaction response is a textless defer — so the
+    review followup is the first thing the member actually reads.
+    Its ``content`` renders above the embed, which makes it the
+    pointer: it says what just appeared and where hearing/editing
+    lives, in the same instant the review lands. The owner hit the
+    gap live: nothing at the Submit moment said the review had
+    appeared or that Preview/Listen/Edit segment were inside it.
+    """
+    pointer = (
+        "🎧 **Your sound review is below** — this private message is "
+        "where you hear and edit your clip before anything is posted. "
+        "**Preview audio** plays your cut · **Listen to source** plays "
+        "the original · **✂️ Edit segment** is the cutter · "
+        "**Publish** posts it."
+    )
+    if staged_count > 1:
+        pointer += (
+            f" It covers each of the {staged_count} clips in turn — "
+            "use **◀ Previous** / **Next ▶** to move between them and "
+            "edit each one here."
+        )
+    return pointer
+
+
 async def stage_soundboard_upload(
     interaction: discord.Interaction,
     attachments: list[discord.Attachment],
@@ -737,8 +790,11 @@ async def stage_soundboard_upload(
         interaction.user.id, interaction.guild.id, staged,
         browse_message=browse_message, browse_page=browse_page,
     )
+    content = _review_handoff_pointer(len(staged))
+    if errors:
+        content += "\n\n⚠️ Some files failed:\n" + "\n".join(errors)[:900]
     message = await interaction.followup.send(
-        content=("⚠️ Some files failed:\n" + "\n".join(errors)[:900]) if errors else None,
+        content=content,
         embed=view.embed(), view=view, ephemeral=True,
         allowed_mentions=_ALLOWED_MENTIONS, wait=True,
     )
@@ -860,8 +916,9 @@ class SoundboardBrowseView(_PrivateView):
                 f"**{len(self.sounds)} sounds** on this server · page {self.page + 1}\n\n"
                 "📤 **Upload:** press **Upload** below and attach up to 3 files "
                 "in the pop-up — set an optional trim start and length, then "
-                "fine-tune the exact segment in the review before you "
-                "publish. MP3, WAV, OGG, M4A, FLAC and common video clips are "
+                "press Submit. **Your private review then appears right "
+                "here in this channel — that's where you hear and edit "
+                "your clip before publishing.** MP3, WAV, OGG, M4A, FLAC and common video clips are "
                 "supported. (`/dank upload` → **Soundboard Clip** works too.)\n\n"
                 "📚 **Manage:** pick an existing sound below to rename, set its emoji/volume, "
                 "or remove it. No separate file library or subscription required."

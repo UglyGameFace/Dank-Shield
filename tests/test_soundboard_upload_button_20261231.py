@@ -361,3 +361,70 @@ def test_command_path_review_view_has_no_browse_panel_to_refresh() -> None:
         assert len(guild.created) == 1
 
     asyncio.run(run())
+
+
+# ---------------------------------------------------------------------------
+# 5. The hand-off: Submit must SAY the review appeared, and where
+#    hearing/editing lives (owner: "at what point and where does the
+#    user actually hear and edit the audio?")
+#
+#    Both upload paths funnel through stage_soundboard_upload, whose
+#    first response is a textless defer — so the review followup is
+#    the first readable surface, and its content (rendered above the
+#    embed) carries the pointer on both paths.
+# ---------------------------------------------------------------------------
+
+def _review_followup_kwargs(interaction) -> dict:
+    assert len(interaction.followup.sent) == 1
+    return interaction.followup.sent[0]["kwargs"]
+
+
+def test_modal_submit_answer_names_the_review_and_where_editing_lives(fake_convert) -> None:
+    async def run() -> None:
+        modal = _modal_with([FakeAttachment("funny_clip.mp3")])
+        interaction = _interaction()
+        await modal.on_submit(interaction)
+        content = _review_followup_kwargs(interaction)["content"]
+        assert "Your sound review is below" in content
+        for label in ("Preview audio", "Listen to source", "Edit segment", "Publish"):
+            assert label in content
+        # One clip staged: no batch language.
+        assert "Previous" not in content
+
+    asyncio.run(run())
+
+
+def test_modal_submit_batch_pointer_covers_each_clip_in_turn(fake_convert) -> None:
+    async def run() -> None:
+        files = [FakeAttachment(f"clip_{i}.wav") for i in range(3)]
+        modal = _modal_with(files)
+        interaction = _interaction()
+        await modal.on_submit(interaction)
+        content = _review_followup_kwargs(interaction)["content"]
+        assert "each of the 3 clips in turn" in content
+        assert "Previous" in content and "Next" in content
+
+    asyncio.run(run())
+
+
+def test_command_path_post_staging_answer_carries_the_same_pointer(fake_convert) -> None:
+    async def run() -> None:
+        # /dank upload → Soundboard Clip calls stage_soundboard_upload
+        # directly; its post-staging answer is the same review message.
+        interaction = _interaction()
+        await studio.stage_soundboard_upload(
+            interaction, [FakeAttachment("voice_note.ogg")], trim_start=0,
+        )
+        content = _review_followup_kwargs(interaction)["content"]
+        assert "Your sound review is below" in content
+        for label in ("Preview audio", "Listen to source", "Edit segment", "Publish"):
+            assert label in content
+
+    asyncio.run(run())
+
+
+def test_browse_copy_says_the_private_review_appears_in_this_channel() -> None:
+    view = studio.SoundboardBrowseView(42, GUILD_ID, _fake_sounds(3))
+    description = view.embed().description
+    assert "Your private review then appears right here in this channel" in description
+    assert "where you hear and edit" in description
