@@ -44,10 +44,10 @@ HELP_GUIDES: dict[str, HelpGuide] = {
         "Restores change real channels and roles. Deletions are permanent and cannot be rolled back, and a backup holds structure only — never messages or member-specific permissions."),
     "economy": HelpGuide(
         "Members earn server currency while they chat, claim a daily bonus, pay each other, and buy items from the server store.",
-        ("Open Economy & Store to see your balance, today's daily bonus, and what's for sale.",
-         "Members: press Claim Daily once a day, Pay a Member to send currency, and Buy an Item to spend it in the store.",
+        ("Open Economy & Store to see your balance, today's daily bonus, and what's for sale. Every press updates the same panel in place.",
+         "Members: press Claim Daily once a day, Claim Weekly once every 7 days, and Work on its cooldown to earn; Pay a Member to send currency, and Buy an Item to spend it in the store. Leaderboard shows the richest members and History shows your money movements.",
          "Server managers: turn the economy on in the panel, set the currency name and amounts in Settings, manage store items in Store Manager, and use Adjust Balance when a balance needs fixing — every adjust is recorded."),
-        "Chatting earns currency on the very same award that earns XP — same once-a-minute limit — so there is no separate way to farm it.",
+        "Chatting earns currency on the very same award that earns XP — same once-a-minute limit. Coinflip and Slots are gambling: the coinflip pays 2x and the slots paytable is printed on the panel before anyone bets.",
         "The economy is off until a server manager turns it on for the server. A store buy whose role can't be given charges nothing."),
     "levels": HelpGuide(
         "Members earn XP for chatting, climb levels, and appear on the server leaderboard.",
