@@ -153,7 +153,7 @@ def _notice_text(interaction) -> str:
 def fake_convert(monkeypatch):
     calls: list[tuple[int, float]] = []
 
-    async def _convert(source: bytes, *, start: float) -> bytes:
+    async def _convert(source: bytes, *, start: float, length: float = audio.MAX_CLIP_SECONDS) -> bytes:
         calls.append((len(source), start))
         return b"x" * 4096
 

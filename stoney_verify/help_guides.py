@@ -252,9 +252,9 @@ HELP_GUIDES: dict[str, HelpGuide] = {
         "Staff studios still require the same permissions as before; the hub only gathers the doors in one place."),
     "soundboard_studio": HelpGuide(
         "Create native Discord Soundboard clips from phone recordings or audio files.",
-        ("Open Soundboard Studio from Voice & Accessibility and press Upload, then attach up to three audio or video files in the pop-up and optionally set a trim start. (/dank upload → Soundboard Clip works too.)",
-         "Review each converted five-second sound, preview the audio and change its name, emoji or playback volume.",
-         "Choose Publish Clip or Publish All; the Studio panel refreshes with the new sounds counted."),
+        ("Open Soundboard Studio from Voice & Accessibility and press Upload, then attach up to three audio or video files in the pop-up and optionally set a trim start and length. (/dank upload → Soundboard Clip works too.)",
+         "In the review, listen first: Listen to Source plays up to 30 seconds of the recording from your start point so you can find your cut by ear. Then move the segment start/length with the stepper buttons or type exact numbers — every change re-cuts the clip and posts a fresh preview of the new segment.",
+         "Preview the exact segment, change its name, emoji or playback volume, then choose Publish Clip or Publish All; the Studio panel refreshes with the new sounds counted."),
         "Only sounds you explicitly publish are added to this server's native Soundboard.",
         "Upload requires Create Expressions. Editing and deleting server sounds require Manage Expressions. Discord limits each sound to 5.2 seconds and 512 KB."),
     "live_captions": HelpGuide(

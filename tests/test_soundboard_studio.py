@@ -47,7 +47,7 @@ def test_bad_file_is_rejected_before_read() -> None:
 def test_trimming_is_validated_and_processing_is_bounded(monkeypatch) -> None:
     called = []
 
-    async def fake_convert(source: bytes, *, start: float) -> bytes:
+    async def fake_convert(source: bytes, *, start: float, length: float = audio.MAX_CLIP_SECONDS) -> bytes:
         called.append((len(source), start))
         return b"x" * 4096
 
