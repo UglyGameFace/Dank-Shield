@@ -14,7 +14,9 @@ import discord
 from stoney_verify.panel_lifecycle import PRIVATE_MENU_TTL_SECONDS
 from stoney_verify.ui.picker import DankPickerView, make_choice
 from stoney_verify.soundboard_audio import (
-    MAX_BATCH, PreparedSound, SoundboardInputError, prepare_attachment,
+    MAX_BATCH, MAX_CLIP_SECONDS, MIN_CLIP_SECONDS, SOURCE_PREVIEW_SECONDS,
+    PreparedSound, SoundboardInputError, prepare_attachment,
+    prepare_source_preview, recut_sound, resolve_segment,
     validate_sound_name, validate_upload,
 )
 
@@ -160,6 +162,12 @@ class _UploadModal(discord.ui.Modal, title="Upload soundboard clips"):
             required=False, default="0", max_length=3,
         )
         self.add_item(self.trim)
+        self.length = discord.ui.TextInput(
+            label=f"Length (seconds, blank = up to the {MAX_CLIP_SECONDS:g}s max)",
+            required=False, max_length=4,
+            placeholder=f"{MIN_CLIP_SECONDS}–{MAX_CLIP_SECONDS:g}",
+        )
+        self.add_item(self.length)
 
     async def on_submit(self, interaction: discord.Interaction) -> None:
         try:
@@ -169,13 +177,86 @@ class _UploadModal(discord.ui.Modal, title="Upload soundboard clips"):
                 interaction,
                 "❌ Trim start must be a number of seconds between 0 and 300.",
             )
+        raw_length = str(self.length.value or "").strip()
+        length: float | None = None
+        if raw_length:
+            try:
+                length = float(raw_length)
+            except ValueError:
+                length = None
+            if length is None or not MIN_CLIP_SECONDS <= length <= MAX_CLIP_SECONDS:
+                return await _notice(
+                    interaction,
+                    f"❌ Length must be a number of seconds between "
+                    f"{MIN_CLIP_SECONDS} and {MAX_CLIP_SECONDS:g} — Discord "
+                    f"soundboard clips cap at {MAX_CLIP_SECONDS:g} seconds. "
+                    "Leave it blank to use the full length.",
+                )
         await stage_soundboard_upload(
             interaction,
             list(self.files.values),
             trim_start=start,
+            length_seconds=length,
             browse_message=self.browse_message,
             browse_page=self.browse_page,
         )
+
+
+def _fmt_time(seconds: float) -> str:
+    """Seconds as ``m:ss.t`` — e.g. 65.3 -> ``1:05.3``."""
+    total = max(0.0, float(seconds))
+    minutes = int(total // 60)
+    rest = total - minutes * 60
+    return f"{minutes}:{rest:04.1f}"
+
+
+def _segment_unchanged_reason(
+    requested_start: float,
+    requested_length: float,
+    current: PreparedSound,
+    new_start: float,
+    new_length: float,
+) -> str:
+    """Plain-words bound for a segment press that changed nothing."""
+    duration = current.source_duration
+    if requested_start < current.start and current.start <= 0:
+        return "Start is already at 0:00.0 — it can't go any earlier."
+    if requested_length > current.length:
+        if current.length >= MAX_CLIP_SECONDS:
+            return (
+                f"Length is already at the Discord soundboard cap of "
+                f"{MAX_CLIP_SECONDS:g} seconds."
+            )
+        if duration is not None and current.start + current.length >= duration - 1e-9:
+            return (
+                f"The clip already runs to the end of the recording "
+                f"({_fmt_time(duration)})."
+            )
+    if requested_length < current.length and current.length <= MIN_CLIP_SECONDS:
+        return f"Length is already at the {MIN_CLIP_SECONDS} second minimum."
+    return "That is already the current segment — nothing changed."
+
+
+class _SegmentModal(discord.ui.Modal, title="Set exact segment"):
+    start = discord.ui.TextInput(label="Start (seconds into the recording)", max_length=8)
+    length = discord.ui.TextInput(label="Length (seconds)", max_length=8)
+
+    def __init__(self, parent: "SoundReviewView") -> None:
+        super().__init__()
+        self.parent = parent
+        sound = parent.current
+        self.start.default = f"{sound.start:g}"
+        self.length.default = f"{sound.length:g}"
+
+    async def on_submit(self, interaction: discord.Interaction) -> None:
+        try:
+            start = float(str(self.start.value).strip())
+            length = float(str(self.length.value).strip())
+        except (TypeError, ValueError):
+            return await _notice(
+                interaction, "❌ Enter numbers for the start and length, in seconds."
+            )
+        await self.parent._apply_segment(interaction, start=start, length=length)
 
 
 class SoundReviewView(_PrivateView):
@@ -203,24 +284,52 @@ class SoundReviewView(_PrivateView):
     def current(self) -> PreparedSound:
         return self.sounds[self.index]
 
+    def _segment_line(self) -> str:
+        item = self.current
+        return (
+            f"Start {_fmt_time(item.start)} → End "
+            f"{_fmt_time(item.start + item.length)} ({item.length:.1f}s long)"
+        )
+
     def embed(self) -> discord.Embed:
         if not self.sounds:
             return discord.Embed(title="✅ Soundboard uploads finished", color=discord.Color.green())
         item = self.current
+        if item.source_duration is not None:
+            bounds = (
+                f"**Recording:** {_fmt_time(item.source_duration)} long · "
+                f"Discord soundboard clips cap at {MAX_CLIP_SECONDS:g} seconds\n"
+            )
+        else:
+            bounds = (
+                f"**Recording:** length unknown · Discord soundboard clips "
+                f"cap at {MAX_CLIP_SECONDS:g} seconds\n"
+            )
         e = discord.Embed(
             title="🔊 Review Soundboard Upload",
             description=(
                 f"**{self.index + 1} of {len(self.sounds)}** ready to publish\n"
                 f"**Name:** {discord.utils.escape_markdown(item.name)}\n"
                 f"**File:** {discord.utils.escape_markdown(item.filename[:80])}\n"
-                f"**Length:** up to 5 seconds · **MP3:** {len(item.data) // 1024} KB\n"
+                f"**Segment:** {self._segment_line()}\n"
+                f"{bounds}"
+                f"**MP3:** {len(item.data) // 1024} KB\n"
                 f"**Emoji:** {item.emoji or 'none'} · **Volume:** {round(item.volume * 100)}%\n\n"
-                "Preview the actual converted sound, edit its name/emoji/volume, "
-                "then publish one or all. Nothing goes live until you confirm."
+                "**1. Listen** — ▶ **Listen to source** plays up to "
+                f"{SOURCE_PREVIEW_SECONDS:g} seconds of the recording from "
+                "your start point, so you can find your cut by ear. "
+                "**Preview audio** plays the exact segment.\n"
+                "**2. Adjust** — move the start or change the length with "
+                "the segment buttons, tap a 5.0s / 5.1s / 5.2s preset for "
+                "a one-tap length, or use ✂️ Exact… for typed numbers.\n"
+                "**3. Listen again** — every change re-cuts the clip and "
+                "posts a fresh preview of the new segment.\n"
+                "**4. Publish** — only when the preview sounds right. "
+                "Nothing goes live until you confirm."
             ),
             color=discord.Color.blurple(),
         )
-        e.set_footer(text="To pick another part of a recording, use /dank upload with trim_start.")
+        e.set_footer(text="Segment too fiddly with buttons? Press ✂️ Exact… and type the numbers.")
         return e
 
     async def on_timeout(self) -> None:
@@ -246,7 +355,7 @@ class SoundReviewView(_PrivateView):
         if self.busy or not self.sounds:
             return await _notice(interaction, "The preview is no longer available.")
         await interaction.response.send_message(
-            "🔉 This is the actual 5-second clip Discord will receive.",
+            f"🔉 This is the actual clip Discord will receive — {self._segment_line()}.",
             file=discord.File(io.BytesIO(self.current.data), filename="soundboard-preview.mp3"),
             ephemeral=True, allowed_mentions=_ALLOWED_MENTIONS,
         )
@@ -256,6 +365,180 @@ class SoundReviewView(_PrivateView):
         if self.busy or not self.sounds:
             return await _notice(interaction, "The preview is no longer available.")
         await interaction.response.send_modal(_ReviewEdit(self))
+
+    @discord.ui.button(label="Listen to source", emoji="▶️", style=discord.ButtonStyle.primary, row=0)
+    async def listen_source(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
+        if not self.sounds:
+            return await _notice(interaction, "The preview is no longer available.")
+        if self.busy:
+            return await _notice(
+                interaction, "⏳ Cutting the new preview — one moment."
+            )
+        current = self.current
+        self.busy = True
+        await interaction.response.defer(ephemeral=True)
+        try:
+            data = await prepare_source_preview(current)
+        except (SoundboardInputError, OSError) as exc:
+            return await _notice(interaction, f"❌ {exc}")
+        finally:
+            self.busy = False
+        await interaction.followup.send(
+            f"▶ Source from {_fmt_time(current.start)} — up to "
+            f"{SOURCE_PREVIEW_SECONDS:g} seconds of the recording from "
+            "your start point, before the segment cut. Find your cut "
+            "by ear, then adjust the segment below.",
+            file=discord.File(
+                io.BytesIO(data), filename="soundboard-source-preview.mp3"
+            ),
+            ephemeral=True, allowed_mentions=_ALLOWED_MENTIONS,
+        )
+
+    # -- Segment editor (rows 1–2) -------------------------------------
+    # Start steppers + exact-numbers modal on row 1, length steppers on
+    # row 2. Every press re-cuts the preview from the kept source, so
+    # the audio the member hears is the segment that will publish.
+
+    async def _apply_segment(
+        self, interaction: discord.Interaction, *, start: float, length: float
+    ) -> None:
+        if not self.sounds:
+            return await _notice(interaction, "The preview is no longer available.")
+        if self.busy:
+            return await _notice(
+                interaction, "⏳ Cutting the new preview — one moment."
+            )
+        current = self.current
+        requested_start, requested_length = start, length
+        clamp_notes: list[str] = []
+        if start < 0:
+            # A stepper/modal crossing zero clamps to zero with the
+            # bound stated, instead of dying on a negative start.
+            start = 0.0
+            clamp_notes.append(
+                "Start can't be before 0 seconds into the clip, so "
+                "the start was set to 0:00.0."
+            )
+        try:
+            new_start, new_length, notes = resolve_segment(
+                start, length, current.source_duration
+            )
+        except SoundboardInputError as exc:
+            return await _notice(interaction, f"❌ {exc}")
+        notes = clamp_notes + notes
+        if (new_start, new_length) == (current.start, current.length):
+            reason = _segment_unchanged_reason(
+                requested_start, requested_length, current, new_start, new_length
+            )
+            return await _notice(interaction, f"❌ {reason}")
+        self.busy = True
+        await interaction.response.defer()
+        try:
+            recut_notes = await recut_sound(
+                current, start=new_start, length=new_length
+            )
+        except (SoundboardInputError, OSError) as exc:
+            return await _notice(interaction, f"❌ {exc}")
+        finally:
+            self.busy = False
+        notes = notes + [n for n in recut_notes if n not in notes]
+        try:
+            await interaction.edit_original_response(embed=self.embed(), view=self)
+        except discord.HTTPException:
+            if self.message is not None:
+                try:
+                    await self.message.edit(embed=self.embed(), view=self)
+                except discord.HTTPException:
+                    pass
+        content = f"🔉 New preview — {self._segment_line()}."
+        if notes:
+            content += "\n" + " ".join(notes)
+        await interaction.followup.send(
+            content,
+            file=discord.File(
+                io.BytesIO(current.data), filename="soundboard-preview.mp3"
+            ),
+            ephemeral=True, allowed_mentions=_ALLOWED_MENTIONS,
+        )
+
+    async def _nudge(
+        self,
+        interaction: discord.Interaction,
+        *,
+        start_delta: float = 0.0,
+        length_delta: float = 0.0,
+    ) -> None:
+        if not self.sounds:
+            return await _notice(interaction, "The preview is no longer available.")
+        current = self.current
+        await self._apply_segment(
+            interaction,
+            start=current.start + start_delta,
+            length=current.length + length_delta,
+        )
+
+    @discord.ui.button(label="Start −1s", style=discord.ButtonStyle.secondary, row=1)
+    async def start_back_coarse(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
+        await self._nudge(interaction, start_delta=-1.0)
+
+    @discord.ui.button(label="Start −0.1s", style=discord.ButtonStyle.secondary, row=1)
+    async def start_back_fine(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
+        await self._nudge(interaction, start_delta=-0.1)
+
+    @discord.ui.button(label="Start +0.1s", style=discord.ButtonStyle.secondary, row=1)
+    async def start_fwd_fine(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
+        await self._nudge(interaction, start_delta=0.1)
+
+    @discord.ui.button(label="Start +1s", style=discord.ButtonStyle.secondary, row=1)
+    async def start_fwd_coarse(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
+        await self._nudge(interaction, start_delta=1.0)
+
+    @discord.ui.button(label="Exact…", emoji="✂️", style=discord.ButtonStyle.primary, row=1)
+    async def exact_segment(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
+        if self.busy or not self.sounds:
+            return await _notice(interaction, "The preview is no longer available.")
+        await interaction.response.send_modal(_SegmentModal(self))
+
+    @discord.ui.button(label="Length −1s", style=discord.ButtonStyle.secondary, row=2)
+    async def length_back_coarse(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
+        await self._nudge(interaction, length_delta=-1.0)
+
+    @discord.ui.button(label="Length −0.1s", style=discord.ButtonStyle.secondary, row=2)
+    async def length_back_fine(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
+        await self._nudge(interaction, length_delta=-0.1)
+
+    @discord.ui.button(label="Length +0.1s", style=discord.ButtonStyle.secondary, row=2)
+    async def length_fwd_fine(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
+        await self._nudge(interaction, length_delta=0.1)
+
+    @discord.ui.button(label="Length +1s", style=discord.ButtonStyle.secondary, row=2)
+    async def length_fwd_coarse(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
+        await self._nudge(interaction, length_delta=1.0)
+
+    # -- One-tap length presets (row 3) ---------------------------------
+    # Quick-set the length, keeping the current start. A preset press
+    # is an ordinary segment adjustment: same resolver, same bounds
+    # (a preset longer than what remains of the recording clamps to
+    # the end with the bound stated), same re-cut + fresh preview.
+
+    async def _preset_length(self, interaction: discord.Interaction, length: float) -> None:
+        if not self.sounds:
+            return await _notice(interaction, "The preview is no longer available.")
+        await self._apply_segment(
+            interaction, start=self.current.start, length=length
+        )
+
+    @discord.ui.button(label="5.0s", style=discord.ButtonStyle.secondary, row=3)
+    async def preset_50(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
+        await self._preset_length(interaction, 5.0)
+
+    @discord.ui.button(label="5.1s", style=discord.ButtonStyle.secondary, row=3)
+    async def preset_51(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
+        await self._preset_length(interaction, 5.1)
+
+    @discord.ui.button(label="5.2s", style=discord.ButtonStyle.secondary, row=3)
+    async def preset_52(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
+        await self._preset_length(interaction, 5.2)
 
     async def _publish(self, interaction: discord.Interaction, *, all_sounds: bool) -> None:
         if self.busy or not self.sounds:
@@ -323,15 +606,15 @@ class SoundReviewView(_PrivateView):
         except discord.HTTPException:
             pass
 
-    @discord.ui.button(label="Publish clip", emoji="✅", style=discord.ButtonStyle.success, row=1)
+    @discord.ui.button(label="Publish clip", emoji="✅", style=discord.ButtonStyle.success, row=4)
     async def publish_one(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         await self._publish(interaction, all_sounds=False)
 
-    @discord.ui.button(label="Publish all", emoji="📤", style=discord.ButtonStyle.success, row=1)
+    @discord.ui.button(label="Publish all", emoji="📤", style=discord.ButtonStyle.success, row=4)
     async def publish_all(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         await self._publish(interaction, all_sounds=True)
 
-    @discord.ui.button(label="Cancel", emoji="✖️", style=discord.ButtonStyle.danger, row=1)
+    @discord.ui.button(label="Cancel", emoji="✖️", style=discord.ButtonStyle.danger, row=4)
     async def cancel(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         if self.busy:
             return await _notice(interaction, "Publishing is already in progress.")
@@ -347,6 +630,7 @@ async def stage_soundboard_upload(
     attachments: list[discord.Attachment],
     *,
     trim_start: float = 0,
+    length_seconds: float | None = None,
     browse_message: Any = None,
     browse_page: int = 0,
 ) -> None:
@@ -361,6 +645,15 @@ async def stage_soundboard_upload(
         start = float(trim_start)
         if not 0 <= start <= 300:
             raise SoundboardInputError("Trim start must be between 0 and 300 seconds.")
+        length: float | None = None
+        if length_seconds is not None:
+            length = float(length_seconds)
+            if not MIN_CLIP_SECONDS <= length <= MAX_CLIP_SECONDS:
+                raise SoundboardInputError(
+                    f"Length must be between {MIN_CLIP_SECONDS} and "
+                    f"{MAX_CLIP_SECONDS:g} seconds — Discord soundboard "
+                    f"clips cap at {MAX_CLIP_SECONDS:g} seconds."
+                )
     except (ValueError, SoundboardInputError) as exc:
         return await _notice(interaction, f"❌ {exc}")
     await interaction.response.defer(ephemeral=True, thinking=True)
@@ -368,7 +661,9 @@ async def stage_soundboard_upload(
     errors: list[str] = []
     for attachment in files:
         try:
-            staged.append(await prepare_attachment(attachment, start_seconds=start))
+            staged.append(await prepare_attachment(
+                attachment, start_seconds=start, length_seconds=length,
+            ))
         except (SoundboardInputError, discord.HTTPException) as exc:
             errors.append(f"{attachment.filename}: {exc}")
         except OSError:
@@ -504,7 +799,8 @@ class SoundboardBrowseView(_PrivateView):
             description=(
                 f"**{len(self.sounds)} sounds** on this server · page {self.page + 1}\n\n"
                 "📤 **Upload:** press **Upload** below and attach up to 3 files "
-                "in the pop-up — set an optional trim start, then preview and "
+                "in the pop-up — set an optional trim start and length, then "
+                "fine-tune the exact segment in the review before you "
                 "publish. MP3, WAV, OGG, M4A, FLAC and common video clips are "
                 "supported. (`/dank upload` → **Soundboard Clip** works too.)\n\n"
                 "📚 **Manage:** pick an existing sound below to rename, set its emoji/volume, "
