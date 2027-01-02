@@ -356,6 +356,7 @@ _FEATURE_ROUTE_KEYS = frozenset(
         "reaction_roles",
         "custom_commands",
         "automations",
+        "forms",
         "temp_voice",
         "vc_callouts",
         "ticket_transcripts",
@@ -573,6 +574,13 @@ async def _route_feature(interaction: discord.Interaction, feature_key: str) -> 
         # only way in, keeping the /dank contract at 24 of 25.
         from .public_automations import open_automations_panel
         return await open_automations_panel(interaction)
+
+    if key == "forms":
+        # Plain coroutine (see #1019). Forms have no slash command
+        # of their own by design — this registry route is the only
+        # way in, keeping the /dank contract at 24 of 25.
+        from .public_forms import open_forms_panel
+        return await open_forms_panel(interaction)
 
     if key == "temp_voice":
         # Plain coroutine (see #1019). Temporary voice channels have

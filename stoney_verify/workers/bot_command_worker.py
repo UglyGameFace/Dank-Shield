@@ -2644,6 +2644,63 @@ async def execute_command(cmd: Dict[str, Any]):
         return await set_automations_enabled(guild, enabled)
 
     # --------------------------------------------------------------
+    # Forms (second-wave Slice 5). Forms + submissions live in the
+    # guild config (forms_v1), so reads and writes go through the
+    # bot: the snapshot returns parsed forms with plain-language
+    # summaries and pending counts, and every mutation re-reads and
+    # verifies before the dashboard may say "saved". A dashboard
+    # decision records the decision only — it never unbans; the
+    # unban runs from the Discord Forms panel through the normal
+    # unban checks.
+    # --------------------------------------------------------------
+    if action == "forms_snapshot":
+        from ..forms_dashboard import build_forms_snapshot
+
+        return await build_forms_snapshot(guild)
+
+    if action == "forms_create_form":
+        from ..forms_dashboard import create_form
+
+        if not isinstance(payload, dict):
+            raise RuntimeError("forms_create_form requires a payload object")
+        return await create_form(guild, payload)
+
+    if action == "forms_delete_form":
+        from ..forms_dashboard import delete_form
+
+        form_id = payload.get("form_id")
+        if not isinstance(form_id, str) or not form_id.strip():
+            raise RuntimeError("forms_delete_form requires payload.form_id string")
+        return await delete_form(guild, form_id)
+
+    if action == "forms_submissions":
+        from ..forms_dashboard import fetch_submissions
+
+        return await fetch_submissions(
+            guild,
+            limit=payload.get("limit", 50),
+            status=payload.get("status"),
+            form_id=payload.get("form_id"),
+        )
+
+    if action == "forms_decide_submission":
+        from ..forms_dashboard import decide_submission
+
+        submission_id = payload.get("submission_id")
+        decision = payload.get("decision")
+        if not isinstance(submission_id, str) or not submission_id.strip():
+            raise RuntimeError("forms_decide_submission requires payload.submission_id string")
+        if not isinstance(decision, str) or not decision.strip():
+            raise RuntimeError("forms_decide_submission requires payload.decision string")
+        return await decide_submission(
+            guild,
+            submission_id,
+            decision,
+            decided_by=payload.get("decided_by", ""),
+            note=str(payload.get("note") or ""),
+        )
+
+    # --------------------------------------------------------------
     # Leveling snapshot + settings apply (dashboard revamp Slice 4).
     # Settings live in the guild config (leveling_settings_v1) and XP
     # rows in the bot's Postgres, so both go through the bot: the

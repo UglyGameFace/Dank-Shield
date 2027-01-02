@@ -508,6 +508,15 @@ FEATURES: tuple[NavigationFeature, ...] = (
         True,
     ),
     NavigationFeature(
+        "forms",
+        "Forms",
+        "📋",
+        "utilities",
+        "Standalone forms members fill in — staff applications, ban appeals, or custom questions — with answers routed to a staff channel or a ticket, and a submissions queue staff decide here.",
+        ("forms", "form", "applications", "staff application", "apply for staff", "ban appeal", "appeals", "appeal", "questionnaire", "survey form"),
+        True,
+    ),
+    NavigationFeature(
         "help",
         "Help",
         "❓",
@@ -1003,6 +1012,7 @@ FEATURE_GROUPS: dict[str, str] = {
     "reaction_roles": "Roles & notifications",
     "custom_commands": "Server tools",
     "automations": "Server tools",
+    "forms": "Server tools",
     "temp_voice": "Voice channels",
     "vc_callouts": "Voice channels",
     "ticket_transcripts": "Tickets & support",
