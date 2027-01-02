@@ -589,6 +589,15 @@ async def publish_toke_from_draft(
     if not isinstance(channel, discord.TextChannel):
         raise ValueError("Your configured Toke destination has been removed.")
 
+    message_text = str(draft.note or "")
+    if not message_text.strip() and media_message is not None:
+        # Words typed in the same chat message as the GIF used to be silently
+        # dropped: the publisher only ever read the draft note, which is empty
+        # on the button path. Recover the text (minus any URLs) as the sesh
+        # message instead.
+        raw_text = re.sub(r"https?://\S+", " ", str(media_message.content or ""))
+        message_text = _clean_member_message(raw_text)
+
     clean_media = ""
     upload = None
     if media_message is not None:
@@ -615,11 +624,64 @@ async def publish_toke_from_draft(
 
     return await _publish_toke(
         guild=guild, member=member, channel=channel, starter_role=starter_role,
-        notify_role=notify_role, message_text=draft.note,
+        notify_role=notify_role, message_text=message_text,
         clean_media=clean_media, upload=upload, settings=settings_from_config(cfg),
         voice_channel_id=int(getattr(draft, "voice_channel_id", 0) or 0),
     )
 
+
+
+class TokeStartModal(discord.ui.Modal, title="Start a Sesh"):
+    """One-step sesh starter opened from the /toke home Start Sesh button.
+
+    A button press cannot collect typed text by itself; a modal is the one
+    Discord surface that can. Everything a sesh needs is on this single
+    form — an optional message, an optional GIF/image link, an optional
+    upload (the pinned discord.py 2.7.1 modal File Upload component,
+    proven live by Soundboard Studio) — and the submit publishes through
+    the same canonical command path as the slash command, with no
+    90-second GIF-capture step in between.
+    """
+
+    def __init__(self) -> None:
+        super().__init__(timeout=300)
+        self.message_input = discord.ui.TextInput(
+            label="Message (optional)",
+            style=discord.TextStyle.paragraph,
+            required=False,
+            max_length=180,
+            placeholder="Say something to the sesh crowd…",
+        )
+        self.media_input = discord.ui.TextInput(
+            label="GIF / image link (optional)",
+            style=discord.TextStyle.short,
+            required=False,
+            max_length=2048,
+            placeholder="Paste a Tenor, Giphy or direct image link",
+        )
+        self.upload_input = discord.ui.FileUpload(
+            min_values=0, max_values=1, required=False
+        )
+        self.add_item(self.message_input)
+        self.add_item(self.media_input)
+        self.add_item(discord.ui.Label(
+            text="Upload a GIF or picture (optional)",
+            # Discord caps a modal Label description at 100 characters and
+            # rejects the whole modal (400/50035) past it — keep this short;
+            # a serialization test pins the limit.
+            description="PNG, JPG, GIF or WEBP — use this or the link above, not both.",
+            component=self.upload_input,
+        ))
+
+    async def on_submit(self, interaction: discord.Interaction) -> None:
+        uploads = list(self.upload_input.values or [])
+        await _open_toke_command_impl(
+            interaction,
+            message=str(self.message_input.value or "").strip() or None,
+            media=str(self.media_input.value or "").strip() or None,
+            upload=uploads[0] if uploads else None,
+            direct=True,
+        )
 
 
 class TokeHomeView(discord.ui.View):
@@ -645,9 +707,11 @@ class TokeHomeView(discord.ui.View):
 
     @discord.ui.button(label="Start Sesh", emoji="💨", style=discord.ButtonStyle.success, row=0)
     async def start(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
-        # The same canonical command path still validates member roles, destination,
-        # permissions, cooldowns and the normal GIF composer before publishing.
-        await _open_toke_command_impl(interaction)
+        # One step: the modal collects the message and any media up front,
+        # and its submit publishes through the same canonical command path
+        # (roles, destination, permissions and cooldowns still validated
+        # there) — no separate GIF-capture step after this press.
+        await interaction.response.send_modal(TokeStartModal())
 
     @discord.ui.button(label="My Reminders", emoji="🔔", style=discord.ButtonStyle.primary, row=0)
     async def reminders(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
@@ -682,7 +746,8 @@ async def open_toke_home(interaction: discord.Interaction) -> None:
     embed = discord.Embed(
         title="💨 Toke & 4:20",
         description=(
-            "**Start Sesh** to call the configured opt-in crowd and add an optional GIF. "
+            "**Start Sesh** to open one quick form — add a message and an optional GIF — "
+            "and call the configured opt-in crowd. "
             "Posting still requires the server's Toke starter role.\n\n"
             "**My Reminders** to set your timezone and optional daily private reminder.\n"
             "**Join Active Sesh** to jump to a sesh that is already running.\n"
@@ -729,11 +794,20 @@ async def _open_toke_command_impl(
     message: Optional[str] = None,
     upload: Optional[discord.Attachment] = None,
     voice: Optional[discord.VoiceChannel] = None,
+    media: Optional[str] = None,
+    direct: bool = False,
 ) -> None:
     guild = interaction.guild
     member = interaction.user if isinstance(interaction.user, discord.Member) else None
     if guild is None or member is None:
         return await _reply(interaction, "/toke only works inside a server.")
+
+    try:
+        clean_media = _clean_media_url(media)
+    except ValueError as exc:
+        return await _reply(interaction, str(exc))
+    if clean_media and upload is not None:
+        return await _reply(interaction, "Choose either a media URL or an upload, not both.")
 
     if upload is not None and not _attachment_is_supported_media(upload):
         return await _reply(
@@ -791,7 +865,7 @@ async def _open_toke_command_impl(
         return await _reply(interaction, f"Wait {_format_wait(remaining)} for {label}.")
 
     clean_message = _clean_member_message(message)
-    if upload is None:
+    if upload is None and not clean_media and not direct:
         if not bool(getattr(interaction.client.intents, "message_content", False)):
             return await _reply(interaction, "Dank Shield needs the Discord Message Content intent to capture normal GIFs. Use /toke upload: instead.")
         source = interaction.channel
@@ -823,7 +897,7 @@ async def _open_toke_command_impl(
         sent = await _publish_toke(
             guild=guild, member=member, channel=channel, starter_role=stoner_role,
             notify_role=ping_role, message_text=clean_message,
-            clean_media="", upload=upload, settings=settings,
+            clean_media=clean_media, upload=upload, settings=settings,
             voice_channel_id=int(voice.id) if voice is not None else 0,
         )
     except (ValueError, discord.HTTPException, OSError) as exc:
@@ -859,4 +933,5 @@ __all__ = [
     "open_toke_command",
     "open_toke_home",
     "TokeHomeView",
+    "TokeStartModal",
 ]

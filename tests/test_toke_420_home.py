@@ -26,8 +26,10 @@ def test_member_toke_home_is_compact_and_staff_controls_are_scoped() -> None:
 def test_toke_slash_is_shorter_but_keeps_upload_and_voice() -> None:
     parameters = inspect.signature(public_toke.open_toke_command).parameters
     assert {"interaction", "message", "upload", "voice"} == set(parameters)
-    assert "media" not in parameters  # GIF links still work in the normal composer.
-    assert "media" not in inspect.signature(public_toke._open_toke_command_impl).parameters
+    assert "media" not in parameters  # The slash surface stays short; the link
+    # field lives on the one-step Start Sesh modal instead.
+    impl_parameters = inspect.signature(public_toke._open_toke_command_impl).parameters
+    assert {"media", "direct"} <= set(impl_parameters)  # Modal path posts in one step.
 
 
 def test_bare_toke_opens_home_but_explicit_post_uses_existing_send_path(monkeypatch) -> None:
@@ -108,9 +110,21 @@ def test_toke_buttons_handoff_to_existing_owners(monkeypatch) -> None:
     monkeypatch.setattr(public_somewhere_420, "open_somewhere_420", world)
     monkeypatch.setattr(public_somewhere_420, "join_active_sesh", join)
     view = public_toke.TokeHomeView(123, can_manage=True)
+    modals: list[object] = []
+
+    class _ModalResponse:
+        async def send_modal(self, modal):
+            modals.append(modal)
+            events.append("modal")
+
     async def check():
         for label in ("Start Sesh", "My Reminders", "World 4:20 Clock", "4:20 Setup", "Join Active Sesh"):
             item = next(button for button in view.children if button.label == label)
-            await item.callback(SimpleNamespace(user=SimpleNamespace(id=123)))
+            await item.callback(SimpleNamespace(
+                user=SimpleNamespace(id=123), response=_ModalResponse(),
+            ))
     asyncio.run(check())
-    assert events == ["sesh", "personal:toke", "world", "server:toke", "join"]
+    # Start Sesh now opens the one-step modal; its submit (not the button)
+    # is what reaches the canonical send path.
+    assert events == ["modal", "personal:toke", "world", "server:toke", "join"]
+    assert len(modals) == 1 and isinstance(modals[0], public_toke.TokeStartModal)
