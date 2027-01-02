@@ -2539,6 +2539,27 @@ async def execute_command(cmd: Dict[str, Any]):
         return await apply_leveling_settings(guild, settings_patch)
 
     # --------------------------------------------------------------
+    # Economy snapshot + settings apply. Settings live in the guild
+    # config (economy_settings_v1) and balances in the bot's Postgres,
+    # so both go through the bot, same pattern as leveling: the apply
+    # merges through the economy service's own parser, writes via the
+    # guild-config path, then reads back and verifies every patched
+    # field before the dashboard may say "saved".
+    # --------------------------------------------------------------
+    if action == "economy_snapshot":
+        from ..economy_dashboard import build_economy_snapshot
+
+        return await build_economy_snapshot(guild, _safe_int(payload.get("limit"), 10))
+
+    if action == "economy_update_settings":
+        from ..economy_dashboard import apply_economy_settings
+
+        settings_patch = payload.get("settings")
+        if not isinstance(settings_patch, dict):
+            raise RuntimeError("economy_update_settings requires payload.settings object")
+        return await apply_economy_settings(guild, settings_patch)
+
+    # --------------------------------------------------------------
     # Starboard + giveaways (dashboard revamp Slice 5). Starboard
     # settings live in the guild config (starboard_settings_v1) and
     # its stats in the bot's Postgres; giveaways live entirely in
