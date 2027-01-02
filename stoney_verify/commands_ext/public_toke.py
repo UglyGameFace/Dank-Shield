@@ -711,8 +711,8 @@ class TokeHomeView(discord.ui.View):
         # The standard way (owner order, 2027-01-01): Start Sesh starts
         # the existing capture draft — Discord's built-in GIF picker only
         # exists in the chat message box, so the member picks a GIF there
-        # (optionally with words typed in the same message, which land on
-        # the sesh card) and that message becomes the sesh. Same canonical
+        # and that message becomes the sesh; words typed in chat during
+        # the capture window land on the sesh card too. Same canonical
         # impl the slash command uses with no message/upload — roles,
         # destination, permissions and cooldowns still validated there.
         await _open_toke_command_impl(interaction)
@@ -760,7 +760,7 @@ async def open_toke_home(interaction: discord.Interaction) -> None:
         description=(
             "**Start Sesh** to call the configured opt-in crowd the standard way — pick a "
             "GIF with Discord's own GIF picker in the chat message box, and any words you "
-            "type in that same message land on your sesh card.\n"
+            "type in chat land on your sesh card.\n"
             "**Use the form instead** to open one quick form — a message, a GIF link or an "
             "upload — if you'd rather fill it in that way.\n"
             "Posting still requires the server's Toke starter role.\n\n"
@@ -901,11 +901,12 @@ async def _open_toke_command_impl(
             voice_channel_id=int(voice.id) if voice is not None else 0,
         )
         return await interaction.followup.send(
-            "💨 **Toke is ready.** Tap the **GIF button** in Discord's message box and pick "
-            "a GIF (or send a picture) in this channel within 90 seconds. Type words in "
-            "the same message and they'll appear on your sesh card. Dank Shield will "
-            "create the sesh card and remove your temporary GIF message only after it "
-            "posts successfully. Or tap **Post No Media**.",
+            "💨 **Toke is ready.** Within 90 seconds, type your message right here in "
+            "chat and/or tap the **GIF button** in Discord's message box and pick a "
+            "GIF (or send a picture) in this channel. Your words will appear on your "
+            "sesh card. Dank Shield will create the sesh card and remove your "
+            "temporary GIF message only after it posts successfully. Or tap "
+            "**Post No Media**.",
             view=compose, ephemeral=True,
             allowed_mentions=discord.AllowedMentions.none(),
         )

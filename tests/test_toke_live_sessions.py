@@ -434,6 +434,125 @@ def test_regular_text_is_not_intercepted_during_gif_capture(isolated_sessions, m
     assert live.pending_for(guild.id, author.id) is not None
 
 
+def _capture_harness(live_module, note=""):
+    author = SimpleNamespace(id=444, bot=False)
+    source = SimpleNamespace(id=555)
+    guild = SimpleNamespace(id=123)
+    live_module.begin_capture(guild.id, author.id, source.id, 777, note)
+    return guild, author, source
+
+
+def _text_message(guild, author, source, content, reactions):
+    async def on_react(emoji):
+        reactions.append(emoji)
+
+    return SimpleNamespace(
+        guild=guild, author=author, channel=source, webhook_id=None,
+        content=content, attachments=[], embeds=[], add_reaction=on_react,
+    )
+
+
+def test_typed_words_during_capture_become_the_draft_note(isolated_sessions, monkeypatch):
+    from stoney_verify.commands_ext import public_toke
+
+    async def forbidden(*_args):
+        raise AssertionError("text alone must never publish the draft")
+
+    monkeypatch.setattr(public_toke, "publish_toke_from_draft", forbidden)
+    guild, author, source = _capture_harness(live, "")
+    reactions: list[str] = []
+    msg = _text_message(guild, author, source, "pull up, sesh at mine", reactions)
+    asyncio.run(live._on_toke_media_message(msg))
+    pending = live.pending_for(guild.id, author.id)
+    assert pending is not None and not pending.claimed
+    assert pending.note == "pull up, sesh at mine"
+    assert reactions == ["✅"]
+
+
+def test_typed_words_then_gif_publishes_with_the_typed_words(isolated_sessions, monkeypatch):
+    from stoney_verify.commands_ext import public_toke
+    published = {}
+
+    async def publish(guild, author, pending, captured):
+        published["note"] = pending.note
+        return SimpleNamespace(jump_url="https://discord.com/channels/123/999/888")
+
+    monkeypatch.setattr(public_toke, "publish_toke_from_draft", publish)
+    guild, author, source = _capture_harness(live, "")
+    reactions: list[str] = []
+    asyncio.run(live._on_toke_media_message(
+        _text_message(guild, author, source, "words typed first", reactions)
+    ))
+
+    async def on_delete():
+        pass
+
+    gif_msg = SimpleNamespace(
+        guild=guild, author=author, channel=source, webhook_id=None,
+        content="https://tenor.com/view/dancing-gif-123", attachments=[],
+        embeds=[], delete=on_delete,
+    )
+    asyncio.run(live._on_toke_media_message(gif_msg))
+    assert published["note"] == "words typed first"
+    assert live.pending_for(guild.id, author.id) is None
+
+
+def test_typed_words_never_overwrite_an_existing_note(isolated_sessions):
+    guild, author, source = _capture_harness(live, "note from the slash field")
+    reactions: list[str] = []
+    asyncio.run(live._on_toke_media_message(
+        _text_message(guild, author, source, "different words", reactions)
+    ))
+    pending = live.pending_for(guild.id, author.id)
+    assert pending is not None and pending.note == "note from the slash field"
+    assert reactions == []
+
+
+def test_first_typed_words_win_over_a_second_message(isolated_sessions):
+    guild, author, source = _capture_harness(live, "")
+    reactions: list[str] = []
+    asyncio.run(live._on_toke_media_message(
+        _text_message(guild, author, source, "first words", reactions)
+    ))
+    asyncio.run(live._on_toke_media_message(
+        _text_message(guild, author, source, "second words", reactions)
+    ))
+    pending = live.pending_for(guild.id, author.id)
+    assert pending is not None and pending.note == "first words"
+    assert reactions == ["✅"]
+
+
+def test_typed_words_from_another_user_or_channel_are_ignored(isolated_sessions):
+    guild, author, source = _capture_harness(live, "")
+    reactions: list[str] = []
+    other_user = SimpleNamespace(id=999, bot=False)
+    asyncio.run(live._on_toke_media_message(
+        _text_message(guild, other_user, source, "not the starter", reactions)
+    ))
+    other_channel = SimpleNamespace(id=556)
+    asyncio.run(live._on_toke_media_message(
+        _text_message(guild, author, other_channel, "wrong channel", reactions)
+    ))
+    pending = live.pending_for(guild.id, author.id)
+    assert pending is not None and pending.note == ""
+    assert reactions == []
+
+
+def test_empty_or_url_only_typing_is_ignored(isolated_sessions):
+    guild, author, source = _capture_harness(live, "")
+    reactions: list[str] = []
+    # (A bare public page URL is treated as a media share by the capture
+    # path, so the URL-only case here uses a URL that is not media at all:
+    # once stripped it leaves no words to save.)
+    for content in ("", "   ", "https://localhost/internal"):
+        asyncio.run(live._on_toke_media_message(
+            _text_message(guild, author, source, content, reactions)
+        ))
+    pending = live.pending_for(guild.id, author.id)
+    assert pending is not None and pending.note == ""
+    assert reactions == []
+
+
 def test_persisted_cooldown_uses_successful_launch_history(isolated_sessions):
     from stoney_verify.commands_ext import public_toke
 

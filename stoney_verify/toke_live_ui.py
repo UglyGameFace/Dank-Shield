@@ -1369,7 +1369,28 @@ async def _on_toke_media_message(message: discord.Message) -> None:
     if pending is None or pending.claimed or message.channel.id != pending.channel_id:
         return
     if not _has_gif_media(message, allow_public_page=True):
-        return  # Don't steal unrelated regular chat while a draft is pending.
+        # No media yet — but a plain message from the starter during their
+        # own capture window is their sesh message, not unrelated chat.
+        # Discord's GIF picker sends the GIF as its own message with
+        # nowhere to type, so words typed as a normal chat message are the
+        # natural way to add them; dropping them here was the bug. Save
+        # the first usable text as the draft note and keep waiting: text
+        # alone never claims or publishes the draft, and an existing note
+        # (e.g. from the slash message: field) is never overwritten.
+        if not str(pending.note or "").strip():
+            from stoney_verify.commands_ext.public_toke import _clean_member_message
+            text = _clean_member_message(
+                re.sub(r"https?://\S+", " ", str(message.content or ""))
+            )
+            if text:
+                pending.note = text
+                react = getattr(message, "add_reaction", None)
+                if callable(react):
+                    try:
+                        await react("✅")
+                    except (discord.Forbidden, discord.HTTPException):
+                        pass
+        return
     pending.claimed = True
     try:
         from stoney_verify.commands_ext.public_toke import publish_toke_from_draft

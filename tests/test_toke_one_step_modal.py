@@ -401,7 +401,8 @@ def test_capture_prompt_explains_gif_button_and_words_on_card(monkeypatch) -> No
     prompt = str(interaction.followup.sent[0]["content"])
     assert "GIF button" in prompt
     assert "90 seconds" in prompt
-    assert "same message" in prompt and "sesh card" in prompt
+    assert "type your message right here in chat" in prompt
+    assert "sesh card" in prompt
 
 
 def test_capture_fallback_keeps_existing_draft_note(monkeypatch) -> None:
