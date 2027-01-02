@@ -158,7 +158,11 @@ def test_toke_media_send_path_keeps_one_canonical_post() -> None:
     # The public slash URL option is retired; GIF URLs still work through the
     # existing normal message composer and the canonical media resolver.
     assert 'media="Optional image/GIF URL' not in source
-    assert "Choose either a media URL or an upload, not both." not in source
+    # Owner order 2027-01-01: the one-step Start Sesh modal brings back a
+    # media-link field next to an optional upload, so the canonical impl
+    # again rejects link+upload together. The slash surface itself still
+    # has no media option (asserted above).
+    assert "Choose either a media URL or an upload, not both." in source
     assert "media_url_from_message(media_message, allow_public_page=True)" in source
     # Editing an attachment:// embed causes some Discord clients to show
     # the same attachment above and inside the interactive Toke card.
