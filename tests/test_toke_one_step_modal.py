@@ -358,6 +358,46 @@ def test_capture_fallback_uses_text_typed_with_the_gif(monkeypatch) -> None:
     assert published["clean_media"] == "https://media.tenor.com/abc/x.gif"
 
 
+# ---------------------------------------------------------------------------
+# Pick a GIF in chat: the built-in Discord GIF picker route (owner order)
+# ---------------------------------------------------------------------------
+
+def test_pick_gif_button_routes_to_capture_impl_without_args(monkeypatch) -> None:
+    """The GIF-picker button must start the existing capture flow, not the
+    modal: Discord's built-in picker only exists in the chat message box,
+    so the button hands the press to the canonical impl with no
+    message/upload — exactly the slash path that begins the 90s draft."""
+    seen: dict[str, object] = {}
+
+    async def fake_impl(interaction, **kwargs):
+        seen["interaction"] = interaction
+        seen["kwargs"] = kwargs
+
+    monkeypatch.setattr(toke, "_open_toke_command_impl", fake_impl)
+    view = toke.TokeHomeView(123, can_manage=False)
+    button = next(
+        item for item in view.children
+        if getattr(item, "label", "") == "Pick a GIF in chat"
+    )
+    interaction = SimpleNamespace(user=SimpleNamespace(id=123))
+    asyncio.run(button.callback(interaction))
+    assert seen["interaction"] is interaction
+    assert seen["kwargs"] == {}, "GIF-picker route must not pass modal/direct args"
+    # Start Sesh is untouched and still sits next to it.
+    assert any(getattr(item, "label", "") == "Start Sesh" for item in view.children)
+
+
+def test_capture_prompt_explains_gif_button_and_words_on_card(monkeypatch) -> None:
+    interaction, calls = _impl_harness(monkeypatch)
+    asyncio.run(toke._open_toke_command_impl(interaction))
+    assert len(calls["capture"]) == 1
+    assert interaction.followup.sent, "capture instructions were not sent"
+    prompt = str(interaction.followup.sent[0]["content"])
+    assert "GIF button" in prompt
+    assert "90 seconds" in prompt
+    assert "same message" in prompt and "sesh card" in prompt
+
+
 def test_capture_fallback_keeps_existing_draft_note(monkeypatch) -> None:
     guild, member, calls = _draft_harness(monkeypatch)
     draft = SimpleNamespace(
