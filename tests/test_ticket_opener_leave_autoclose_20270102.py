@@ -153,7 +153,7 @@ def test_migration_adds_the_settings_column():
 
     sql = (
         Path(__file__).resolve().parents[1]
-        / "supabase/migrations/202701020001_ticket_automation_opener_leave.sql"
+        / "supabase/migrations/20270102130000_ticket_automation_opener_leave.sql"
     ).read_text(encoding="utf-8")
     assert "close_on_opener_leave_enabled" in sql
     assert "default false" in sql
