@@ -57,13 +57,17 @@ class FakeMember:
 
 
 class FakeVoiceChannel:
-    def __init__(self, channel_id, members=()):
+    def __init__(self, channel_id, members=(), *, connect=True):
         self.id = int(channel_id)
         self.members = list(members)
+        self._connect = connect
 
     @property
     def mention(self):
         return f"<#{self.id}>"
+
+    def permissions_for(self, role):
+        return SimpleNamespace(connect=self._connect, view_channel=True)
 
 
 class FakeTextChannel:
@@ -80,9 +84,10 @@ class FakeTextChannel:
 
 
 class FakeGuild:
-    def __init__(self, *, name="The 420 Lobby", text_channels=(), voice_channels=(), members=()):
+    def __init__(self, *, name="The 420 Lobby", text_channels=(), voice_channels=(), members=(), default_role=None):
         self.id = GUILD_ID
         self.name = name
+        self.default_role = default_role
         self._channels = {int(c.id): c for c in text_channels}
         self.voice_channels = list(voice_channels)
         self.members = list(members)
@@ -408,11 +413,11 @@ def test_fire_alone_draws_only_the_member_subset_and_records_cooldown():
 # 6. The worker: dead-VC and alone-in-VC passes
 # ---------------------------------------------------------------------------
 
-def _guild_with(store_settings, *, voice_channels, members):
+def _guild_with(store_settings, *, voice_channels, members, extra_config=None, default_role=None):
     text_channel = FakeTextChannel(TEXT_ID)
-    guild = FakeGuild(text_channels=[text_channel], voice_channels=voice_channels, members=members)
+    guild = FakeGuild(text_channels=[text_channel], voice_channels=voice_channels, members=members, default_role=default_role)
     store, fake_get, fake_upsert, fake_modlog = _config_store(
-        {"vc_callouts_v1": svc.settings_payload(store_settings)},
+        {"vc_callouts_v1": svc.settings_payload(store_settings), **dict(extra_config or {})},
     )
     return guild, text_channel, store, fake_get, fake_upsert, fake_modlog
 
@@ -716,4 +721,105 @@ def test_save_channel_and_ping_role_paths():
         finally:
             for p in patches:
                 p.stop()
+    asyncio.run(run())
+
+
+# ---------------------------------------------------------------------------
+# 7. Callouts never point at display boards or locked rooms
+#    (owner report 2027-01-02: the dead-VC nudge took
+#    voice_channels[0] blindly, which in The 420 Lobby is the
+#    first server-stats board — "be the spark in SpamGuard:
+#    ONLINE", a view-only channel nobody can join)
+# ---------------------------------------------------------------------------
+
+STAT_ID = 555_000_000_000_000_001
+LOUNGE_ID = 555_000_000_000_000_002
+
+
+def _run_dead(bot, text_channel, passes):
+    async def run():
+        runtime._DEAD_SINCE.clear()
+        for now in passes:
+            await runtime.run_callout_pass(bot, now=now)
+    asyncio.run(run())
+
+
+def test_dead_callout_skips_the_stats_board_for_a_real_vc():
+    members = [FakeMember(100 + i) for i in range(5)]
+    guild, text_channel, _store, g, u, m = _guild_with(
+        svc.VcCalloutSettings(channel_id=TEXT_ID, dead_enabled=True),
+        voice_channels=[FakeVoiceChannel(STAT_ID), FakeVoiceChannel(LOUNGE_ID)],
+        members=members,
+        extra_config={"security_stats_channel_ids": [STAT_ID]},
+    )
+    bot = SimpleNamespace(guilds=[guild])
+    with patch.object(runtime, "get_guild_config", new=g), \
+            patch.object(runtime, "upsert_guild_config", new=u), \
+            patch.object(runtime, "get_modlog_channel_id", new=m):
+        _run_dead(bot, text_channel, [NOW, NOW + svc.DEAD_EMPTY_SECONDS])
+    texts = text_channel.sent_texts()
+    assert len(texts) == 1
+    assert f"<#{LOUNGE_ID}>" in texts[0]
+    assert f"<#{STAT_ID}>" not in texts[0]
+
+
+def test_dead_callout_skips_a_connect_locked_channel():
+    members = [FakeMember(100 + i) for i in range(5)]
+    guild, text_channel, _store, g, u, m = _guild_with(
+        svc.VcCalloutSettings(channel_id=TEXT_ID, dead_enabled=True),
+        voice_channels=[
+            FakeVoiceChannel(STAT_ID, connect=False),
+            FakeVoiceChannel(LOUNGE_ID),
+        ],
+        members=members,
+        default_role=object(),
+    )
+    bot = SimpleNamespace(guilds=[guild])
+    with patch.object(runtime, "get_guild_config", new=g), \
+            patch.object(runtime, "upsert_guild_config", new=u), \
+            patch.object(runtime, "get_modlog_channel_id", new=m):
+        _run_dead(bot, text_channel, [NOW, NOW + svc.DEAD_EMPTY_SECONDS])
+    texts = text_channel.sent_texts()
+    assert len(texts) == 1
+    assert f"<#{LOUNGE_ID}>" in texts[0]
+    assert f"<#{STAT_ID}>" not in texts[0]
+
+
+def test_dead_callout_with_only_a_stats_board_names_no_channel():
+    members = [FakeMember(100 + i) for i in range(5)]
+    guild, text_channel, _store, g, u, m = _guild_with(
+        svc.VcCalloutSettings(channel_id=TEXT_ID, dead_enabled=True),
+        voice_channels=[FakeVoiceChannel(STAT_ID)],
+        members=members,
+        extra_config={"security_stats_channel_ids": [STAT_ID]},
+    )
+    bot = SimpleNamespace(guilds=[guild])
+    with patch.object(runtime, "get_guild_config", new=g), \
+            patch.object(runtime, "upsert_guild_config", new=u), \
+            patch.object(runtime, "get_modlog_channel_id", new=m):
+        _run_dead(bot, text_channel, [NOW, NOW + svc.DEAD_EMPTY_SECONDS])
+    texts = text_channel.sent_texts()
+    assert len(texts) == 1
+    assert f"<#{STAT_ID}>" not in texts[0]
+    assert "voice chat" in texts[0]
+
+
+def test_alone_callout_never_points_at_the_stats_board():
+    async def run():
+        runtime._ALONE_SITTINGS.clear()
+        member = FakeMember(100)
+        guild, text_channel, _store, g, u, m = _guild_with(
+            svc.VcCalloutSettings(channel_id=TEXT_ID, alone_enabled=True),
+            voice_channels=[FakeVoiceChannel(STAT_ID, members=[member])],
+            members=[member] + [FakeMember(101 + i) for i in range(4)],
+            extra_config={"security_stats_channel_ids": [STAT_ID]},
+        )
+        bot = SimpleNamespace(guilds=[guild])
+        with patch.object(runtime, "get_guild_config", new=g), \
+                patch.object(runtime, "upsert_guild_config", new=u), \
+                patch.object(runtime, "get_modlog_channel_id", new=m):
+            await runtime.run_callout_pass(bot, now=NOW)
+            outcomes = await runtime.run_callout_pass(bot, now=NOW + svc.ALONE_SIT_SECONDS + 60)
+            assert text_channel.sent_texts() == []
+            assert "alone:skip:target" in outcomes[GUILD_ID]
     asyncio.run(run())
