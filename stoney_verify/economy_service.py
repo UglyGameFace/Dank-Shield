@@ -876,6 +876,25 @@ def _adjust_sync(guild_id: int, actor_id: int, target_id: int, delta: int) -> Op
         raise EconomyUnavailable("economy storage not ready") from exc
 
 
+def _totals_sync(guild_id: int) -> dict[str, int]:
+    """Guild-wide economy totals for the dashboard: how many member
+    accounts exist and how much currency is in circulation."""
+    guild_id = _validate_guild(guild_id)
+    try:
+        with _connect() as db, db.cursor() as cur:
+            cur.execute(
+                f"select count(*), coalesce(sum(balance), 0) from {BALANCES_TABLE} where guild_id=%s",
+                (guild_id,),
+            )
+            row = cur.fetchone()
+            return {
+                "accounts": int(row[0] or 0) if row else 0,
+                "circulation": int(row[1] or 0) if row else 0,
+            }
+    except Exception as exc:
+        raise EconomyUnavailable("economy storage not ready") from exc
+
+
 def _list_audit_sync(guild_id: int, limit: int = 10) -> list[dict[str, Any]]:
     guild_id = _validate_guild(guild_id)
     try:
@@ -1060,6 +1079,10 @@ async def buy_item(guild_id: int, user_id: int, item: StoreItem) -> BuyResult:
 
 async def adjust_balance(guild_id: int, actor_id: int, target_id: int, delta: int) -> Optional[int]:
     return await asyncio.to_thread(_adjust_sync, guild_id, actor_id, target_id, int(delta))
+
+
+async def economy_totals(guild_id: int) -> dict[str, int]:
+    return await asyncio.to_thread(_totals_sync, guild_id)
 
 
 async def list_audit(guild_id: int, limit: int = 10) -> list[dict[str, Any]]:
