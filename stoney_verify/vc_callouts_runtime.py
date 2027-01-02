@@ -48,6 +48,7 @@ from typing import Any, Mapping, Optional
 import discord
 
 from .guild_config import get_guild_config, get_modlog_channel_id, upsert_guild_config
+from .security_stats import SECURITY_STATS_CHANNEL_IDS_KEY
 from .vc_callouts_service import (
     SETTINGS_KEY,
     VcCalloutSettings,
@@ -259,6 +260,72 @@ def most_populated_voice_channel(guild: Any) -> Any:
     return best
 
 
+def _member_can_connect(guild: Any, channel: Any) -> bool:
+    """Whether a regular member (@everyone) can join ``channel``.
+
+    Display/board voice channels — the server-stats boards above
+    all — are created view-only with Connect denied for @everyone
+    (security_stats.py), so this one effective-permission read is
+    what separates a room members can actually gather in from a
+    board that only LOOKS like one. When the permission cannot be
+    determined (a partial object, a read error), the channel is
+    treated as joinable: a callout may never be silenced by a
+    guess, and the stored-ID exclusion in the picker still applies
+    on its own evidence."""
+    role = getattr(guild, "default_role", None)
+    if role is None:
+        return True
+    try:
+        perms = channel.permissions_for(role)
+    except Exception:
+        return True
+    connect = getattr(perms, "connect", None)
+    return True if connect is None else bool(connect)
+
+
+def pick_callout_voice_channel(guild: Any, excluded_ids: Any = ()) -> Any:
+    """The voice channel a dead-VC callout points at: the first
+    channel in the server's order that regular members can
+    actually join and that is not an excluded display channel, or
+    None (the render then falls back to the plain words "voice
+    chat"). Fix 2027-01-02: the pass used to take
+    ``voice_channels[0]`` blindly — in The 420 Lobby that is the
+    first server-stats board ("SpamGuard: ONLINE"), so callouts
+    spent the night inviting members into a locked stats board
+    nobody can join."""
+    excluded = {int(x) for x in (excluded_ids or ())}
+    for channel in getattr(guild, "voice_channels", []) or []:
+        if int(getattr(channel, "id", 0) or 0) in excluded:
+            continue
+        if not _member_can_connect(guild, channel):
+            continue
+        return channel
+    return None
+
+
+async def _stat_channel_ids(guild_id: int) -> set[int]:
+    """The guild's stored server-stats display channel IDs (the
+    security-stats feature keeps the list in the guild config).
+    Any read problem means "no stored list" — the permission test
+    in the picker still excludes the boards on its own."""
+    try:
+        config = await get_guild_config(int(guild_id))
+    except Exception:
+        return set()
+    if not isinstance(config, Mapping):
+        return set()
+    raw = config.get(SECURITY_STATS_CHANNEL_IDS_KEY)
+    if not isinstance(raw, (list, tuple)):
+        return set()
+    out: set[int] = set()
+    for value in raw:
+        try:
+            out.add(int(value))
+        except (TypeError, ValueError):
+            continue
+    return out
+
+
 async def _dead_pass(guild: Any, settings: VcCalloutSettings, now: int) -> str:
     guild_id = int(guild.id)
     voice_channels = list(getattr(guild, "voice_channels", []) or [])
@@ -274,7 +341,7 @@ async def _dead_pass(guild: Any, settings: VcCalloutSettings, now: int) -> str:
         now=int(now),
     ):
         return "skip:rule"
-    context = voice_channels[0] if voice_channels else None
+    context = pick_callout_voice_channel(guild, await _stat_channel_ids(guild_id))
     return await fire_callout(guild, kind="dead", voice_channel=context, now=int(now))
 
 
@@ -282,9 +349,16 @@ async def _alone_pass(guild: Any, settings: VcCalloutSettings, now: int) -> list
     guild_id = int(guild.id)
     outcomes: list[str] = []
     seen: set[tuple[int, int]] = set()
+    stat_ids = await _stat_channel_ids(guild_id)
     for channel in getattr(guild, "voice_channels", []) or []:
         humans = _human_members(channel)
         if len(humans) != 1:
+            continue
+        # A lone sitter in a display board or a room members
+        # cannot join is not a gathering to invite anyone to
+        # (fix 2027-01-02, the same defect as the dead pass).
+        if int(getattr(channel, "id", 0) or 0) in stat_ids or not _member_can_connect(guild, channel):
+            outcomes.append("skip:target")
             continue
         member = humans[0]
         member_id = int(getattr(member, "id", 0) or 0)
