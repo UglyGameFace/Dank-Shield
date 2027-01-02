@@ -464,6 +464,44 @@ async def mark_failed(cmd_id: str, err: str):
         print("❌ Failed marking failed:", repr(e))
 
 
+async def _record_dashboard_activity(
+    cmd: Dict[str, Any],
+    *,
+    status: str,
+    result: Any = None,
+    error: Any = None,
+) -> None:
+    """Audit-log a finished dashboard command (second-wave Slice 3).
+
+    Only mutating actions are recorded, and recording is best-effort:
+    the audit layer degrades honestly (the fetch falls back to
+    bot_commands history) and must never break the worker loop.
+    """
+    try:
+        from ..dashboard_activity import (
+            build_activity_entry,
+            is_mutating_action,
+            record_dashboard_activity,
+        )
+
+        action = _safe_str(cmd.get("action"))
+        if not is_mutating_action(action):
+            return
+        entry = build_activity_entry(
+            guild_id=cmd.get("guild_id"),
+            action=action,
+            actor_id=cmd.get("requested_by"),
+            payload=cmd.get("payload"),
+            status=status,
+            result=result,
+            error=error,
+            created_at=now_iso(),
+        )
+        await record_dashboard_activity(entry)
+    except Exception as e:
+        print("⚠️ Dashboard activity hook failed:", repr(e))
+
+
 # --------------------------------------------------
 # DB HELPERS: TICKETS
 # --------------------------------------------------
@@ -2552,6 +2590,24 @@ async def execute_command(cmd: Dict[str, Any]):
         return await build_ticket_period_stats(guild.id, _safe_int(payload.get("days"), 30))
 
     # --------------------------------------------------------------
+    # Dashboard-change audit log (second-wave Slice 3). Read-only
+    # fetch of recent dashboard mutations for this guild — who
+    # changed what, when, with the requested change and the read-back
+    # after-state for settings saves. The worker records the entries
+    # itself after mutating commands (see worker_loop); this action
+    # only reads. Falls back to bot_commands history until the
+    # dashboard_activity_log migration is applied.
+    # --------------------------------------------------------------
+    if action == "dashboard_activity_snapshot":
+        from ..dashboard_activity import build_dashboard_activity_snapshot
+
+        return await build_dashboard_activity_snapshot(
+            guild,
+            limit=payload.get("limit", 50),
+            action_filter=payload.get("action"),
+        )
+
+    # --------------------------------------------------------------
     # Leveling snapshot + settings apply (dashboard revamp Slice 4).
     # Settings live in the guild config (leveling_settings_v1) and XP
     # rows in the bot's Postgres, so both go through the bot: the
@@ -2925,6 +2981,9 @@ async def worker_loop():
                     "processed_at": now_iso(),
                 },
             )
+            await _record_dashboard_activity(
+                active_cmd, status="completed", result=result
+            )
 
             print(f"✅ Command completed: {cmd_id} ({duration_ms}ms)")
 
@@ -2934,6 +2993,9 @@ async def worker_loop():
             await mark_failed(
                 cmd_id,
                 f"{str(e)} | worker_duration_ms={duration_ms}"
+            )
+            await _record_dashboard_activity(
+                active_cmd, status="failed", error=str(e)
             )
 
         await asyncio.sleep(1)
