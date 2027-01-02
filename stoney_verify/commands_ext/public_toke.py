@@ -632,7 +632,7 @@ async def publish_toke_from_draft(
 
 
 class TokeStartModal(discord.ui.Modal, title="Start a Sesh"):
-    """One-step sesh starter opened from the /toke home Start Sesh button.
+    """One-step sesh starter opened from the /toke home form button.
 
     A button press cannot collect typed text by itself; a modal is the one
     Discord surface that can. Everything a sesh needs is on this single
@@ -640,7 +640,8 @@ class TokeStartModal(discord.ui.Modal, title="Start a Sesh"):
     upload (the pinned discord.py 2.7.1 modal File Upload component,
     proven live by Soundboard Studio) — and the submit publishes through
     the same canonical command path as the slash command, with no
-    90-second GIF-capture step in between.
+    90-second GIF-capture step in between. This is the secondary route:
+    the standard Start Sesh button uses the chat GIF-capture flow.
     """
 
     def __init__(self) -> None:
@@ -707,22 +708,22 @@ class TokeHomeView(discord.ui.View):
 
     @discord.ui.button(label="Start Sesh", emoji="💨", style=discord.ButtonStyle.success, row=0)
     async def start(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
-        # One step: the modal collects the message and any media up front,
-        # and its submit publishes through the same canonical command path
-        # (roles, destination, permissions and cooldowns still validated
-        # there) — no separate GIF-capture step after this press.
-        await interaction.response.send_modal(TokeStartModal())
-
-    @discord.ui.button(label="Pick a GIF in chat", emoji="🎞️", style=discord.ButtonStyle.primary, row=0)
-    async def pick_gif(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
-        # Discord's built-in GIF picker only exists in the chat message
-        # box — no bot modal can open it — so this route deliberately
-        # starts the existing capture draft instead of the modal: the
-        # member picks a GIF with the chat's GIF button (optionally with
-        # words typed in the same message, which land on the sesh card)
-        # and that message becomes the sesh. Same canonical impl the
-        # slash command uses with no message/upload — nothing duplicated.
+        # The standard way (owner order, 2027-01-01): Start Sesh starts
+        # the existing capture draft — Discord's built-in GIF picker only
+        # exists in the chat message box, so the member picks a GIF there
+        # (optionally with words typed in the same message, which land on
+        # the sesh card) and that message becomes the sesh. Same canonical
+        # impl the slash command uses with no message/upload — roles,
+        # destination, permissions and cooldowns still validated there.
         await _open_toke_command_impl(interaction)
+
+    @discord.ui.button(label="Use the form instead", emoji="📝", style=discord.ButtonStyle.primary, row=0)
+    async def use_form(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
+        # The secondary route for members who prefer a form: the modal
+        # collects the message and any media (link or upload) up front,
+        # and its submit publishes through the same canonical command
+        # path in one step — no GIF-capture step after this press.
+        await interaction.response.send_modal(TokeStartModal())
 
     @discord.ui.button(label="My Reminders", emoji="🔔", style=discord.ButtonStyle.primary, row=0)
     async def reminders(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
@@ -757,10 +758,11 @@ async def open_toke_home(interaction: discord.Interaction) -> None:
     embed = discord.Embed(
         title="💨 Toke & 4:20",
         description=(
-            "**Start Sesh** to open one quick form — a message, a GIF link or an upload — "
-            "and call the configured opt-in crowd in one step.\n"
-            "**Pick a GIF in chat** to use Discord's own GIF picker instead — pick a GIF "
-            "in the message box and it becomes your sesh card.\n"
+            "**Start Sesh** to call the configured opt-in crowd the standard way — pick a "
+            "GIF with Discord's own GIF picker in the chat message box, and any words you "
+            "type in that same message land on your sesh card.\n"
+            "**Use the form instead** to open one quick form — a message, a GIF link or an "
+            "upload — if you'd rather fill it in that way.\n"
             "Posting still requires the server's Toke starter role.\n\n"
             "**My Reminders** to set your timezone and optional daily private reminder.\n"
             "**Join Active Sesh** to jump to a sesh that is already running.\n"

@@ -1,19 +1,21 @@
 from __future__ import annotations
 
-"""One-step /toke Start Sesh modal (owner order, 2027-01-01).
+"""One-step /toke form modal + standard GIF-capture Start Sesh (owner orders, 2027-01-01).
 
-Before this change, pressing Start Sesh on the /toke home called the
-sesh starter with no message at all, and — with no upload — dropped the
+Originally pressing Start Sesh on the /toke home called the sesh
+starter with no message at all, and — with no upload — dropped the
 member into a 90-second "send a GIF in chat" capture draft. Any words
 typed in the same chat message as that GIF were silently discarded:
 the publisher only ever read the draft note, which the button path
 never set.
 
-Now Start Sesh opens ONE modal (message + optional GIF/image link +
-optional upload) whose submit publishes through the existing canonical
-command path in that same step. The slash-command GIF-capture path
-stays, but it now recovers text typed alongside the GIF when the draft
-note is empty.
+The one-step modal (message + optional GIF/image link + optional
+upload) was added so a sesh can carry a message in a single form, and
+the capture path now recovers text typed alongside the GIF when the
+draft note is empty. The owner's final word the same night: the OLD
+way stays the standard — Start Sesh starts the GIF-capture draft (the
+only route to Discord's built-in GIF picker), and the modal lives on
+the secondary "Use the form instead" button for anyone who prefers it.
 
 Modal serialization is pinned the same way as the Soundboard upload
 modal (PR #1066 incident): Discord caps every modal Label text and
@@ -175,22 +177,30 @@ def test_start_modal_has_message_link_and_optional_upload() -> None:
 
 
 # ---------------------------------------------------------------------------
-# Start Sesh button opens the modal
+# Start Sesh button = the standard capture route (owner order)
 # ---------------------------------------------------------------------------
 
-def test_start_sesh_button_opens_modal() -> None:
+def test_start_sesh_button_routes_to_capture_impl_without_args(monkeypatch) -> None:
+    """Start Sesh is the standard way again: it must start the existing
+    capture flow, not the modal — Discord's built-in GIF picker only
+    exists in the chat message box, so the button hands the press to
+    the canonical impl with no message/upload, exactly the slash path
+    that begins the 90-second draft."""
+    seen: dict[str, object] = {}
+
+    async def fake_impl(interaction, **kwargs):
+        seen["interaction"] = interaction
+        seen["kwargs"] = kwargs
+
+    monkeypatch.setattr(toke, "_open_toke_command_impl", fake_impl)
     view = toke.TokeHomeView(123, can_manage=False)
     button = next(item for item in view.children if getattr(item, "label", "") == "Start Sesh")
-    sent: list[object] = []
-
-    class _Response:
-        async def send_modal(self, modal):
-            sent.append(modal)
-
-    interaction = SimpleNamespace(user=SimpleNamespace(id=123), response=_Response())
+    interaction = SimpleNamespace(user=SimpleNamespace(id=123))
     asyncio.run(button.callback(interaction))
-    assert len(sent) == 1
-    assert isinstance(sent[0], toke.TokeStartModal)
+    assert seen["interaction"] is interaction
+    assert seen["kwargs"] == {}, "Start Sesh must not pass modal/direct args"
+    # The form button is the secondary route and still sits next to it.
+    assert any(getattr(item, "label", "") == "Use the form instead" for item in view.children)
 
 
 # ---------------------------------------------------------------------------
@@ -359,32 +369,28 @@ def test_capture_fallback_uses_text_typed_with_the_gif(monkeypatch) -> None:
 
 
 # ---------------------------------------------------------------------------
-# Pick a GIF in chat: the built-in Discord GIF picker route (owner order)
+# Use the form instead: the one-step modal route (secondary, owner order)
 # ---------------------------------------------------------------------------
 
-def test_pick_gif_button_routes_to_capture_impl_without_args(monkeypatch) -> None:
-    """The GIF-picker button must start the existing capture flow, not the
-    modal: Discord's built-in picker only exists in the chat message box,
-    so the button hands the press to the canonical impl with no
-    message/upload — exactly the slash path that begins the 90s draft."""
-    seen: dict[str, object] = {}
-
-    async def fake_impl(interaction, **kwargs):
-        seen["interaction"] = interaction
-        seen["kwargs"] = kwargs
-
-    monkeypatch.setattr(toke, "_open_toke_command_impl", fake_impl)
+def test_form_button_opens_modal() -> None:
+    """The form button is the secondary route: it opens the one-step
+    modal (message + link + upload); its submit — not the button —
+    reaches the canonical send path."""
     view = toke.TokeHomeView(123, can_manage=False)
     button = next(
         item for item in view.children
-        if getattr(item, "label", "") == "Pick a GIF in chat"
+        if getattr(item, "label", "") == "Use the form instead"
     )
-    interaction = SimpleNamespace(user=SimpleNamespace(id=123))
+    sent: list[object] = []
+
+    class _Response:
+        async def send_modal(self, modal):
+            sent.append(modal)
+
+    interaction = SimpleNamespace(user=SimpleNamespace(id=123), response=_Response())
     asyncio.run(button.callback(interaction))
-    assert seen["interaction"] is interaction
-    assert seen["kwargs"] == {}, "GIF-picker route must not pass modal/direct args"
-    # Start Sesh is untouched and still sits next to it.
-    assert any(getattr(item, "label", "") == "Start Sesh" for item in view.children)
+    assert len(sent) == 1
+    assert isinstance(sent[0], toke.TokeStartModal)
 
 
 def test_capture_prompt_explains_gif_button_and_words_on_card(monkeypatch) -> None:
