@@ -2517,6 +2517,17 @@ async def execute_command(cmd: Dict[str, Any]):
         return await build_analytics_snapshot(guild, _safe_int(payload.get("days"), 30))
 
     # --------------------------------------------------------------
+    # Ticket period statistics (Slice 2 continuation). Read-only:
+    # opened/closed per window, average first-response and resolution
+    # times, and per-staff handled counts, computed by the bot from
+    # the tickets + ticket_messages tables the dashboard cannot read.
+    # --------------------------------------------------------------
+    if action == "ticket_period_stats":
+        from ..tickets_new.period_stats import build_ticket_period_stats
+
+        return await build_ticket_period_stats(guild.id, _safe_int(payload.get("days"), 30))
+
+    # --------------------------------------------------------------
     # Leveling snapshot + settings apply (dashboard revamp Slice 4).
     # Settings live in the guild config (leveling_settings_v1) and XP
     # rows in the bot's Postgres, so both go through the bot: the
