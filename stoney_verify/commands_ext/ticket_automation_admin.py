@@ -157,12 +157,11 @@ def _settings_embed(
     )
     embed.add_field(
         name="Auto Close",
-        value="Yes" if _safe_bool(normalized.get("auto_close_enabled"), False) else "No",
-        inline=True,
-    )
-    embed.add_field(
-        name="Close When Opener Leaves",
-        value="Yes" if _safe_bool(normalized.get("close_on_opener_leave_enabled"), False) else "No",
+        value=(
+            ("Yes" if _safe_bool(normalized.get("auto_close_enabled"), False) else "No")
+            + "\nOpener leaves: "
+            + ("Yes" if _safe_bool(normalized.get("close_on_opener_leave_enabled"), False) else "No")
+        ),
         inline=True,
     )
     embed.add_field(
