@@ -415,6 +415,20 @@ class ReminderWorker:
             return 0
 
     async def run_pass(self) -> int:
+        # Automatic scans are background REST work. While Discord's global
+        # rate-limit block stands (discord_api_safety circuit breaker),
+        # skip the whole pass instead of failing guild by guild against a
+        # blocked token; the manual staff-triggered path is unaffected.
+        try:
+            from .startup_guards.discord_api_safety import (
+                global_rate_limit_active,
+            )
+
+            if global_rate_limit_active():
+                print("⚠️ verify reminder scan paused: Discord global rate limit active")
+                return 0
+        except Exception:
+            pass
         guilds = sorted(list(getattr(self.bot, "guilds", []) or []), key=lambda g: int(g.id))
         if not guilds:
             return 0
