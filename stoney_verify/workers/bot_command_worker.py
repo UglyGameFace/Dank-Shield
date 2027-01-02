@@ -2608,6 +2608,42 @@ async def execute_command(cmd: Dict[str, Any]):
         )
 
     # --------------------------------------------------------------
+    # Automations (second-wave Slice 4). Rules live in the guild
+    # config (automations_v1), so reads and writes go through the
+    # bot: the snapshot returns parsed rules with plain-language
+    # summaries, and every mutation re-reads and verifies before
+    # the dashboard may say "saved". Editing is remove + re-add.
+    # --------------------------------------------------------------
+    if action == "automations_snapshot":
+        from ..automations_dashboard import build_automations_snapshot
+
+        return await build_automations_snapshot(guild)
+
+    if action == "automations_add_rule":
+        from ..automations_dashboard import add_automation_rule
+
+        raw_rule = payload.get("rule")
+        if not isinstance(raw_rule, dict):
+            raise RuntimeError("automations_add_rule requires payload.rule object")
+        return await add_automation_rule(guild, raw_rule)
+
+    if action == "automations_remove_rule":
+        from ..automations_dashboard import remove_automation_rule
+
+        rule_id = payload.get("rule_id")
+        if not isinstance(rule_id, str) or not rule_id.strip():
+            raise RuntimeError("automations_remove_rule requires payload.rule_id string")
+        return await remove_automation_rule(guild, rule_id)
+
+    if action == "automations_set_enabled":
+        from ..automations_dashboard import set_automations_enabled
+
+        enabled = payload.get("enabled")
+        if not isinstance(enabled, bool):
+            raise RuntimeError("automations_set_enabled requires payload.enabled boolean")
+        return await set_automations_enabled(guild, enabled)
+
+    # --------------------------------------------------------------
     # Leveling snapshot + settings apply (dashboard revamp Slice 4).
     # Settings live in the guild config (leveling_settings_v1) and XP
     # rows in the bot's Postgres, so both go through the bot: the
