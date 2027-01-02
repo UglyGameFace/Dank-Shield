@@ -2560,6 +2560,25 @@ async def execute_command(cmd: Dict[str, Any]):
         return await apply_economy_settings(guild, settings_patch)
 
     # --------------------------------------------------------------
+    # Server basics (Server Settings page): staff role + modlog
+    # channel, top-level guild-config keys the bot's own setup
+    # writes. The apply validates ids against the guild, writes via
+    # the guild-config path, then reads back and verifies.
+    # --------------------------------------------------------------
+    if action == "server_settings_snapshot":
+        from ..server_settings_dashboard import build_server_settings_snapshot
+
+        return await build_server_settings_snapshot(guild)
+
+    if action == "server_settings_update":
+        from ..server_settings_dashboard import apply_server_settings
+
+        settings_patch = payload.get("settings")
+        if not isinstance(settings_patch, dict):
+            raise RuntimeError("server_settings_update requires payload.settings object")
+        return await apply_server_settings(guild, settings_patch)
+
+    # --------------------------------------------------------------
     # Starboard + giveaways (dashboard revamp Slice 5). Starboard
     # settings live in the guild config (starboard_settings_v1) and
     # its stats in the bot's Postgres; giveaways live entirely in
