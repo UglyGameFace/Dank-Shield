@@ -32,6 +32,7 @@ _ORIGINAL_GUILD_AUDIT_LOGS = None
 _AUDIT_LOCKS: DefaultDict[int, asyncio.Lock] = defaultdict(asyncio.Lock)
 _AUDIT_LAST_CALL: dict[int, float] = {}
 _AUDIT_LAST_RATE_LIMIT: dict[int, float] = {}
+_AUDIT_429_STRIKES: dict[int, int] = {}
 _CHANNEL_EDIT_LOCKS: DefaultDict[int, asyncio.Lock] = defaultdict(asyncio.Lock)
 _CHANNEL_LAST_EDIT: dict[int, float] = {}
 
@@ -76,6 +77,160 @@ _INTERACTION_LAST_ACTIVITY_AT = 0.0
 _INTERACTION_INFLIGHT = 0
 _INTERACTION_YIELD_COUNT = 0
 _INTERACTION_YIELDED_SECONDS = 0.0
+
+# Global Discord rate-limit circuit breaker.
+#
+# A route-level 429 is one caller being told to slow down; a GLOBAL 429
+# ("You are being blocked from accessing our API temporarily due to
+# exceeding global rate limits", 2027-01-01 incident) is Discord rejecting
+# the token's traffic wholesale — including the FIRST response to every
+# live interaction, so no amount of interaction priority can save a press
+# while the block stands. Every continued background request during the
+# block is another hit against a blocked token and can only prolong it.
+# This breaker is therefore process-wide and shared: the first global 429
+# seen by ANY guarded path (audit logs, sends, channel edits) trips it,
+# recovery/background reservations wait it out instead of firing, and the
+# pause escalates exponentially across consecutive trips (45s, 90s, 180s,
+# ... capped) instead of retrying on a fixed metronome. A guarded audit
+# call that completes cleanly proves Discord is answering again and
+# resets the escalation.
+_GLOBAL_429_STRIKES = 0
+_GLOBAL_429_UNTIL = 0.0
+_GLOBAL_429_TRIPS = 0
+
+
+def _global_429_base_seconds() -> float:
+    return min(
+        300.0,
+        max(5.0, _env_float("DANK_GLOBAL_429_BASE_SECONDS", 45.0)),
+    )
+
+
+def _global_429_max_seconds() -> float:
+    return min(
+        3600.0,
+        max(
+            _global_429_base_seconds(),
+            _env_float("DANK_GLOBAL_429_MAX_SECONDS", 900.0),
+        ),
+    )
+
+
+def _is_global_rate_limit_error(error: BaseException) -> bool:
+    """True only for Discord's token-wide block, not a per-route 429."""
+
+    try:
+        if bool(getattr(error, "is_global", False)):
+            return True
+        status = int(getattr(error, "status", 0) or 0)
+        if status != 429:
+            return False
+        text = repr(error).lower()
+        return any(
+            marker in text
+            for marker in (
+                "global rate",
+                "exceeding global",
+                "being blocked from accessing",
+            )
+        )
+    except Exception:
+        return False
+
+
+def note_global_rate_limit(error: BaseException | None = None) -> float:
+    """Trip (or escalate) the global breaker. Returns the pause seconds."""
+
+    global _GLOBAL_429_STRIKES
+    global _GLOBAL_429_UNTIL
+    global _GLOBAL_429_TRIPS
+
+    _GLOBAL_429_STRIKES = max(0, int(_GLOBAL_429_STRIKES)) + 1
+    _GLOBAL_429_TRIPS = max(0, int(_GLOBAL_429_TRIPS)) + 1
+    base = _global_429_base_seconds()
+    cooldown = min(
+        _global_429_max_seconds(),
+        base * (2 ** min(int(_GLOBAL_429_STRIKES) - 1, 20)),
+    )
+    if error is not None:
+        cooldown = max(cooldown, _retry_after(error, 0.0))
+        cooldown = min(_global_429_max_seconds(), cooldown)
+    now = _recovery_rest_now()
+    _GLOBAL_429_UNTIL = max(float(_GLOBAL_429_UNTIL or 0.0), now + cooldown)
+    _warn(
+        "global 429 circuit breaker tripped "
+        f"strike={int(_GLOBAL_429_STRIKES)} pause={cooldown:.1f}s; "
+        "recovery/background REST paused, interactions unaffected"
+    )
+    return cooldown
+
+
+def note_global_rate_limit_cleared() -> None:
+    """Reset escalation after a guarded call proves Discord answers again."""
+
+    global _GLOBAL_429_STRIKES
+    global _GLOBAL_429_UNTIL
+
+    if int(_GLOBAL_429_STRIKES) > 0 or float(_GLOBAL_429_UNTIL or 0.0) > 0:
+        _log("global 429 circuit breaker cleared after a clean Discord call")
+    _GLOBAL_429_STRIKES = 0
+    _GLOBAL_429_UNTIL = 0.0
+
+
+def global_rate_limit_remaining() -> float:
+    until = float(_GLOBAL_429_UNTIL or 0.0)
+    if until <= 0:
+        return 0.0
+    return max(0.0, until - _recovery_rest_now())
+
+
+def global_rate_limit_active() -> bool:
+    return global_rate_limit_remaining() > 0.0
+
+
+def global_rate_limit_snapshot() -> dict[str, int | float]:
+    return {
+        "active": int(global_rate_limit_active()),
+        "remaining_seconds": round(global_rate_limit_remaining(), 3),
+        "strikes": max(0, int(_GLOBAL_429_STRIKES)),
+        "trips": max(0, int(_GLOBAL_429_TRIPS)),
+    }
+
+
+def _reset_global_rate_limit_state() -> None:
+    global _GLOBAL_429_STRIKES
+    global _GLOBAL_429_UNTIL
+    global _GLOBAL_429_TRIPS
+
+    _GLOBAL_429_STRIKES = 0
+    _GLOBAL_429_UNTIL = 0.0
+    _GLOBAL_429_TRIPS = 0
+
+
+async def _wait_for_global_rate_limit(*, label: str) -> float:
+    """Hold recovery/background work until Discord's global block lifts.
+
+    Polls in bounded slices through the same fakeable sleep as the rest of
+    the recovery budget, so a fresh trip during the wait extends the hold
+    instead of the waiter firing into the block on a stale deadline.
+    """
+
+    waited = 0.0
+    warned = False
+    while True:
+        remaining = global_rate_limit_remaining()
+        if remaining <= 0:
+            return waited
+        if not warned:
+            _warn(
+                "recovery REST held by global 429 circuit breaker "
+                f"label={label} remaining={remaining:.1f}s"
+            )
+            warned = True
+        step = min(remaining, 5.0)
+        await _recovery_rest_sleep(step)
+        waited += step
+
 
 # AntiNuke deliberately searches 50 recent entries for these high-risk actions.
 # That request shape is the narrow contract that lets the existing API safety layer
@@ -342,6 +497,12 @@ def recovery_discord_rest_budget_snapshot() -> dict[str, int | float]:
             float(_INTERACTION_YIELDED_SECONDS),
             3,
         ),
+        "global_429_active": int(global_rate_limit_active()),
+        "global_429_remaining_seconds": round(
+            global_rate_limit_remaining(),
+            3,
+        ),
+        "global_429_strikes": max(0, int(_GLOBAL_429_STRIKES)),
     }
 
 
@@ -371,6 +532,12 @@ async def reserve_recovery_discord_rest_requests(
     # before consuming any budget — and only proceeds once the server has
     # been quiet (or the bounded yield cap forces a single-unit trickle).
     await _wait_for_interaction_priority(label=safe_label)
+
+    # A global Discord block rejects even interaction first responses, and
+    # every background request fired into it can only prolong it. Recovery
+    # is optional work: it waits the block out here, at the one choke
+    # point every recovery/background path already reserves through.
+    await _wait_for_global_rate_limit(label=safe_label)
 
     budget = _recovery_rest_budget_per_30s()
     requested = max(1, min(int(weight or 1), budget))
@@ -536,6 +703,35 @@ def _audit_after_429_cooldown_seconds() -> float:
     return _env_float("DANK_AUDIT_LOG_429_COOLDOWN_SECONDS", 45.0)
 
 
+def _audit_429_max_cooldown_seconds() -> float:
+    return min(
+        3600.0,
+        max(
+            _audit_after_429_cooldown_seconds(),
+            _env_float("DANK_AUDIT_LOG_429_MAX_COOLDOWN_SECONDS", 600.0),
+        ),
+    )
+
+
+def _audit_escalated_cooldown_seconds(guild_id: int) -> float:
+    """Per-guild audit cooldown after consecutive 429s: 45, 90, 180, ...
+
+    The pre-fix behaviour was a fixed 45s wait, so during Discord's
+    2027-01-01 global block the audit path became a metronome firing one
+    doomed request every 45.0s per guild indefinitely. Consecutive 429s
+    now double the wait (capped); a clean call resets the guild's count.
+    """
+
+    strikes = max(0, int(_AUDIT_429_STRIKES.get(int(guild_id), 0) or 0))
+    if strikes <= 0:
+        return _audit_after_429_cooldown_seconds()
+    return min(
+        _audit_429_max_cooldown_seconds(),
+        _audit_after_429_cooldown_seconds()
+        * (2 ** min(strikes - 1, 20)),
+    )
+
+
 def _channel_edit_gap_seconds() -> float:
     return _env_float("DANK_CHANNEL_EDIT_GAP_SECONDS", 1.5)
 
@@ -637,11 +833,16 @@ async def _guarded_audit_logs(
     guild_id = int(getattr(self, "id", 0) or 0)
     lock = _AUDIT_LOCKS[guild_id]
     async with lock:
+        # While Discord's global block stands, do not fire at all: wait it
+        # out through the shared breaker instead of spending the one
+        # request the fixed cooldown used to allow every 45s.
+        await _wait_for_global_rate_limit(label=f"audit logs guild={guild_id}")
+
         now = time.monotonic()
         last_429 = float(_AUDIT_LAST_RATE_LIMIT.get(guild_id, 0.0) or 0.0)
         if last_429 > 0:
             wait_429 = (
-                last_429 + _audit_after_429_cooldown_seconds()
+                last_429 + _audit_escalated_cooldown_seconds(guild_id)
             ) - now
             if wait_429 > 0:
                 _warn(
@@ -666,12 +867,23 @@ async def _guarded_audit_logs(
             status = int(getattr(e, "status", 0) or 0)
             if status == 429 or "429" in repr(e):
                 _AUDIT_LAST_RATE_LIMIT[guild_id] = time.monotonic()
+                _AUDIT_429_STRIKES[guild_id] = (
+                    max(0, int(_AUDIT_429_STRIKES.get(guild_id, 0) or 0)) + 1
+                )
+                if _is_global_rate_limit_error(e):
+                    note_global_rate_limit(e)
                 _warn(
                     "audit-log 429 captured "
                     f"guild={guild_id}; callers will use fallback/cached data"
                 )
                 return
             raise
+        else:
+            # A full clean read proves Discord is answering again: reset
+            # this guild's escalation and the shared global breaker.
+            if _AUDIT_429_STRIKES.pop(guild_id, 0):
+                _AUDIT_LAST_RATE_LIMIT.pop(guild_id, None)
+            note_global_rate_limit_cleared()
 
 
 async def _retrying_send(
@@ -687,6 +899,11 @@ async def _retrying_send(
             return await original(self, *args, **kwargs)
         except Exception as e:
             last_error = e
+            if _is_global_rate_limit_error(e):
+                # Sends stay interaction-priority and keep their own retry
+                # behaviour, but the trip is recorded so recovery/background
+                # work pauses instead of prolonging the block.
+                note_global_rate_limit(e)
             if attempt >= attempts or not _is_retryable_discord_error(e):
                 raise
             wait_for = _retry_after(e, min(2.0 * attempt, 8.0))
@@ -724,6 +941,8 @@ async def _retrying_channel_edit(
                 return await original(self, *args, **kwargs)
             except Exception as e:
                 last_error = e
+                if _is_global_rate_limit_error(e):
+                    note_global_rate_limit(e)
                 if attempt >= attempts or not _is_retryable_discord_error(e):
                     raise
                 wait_for = _retry_after(e, min(2.0 * attempt, 8.0))
@@ -832,10 +1051,15 @@ __all__ = [
     "begin_interaction_activity",
     "end_interaction_activity",
     "fetch_message_with_api_safety",
+    "global_rate_limit_active",
+    "global_rate_limit_remaining",
+    "global_rate_limit_snapshot",
     "install_discord_api_safety",
     "interaction_activity_guard",
     "interaction_traffic_active",
     "message_fetch_safety_snapshot",
+    "note_global_rate_limit",
+    "note_global_rate_limit_cleared",
     "note_interaction_activity",
     "recovery_discord_rest_budget_snapshot",
     "recovery_request_weight",
