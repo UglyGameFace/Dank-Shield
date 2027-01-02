@@ -94,6 +94,10 @@ MUTATING_ACTIONS = frozenset(
         "automations_add_rule",
         "automations_remove_rule",
         "automations_set_enabled",
+        # forms (second-wave Slice 5)
+        "forms_create_form",
+        "forms_delete_form",
+        "forms_decide_submission",
         # giveaways
         "giveaway_create",
         "giveaway_end_early",

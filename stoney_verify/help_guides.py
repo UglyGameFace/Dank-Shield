@@ -102,6 +102,14 @@ HELP_GUIDES: dict[str, HelpGuide] = {
          "To change a rule, remove it and add it again. Use Turn On/Off to pause every rule at once."),
         "A rule waits 60 seconds between fires for the same member, the bot never acts on its own messages or other bots, and a rule's own post can never set off another rule — so automations cannot spam or loop. Roles at or above Dank Shield's own top role, and managed roles, can never be given or taken this way.",
         "A server can hold up to 25 rules, each doing up to 3 things. Only server managers can add, remove or switch rules."),
+    "forms": HelpGuide(
+        "Standalone forms members fill in — staff applications, ban appeals, or custom questions — decided by staff from a submissions queue.",
+        ("Open Forms from /dank home or search to see every form in this server, how its answers are routed, and how many submissions are waiting.",
+         "Members: press Fill Out a Form and pick one. Pick-from-a-list questions are answered on a dropdown step first, then the rest opens in a form window — a Discord form window holds at most five questions and has no dropdown control, so a form holds at most five questions and labels cap at 45 characters. You can hold one open submission per form, and each form has a wait between submissions.",
+         "Server managers: press Add a Form, pick custom, staff, or ban (staff and ban start from ready-made templates), name where answers go — a staff channel ID, opening a ticket, or both — and for custom forms write one question per line: Label | short, Label | paragraph, or Label | choice | A, B, C, adding | optional to make a question skippable. Press Submissions to mark a submission reviewed, approved, or denied.",
+         "Approving a ban appeal in the panel lifts the ban through the normal unban checks and writes the usual moderation record — it never bypasses them. A member banned from this server cannot open a panel inside it, so ban appeals are filled in wherever the member can reach the bot (for example an appeal server running Dank Shield)."),
+        "Forms and submissions live in the server's bot config; at most 200 submissions are kept per server, oldest decided ones cleared first.",
+        "A server can hold up to 10 forms. Only server managers can add or remove forms or decide submissions."),
     "analytics": HelpGuide(
         "See how the server has been doing over time instead of only right now.",
         ("Open Server Analytics to see activity, growth, joins and leaves for the last 30 days.",

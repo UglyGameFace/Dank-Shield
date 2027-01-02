@@ -56,6 +56,7 @@ COMMAND_MODULES: List[CommandModuleSpec] = [
     ("public_reaction_roles", "register_public_reaction_roles", "core: reaction roles: emoji on a chosen message grants/removes a role (registry route only, no slash child)"),
     ("public_custom_commands", "register_public_custom_commands", "core: custom commands + autoresponders: staff-saved text replies triggered by chat (registry route only, no slash child)"),
     ("public_automations", "register_public_automations", "core: automations: trigger -> condition -> action rules — keyword/join/leave/reaction/schedule/level-up triggers, message/role/coins/XP actions (registry route only, no slash child)"),
+    ("public_forms", "register_public_forms", "core: standalone forms: staff applications, ban appeals and custom forms — up to 5 questions, staff-channel/ticket routing, submissions queue with decisions (registry route only, no slash child)"),
     ("public_temp_voice", "register_public_temp_voice", "core: temporary voice channels: join-to-create hub, owner controls, empty cleanup (registry route only, no slash child)"),
     ("public_vc_callouts", "register_public_vc_callouts", "core: VC callouts: rotating voice-chat encouragement pack, Call the Crew, dead-VC and alone-in-VC nudges (registry route only, no slash child)"),
     ("public_ticket_transcripts", "register_public_ticket_transcripts", "core: ticket transcripts: automatic transcript save on ticket close, in-house HTML save + log channel post (registry route only, no slash child)"),
