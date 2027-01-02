@@ -1108,6 +1108,38 @@ async def log_ticket_transferred(
     )
 
 
+async def log_ticket_escalated(
+    *,
+    guild_id: int | str,
+    actor_user_id: Optional[int | str],
+    actor_name: Optional[str],
+    channel_id: int | str,
+    from_category: Optional[str] = None,
+    to_category: Optional[str] = None,
+    to_category_name: Optional[str] = None,
+    reason: Optional[str] = None,
+    ticket_row: Optional[Dict[str, Any]] = None,
+    source: str = "tickets_new_escalation",
+    metadata: Optional[Dict[str, Any]] = None,
+) -> bool:
+    meta = _safe_dict(metadata)
+    meta.setdefault("escalated_from_category", _clean_text(from_category, 120))
+    meta.setdefault("escalated_to_category", _clean_text(to_category, 120))
+    meta.setdefault("escalated_to_category_name", _clean_text(to_category_name, 160))
+
+    return await log_ticket_event(
+        guild_id=guild_id,
+        event_type="ticket_escalated",
+        actor_user_id=actor_user_id,
+        actor_name=actor_name,
+        channel_id=channel_id,
+        reason=reason,
+        ticket_row=ticket_row,
+        source=source,
+        metadata=meta,
+    )
+
+
 async def log_ticket_priority_updated(
     *,
     guild_id: int | str,
