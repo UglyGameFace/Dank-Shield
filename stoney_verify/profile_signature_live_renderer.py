@@ -510,9 +510,11 @@ async def _emoji_assets(values: Sequence[Any]) -> dict[str, bytes]:
 def _rich_width(draw: ImageDraw.ImageDraw, text: str, font: Any, assets: Mapping[str, bytes], emoji_size: int) -> int:
     width = 0
     for token, is_emoji in _emoji_tokens(text):
-        if is_emoji:
+        if is_emoji and assets.get(token):
             width += emoji_size
         elif token:
+            # Emoji tokens without a Twemoji asset are drawn as text (see
+            # ``_draw_rich``), so they measure as text too.
             box = draw.textbbox((0, 0), token, font=font)
             width += box[2] - box[0]
     return width
@@ -529,9 +531,12 @@ def _rich_width_fallback(draw: ImageDraw.ImageDraw, text: str, font: Any, assets
     width = 0
     info = _FONT_SOURCE_INFO.get(id(font))
     for token, is_emoji in _emoji_tokens(text):
-        if is_emoji:
+        if is_emoji and assets.get(token):
             width += emoji_size
         elif token:
+            # Emoji tokens without a Twemoji asset are drawn as text through
+            # the fallback engine (see ``_draw_rich``), so measure them the
+            # same way as plain text tokens.
             if info is None:
                 box = draw.textbbox((0, 0), token, font=font)
                 width += box[2] - box[0]
@@ -657,6 +662,45 @@ def _draw_complete(
     return len(lines) * size + max(0, len(lines) - 1) * line_gap
 
 
+def _draw_text_token(
+    draw: ImageDraw.ImageDraw,
+    x: int,
+    y: int,
+    token: str,
+    *,
+    font: Any,
+    fill: tuple[int, int, int, int],
+    emoji_size: int,
+    run_fonts: dict[tuple[str, int], Any],
+) -> int:
+    """Draw one text token at (x, y); returns the advanced x.
+
+    Each run is drawn with a face that actually covers its graphemes via the
+    Unicode font fallback engine; the primary face alone tofu-boxes styled
+    Unicode names.
+    """
+
+    runs = _fallback_runs(token, font)
+    if runs:
+        size = int(getattr(font, "size", emoji_size) or emoji_size)
+        for run in runs:
+            cache_key = (run.source.key, size)
+            run_font = run_fonts.get(cache_key)
+            if run_font is None:
+                try:
+                    run_font = _load_fallback_font(run.source, size)
+                except Exception:
+                    run_font = font
+                run_fonts[cache_key] = run_font
+            draw.text((x, y), run.text, font=run_font, fill=fill)
+            box = draw.textbbox((0, 0), run.text, font=run_font)
+            x += box[2] - box[0]
+        return x
+    draw.text((x, y), token, font=font, fill=fill)
+    box = draw.textbbox((0, 0), token, font=font)
+    return x + box[2] - box[0]
+
+
 def _draw_rich(image: Image.Image, draw: ImageDraw.ImageDraw, xy: tuple[int, int], text: str, *, font: Any, fill: tuple[int, int, int, int], assets: Mapping[str, bytes], emoji_size: int) -> int:
     x, y = xy
     run_fonts: dict[tuple[str, int], Any] = {}
@@ -672,32 +716,20 @@ def _draw_rich(image: Image.Image, draw: ImageDraw.ImageDraw, xy: tuple[int, int
                     continue
                 except Exception:
                     pass
-            radius = max(3, emoji_size // 5)
-            cy = y + emoji_size // 2
-            draw.ellipse((x + 2, cy - radius, x + 2 + radius * 2, cy + radius), fill=fill)
-            x += emoji_size
+            # No Twemoji asset exists for this token (e.g. U+2661 ♡ has
+            # none, so every CDN fetch 404s) or the asset failed to decode:
+            # draw it as text through the fallback engine, which covers
+            # symbols like ♡ as ordinary glyphs, instead of a placeholder
+            # dot that erases the character entirely.
+            x = _draw_text_token(
+                draw, x, y, token,
+                font=font, fill=fill, emoji_size=emoji_size, run_fonts=run_fonts,
+            )
             continue
-        runs = _fallback_runs(token, font)
-        if runs:
-            # Draw each run with a face that actually covers its graphemes;
-            # the primary face alone tofu-boxes styled Unicode names.
-            size = int(getattr(font, "size", emoji_size) or emoji_size)
-            for run in runs:
-                cache_key = (run.source.key, size)
-                run_font = run_fonts.get(cache_key)
-                if run_font is None:
-                    try:
-                        run_font = _load_fallback_font(run.source, size)
-                    except Exception:
-                        run_font = font
-                    run_fonts[cache_key] = run_font
-                draw.text((x, y), run.text, font=run_font, fill=fill)
-                box = draw.textbbox((0, 0), run.text, font=run_font)
-                x += box[2] - box[0]
-            continue
-        draw.text((x, y), token, font=font, fill=fill)
-        box = draw.textbbox((0, 0), token, font=font)
-        x += box[2] - box[0]
+        x = _draw_text_token(
+            draw, x, y, token,
+            font=font, fill=fill, emoji_size=emoji_size, run_fonts=run_fonts,
+        )
     return x
 
 
