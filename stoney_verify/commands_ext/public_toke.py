@@ -713,6 +713,17 @@ class TokeHomeView(discord.ui.View):
         # there) — no separate GIF-capture step after this press.
         await interaction.response.send_modal(TokeStartModal())
 
+    @discord.ui.button(label="Pick a GIF in chat", emoji="🎞️", style=discord.ButtonStyle.primary, row=0)
+    async def pick_gif(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
+        # Discord's built-in GIF picker only exists in the chat message
+        # box — no bot modal can open it — so this route deliberately
+        # starts the existing capture draft instead of the modal: the
+        # member picks a GIF with the chat's GIF button (optionally with
+        # words typed in the same message, which land on the sesh card)
+        # and that message becomes the sesh. Same canonical impl the
+        # slash command uses with no message/upload — nothing duplicated.
+        await _open_toke_command_impl(interaction)
+
     @discord.ui.button(label="My Reminders", emoji="🔔", style=discord.ButtonStyle.primary, row=0)
     async def reminders(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         from .public_somewhere_420_settings import open_personal_420
@@ -746,8 +757,10 @@ async def open_toke_home(interaction: discord.Interaction) -> None:
     embed = discord.Embed(
         title="💨 Toke & 4:20",
         description=(
-            "**Start Sesh** to open one quick form — add a message and an optional GIF — "
-            "and call the configured opt-in crowd. "
+            "**Start Sesh** to open one quick form — a message, a GIF link or an upload — "
+            "and call the configured opt-in crowd in one step.\n"
+            "**Pick a GIF in chat** to use Discord's own GIF picker instead — pick a GIF "
+            "in the message box and it becomes your sesh card.\n"
             "Posting still requires the server's Toke starter role.\n\n"
             "**My Reminders** to set your timezone and optional daily private reminder.\n"
             "**Join Active Sesh** to jump to a sesh that is already running.\n"
@@ -886,10 +899,11 @@ async def _open_toke_command_impl(
             voice_channel_id=int(voice.id) if voice is not None else 0,
         )
         return await interaction.followup.send(
-            "💨 **Toke is ready.** Send a GIF or picture using Discord's normal message box "
-            "in this channel within 90 seconds. Dank Shield will create the sesh card and "
-            "remove your temporary GIF message only after it posts successfully. "
-            "Or tap **Post No Media**.",
+            "💨 **Toke is ready.** Tap the **GIF button** in Discord's message box and pick "
+            "a GIF (or send a picture) in this channel within 90 seconds. Type words in "
+            "the same message and they'll appear on your sesh card. Dank Shield will "
+            "create the sesh card and remove your temporary GIF message only after it "
+            "posts successfully. Or tap **Post No Media**.",
             view=compose, ephemeral=True,
             allowed_mentions=discord.AllowedMentions.none(),
         )
