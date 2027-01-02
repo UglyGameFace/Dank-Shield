@@ -2335,6 +2335,70 @@ async def set_ticket_priority(
     return row is not None
 
 
+async def escalate_ticket_category(
+    *,
+    channel_id: int | str,
+    category_slug: str,
+    category_id: Optional[int | str] = None,
+    category_name: Optional[str] = None,
+    intake_type: Optional[str] = None,
+    actor_id: Optional[int | str] = None,
+    actor_name: Optional[str] = None,
+) -> Optional[Dict[str, Any]]:
+    """Move a ticket to a different ticket category (escalation).
+
+    Staff transfer (``transfer_ticket``) changes *who* owns a ticket;
+    this changes *which queue* owns it. The category fields are written
+    as an explicit staff override (``category_override``) with the
+    matched-category fields pointed at the target, so later sync and
+    AI-matching passes treat the staff decision as authoritative —
+    the same fields ticket creation writes for a manual category pick.
+    Returns the updated row, or None when the ticket is missing,
+    closed/deleted, or already in the target category.
+    """
+    slug = _normalize_ticket_category(category_slug, "")
+    if not slug:
+        return None
+
+    existing = await get_ticket_by_any_channel_id(channel_id)
+    if not existing:
+        return None
+    if _ticket_status(existing) in {"closed", "deleted"}:
+        return None
+
+    current_slug = str(
+        existing.get("matched_category_slug") or existing.get("category") or ""
+    ).strip().lower()
+    if current_slug == slug:
+        return None
+
+    payload: Dict[str, Any] = {
+        "category": slug,
+        "category_override": True,
+        "category_set_by": _as_str_id(actor_id),
+        "category_set_at": _now_iso(),
+        "matched_category_name": _clean_text(category_name),
+        "matched_category_slug": slug,
+        "matched_category_reason": "staff_escalation",
+        "matched_category_score": 100,
+        "last_activity_at": _now_iso(),
+    }
+    clean_category_id = _as_str_id(category_id)
+    if clean_category_id:
+        payload["category_id"] = clean_category_id
+        payload["matched_category_id"] = clean_category_id
+    clean_intake = _clean_text(intake_type)
+    if clean_intake:
+        payload["matched_intake_type"] = clean_intake.lower()
+
+    row = await update_ticket_by_channel_id(
+        channel_id,
+        payload,
+        allow_thread_fallback=True,
+    )
+    return row
+
+
 async def delete_ticket_row(channel_id: int | str) -> bool:
     cid = _as_str_id(channel_id)
     if not cid:
@@ -2815,6 +2879,7 @@ __all__ = [
     "unclaim_ticket",
     "transfer_ticket",
     "set_ticket_priority",
+    "escalate_ticket_category",
     "add_internal_note",
     "list_internal_notes",
     "add_ticket_message",

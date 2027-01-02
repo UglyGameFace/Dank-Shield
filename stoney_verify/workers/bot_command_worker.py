@@ -1557,6 +1557,30 @@ async def execute_command(cmd: Dict[str, Any]):
             "channel_id": str(channel_id),
         }
 
+    if action == "escalate_ticket":
+        from ..tickets_new.escalation_service import escalate_ticket
+
+        channel_id = _safe_int(payload.get("channel_id"))
+        target_slug = _safe_str(payload.get("category_slug") or payload.get("target_category"))
+        if channel_id <= 0:
+            return {"status": "invalid", "error": "escalate_ticket requires payload.channel_id"}
+        if not target_slug:
+            return {"status": "invalid", "error": "escalate_ticket requires payload.category_slug"}
+
+        channel = await safe_fetch_channel(guild, channel_id)
+        if not isinstance(channel, discord.TextChannel):
+            return {"status": "not_found", "error": "Ticket channel not found in this server."}
+
+        actor_id = _safe_int(cmd.get("requested_by")) or _safe_int(payload.get("actor_id"))
+        actor_member = guild.get_member(actor_id) if actor_id > 0 else None
+        actor_name = _best_staff_name(actor_member, None) if actor_member is not None else None
+        return await escalate_ticket(
+            channel=channel,
+            target_category_slug=target_slug,
+            actor_id=actor_id or None,
+            actor_name=actor_name,
+        )
+
     if action == "sync_active_tickets":
         include_closed_visible_channels = _safe_bool(
             payload.get("include_closed_visible_channels"),
