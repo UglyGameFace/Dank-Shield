@@ -2579,6 +2579,55 @@ async def execute_command(cmd: Dict[str, Any]):
         return await apply_server_settings(guild, settings_patch)
 
     # --------------------------------------------------------------
+    # Social alerts (Engagement -> Alerts tab). Follows live in the
+    # bot's Postgres (dank_social_follows) and the on/off switch +
+    # alert channel in the guild config (social_alerts_settings_v1),
+    # so reads and writes go through the bot via the same service
+    # paths the Discord /dank alerts panel uses. Every mutation
+    # re-reads and verifies before the dashboard may say "saved".
+    # --------------------------------------------------------------
+    if action == "alerts_snapshot":
+        from ..social_alerts_dashboard import build_alerts_snapshot
+
+        return await build_alerts_snapshot(guild)
+
+    if action == "alerts_add_feed":
+        from ..social_alerts_dashboard import add_alert_feed
+
+        raw_input = payload.get("input")
+        if not isinstance(raw_input, str) or not raw_input.strip():
+            raise RuntimeError("alerts_add_feed requires payload.input string")
+        actor_id = _safe_int(cmd.get("requested_by")) or _safe_int(payload.get("actor_id"))
+        return await add_alert_feed(guild, raw_input, actor_id)
+
+    if action == "alerts_remove_feed":
+        from ..social_alerts_dashboard import remove_alert_feed
+
+        source_type = payload.get("source_type")
+        source_key = payload.get("source_key")
+        if not isinstance(source_type, str) or not source_type.strip():
+            raise RuntimeError("alerts_remove_feed requires payload.source_type string")
+        if not isinstance(source_key, str) or not source_key.strip():
+            raise RuntimeError("alerts_remove_feed requires payload.source_key string")
+        return await remove_alert_feed(guild, source_type, source_key)
+
+    if action == "alerts_set_enabled":
+        from ..social_alerts_dashboard import set_alerts_enabled
+
+        enabled = payload.get("enabled")
+        if not isinstance(enabled, bool):
+            raise RuntimeError("alerts_set_enabled requires payload.enabled boolean")
+        return await set_alerts_enabled(guild, enabled)
+
+    if action == "alerts_set_channel":
+        from ..social_alerts_dashboard import set_alerts_channel
+
+        channel_id = _safe_int(payload.get("channel_id"))
+        if channel_id <= 0:
+            raise RuntimeError("alerts_set_channel requires payload.channel_id")
+        return await set_alerts_channel(guild, channel_id)
+
+    # --------------------------------------------------------------
     # Starboard + giveaways (dashboard revamp Slice 5). Starboard
     # settings live in the guild config (starboard_settings_v1) and
     # its stats in the bot's Postgres; giveaways live entirely in
