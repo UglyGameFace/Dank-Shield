@@ -19,7 +19,14 @@ GID = 123456789012345678
 
 
 def run(coro):
-    return asyncio.get_event_loop().run_until_complete(coro)
+    # A fresh loop per call: the full suite clears the ambient loop in
+    # earlier files, and get_event_loop() then raises instead of
+    # creating one (measured in CI on this file's first run).
+    loop = asyncio.new_event_loop()
+    try:
+        return loop.run_until_complete(coro)
+    finally:
+        loop.close()
 
 
 def _cmd_row(action, *, status="completed", payload=None, result=None, ts="2027-01-02T10:00:00+00:00"):
