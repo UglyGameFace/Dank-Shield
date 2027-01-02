@@ -499,6 +499,15 @@ FEATURES: tuple[NavigationFeature, ...] = (
         True,
     ),
     NavigationFeature(
+        "automations",
+        "Automations",
+        "⚙️",
+        "utilities",
+        "Rules that react when something happens: a message containing a word or phrase, a member joining or leaving, a reaction, a level up, or a schedule — each rule can send a message, give or take a role, give coins, or give XP, with channel/role limits and a cooldown so nothing can spam or loop.",
+        ("automations", "automation", "triggers", "trigger", "when this then that", "if this then that", "scheduled messages", "repeating announcements", "welcome actions", "level up actions"),
+        True,
+    ),
+    NavigationFeature(
         "help",
         "Help",
         "❓",
@@ -993,6 +1002,7 @@ FEATURE_GROUPS: dict[str, str] = {
     "giveaways": "Starboard & giveaways",
     "reaction_roles": "Roles & notifications",
     "custom_commands": "Server tools",
+    "automations": "Server tools",
     "temp_voice": "Voice channels",
     "vc_callouts": "Voice channels",
     "ticket_transcripts": "Tickets & support",

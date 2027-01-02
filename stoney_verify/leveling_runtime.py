@@ -349,6 +349,20 @@ async def on_message(message: discord.Message) -> None:
     if member is not None:
         granted, _removed = await sync_reward_roles(member, settings, result.new_level)
     await _announce_level_up(message, member, settings, result, granted)
+    # Automations (second-wave Slice 4): level_up rules react here,
+    # after the announcement, best-effort — an automation failure
+    # must never break leveling.
+    if member is not None:
+        try:
+            from .automations_runtime import handle_level_up
+
+            await handle_level_up(
+                guild, member,
+                channel=getattr(message, "channel", None),
+                new_level=int(result.new_level),
+            )
+        except Exception as exc:
+            logger.warning("automations level-up pass failed guild=%s: %s", guild.id, type(exc).__name__)
 
 
 def install_leveling_runtime(bot: Any) -> bool:

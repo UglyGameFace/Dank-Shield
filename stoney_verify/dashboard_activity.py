@@ -90,6 +90,10 @@ MUTATING_ACTIONS = frozenset(
         "alerts_remove_feed",
         "alerts_set_enabled",
         "alerts_set_channel",
+        # automations (second-wave Slice 4)
+        "automations_add_rule",
+        "automations_remove_rule",
+        "automations_set_enabled",
         # giveaways
         "giveaway_create",
         "giveaway_end_early",

@@ -94,6 +94,14 @@ HELP_GUIDES: dict[str, HelpGuide] = {
          "To change an item, remove it and add it again. Cooldowns: commands wait 10 seconds per member and auto-replies wait 60 seconds per channel unless staff set another number when adding."),
         "A message that fires a command never also fires an auto-reply, the bot never answers itself or other bots, and saved replies can never ping @everyone, @here, roles or members — mentions typed into a reply are switched off.",
         "A server can hold up to 25 commands and 25 auto-replies. Only server managers can add or remove them."),
+    "automations": HelpGuide(
+        "Rules that react when something happens: a message containing a word or phrase, a member joins or leaves, a reaction, a member levelling up, or every N minutes on a schedule — each rule can send a message, give or take a role, give coins, or give XP.",
+        ("Open Automations from /dank home or search to see every rule in this server in plain words, with fire counts.",
+         "Server managers: press Add a Rule and give it a name, what sets it off (keyword, join, leave, reaction, schedule or level), the detail (the word or phrase, the emoji, or the minutes between schedule posts), and at least a message to send or a role ID to give. Schedule rules made in the panel post in the channel you opened the panel in; join and leave messages post in the server's system channel unless the rule names a channel.",
+         "Messages can use three fill-ins: {user} is the member's display name as plain text (never a ping), {server} is the server name, and {count} is how many times the rule has fired here. Any other fill-in is refused when saving.",
+         "To change a rule, remove it and add it again. Use Turn On/Off to pause every rule at once."),
+        "A rule waits 60 seconds between fires for the same member, the bot never acts on its own messages or other bots, and a rule's own post can never set off another rule — so automations cannot spam or loop. Roles at or above Dank Shield's own top role, and managed roles, can never be given or taken this way.",
+        "A server can hold up to 25 rules, each doing up to 3 things. Only server managers can add, remove or switch rules."),
     "analytics": HelpGuide(
         "See how the server has been doing over time instead of only right now.",
         ("Open Server Analytics to see activity, growth, joins and leaves for the last 30 days.",
