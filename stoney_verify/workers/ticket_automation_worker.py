@@ -70,6 +70,7 @@ _DEFAULT_SETTINGS: Dict[str, Any] = {
     "sla_breach_alerts_enabled": True,
     "inactivity_reminders_enabled": True,
     "auto_close_enabled": False,
+    "close_on_opener_leave_enabled": False,
     "inactivity_reminder_minutes": 240,
     "auto_close_minutes": 1440,
     "staff_alert_channel_id": None,
@@ -206,6 +207,10 @@ def _normalize_settings(row: Optional[Dict[str, Any]]) -> Dict[str, Any]:
     out["auto_close_enabled"] = _safe_bool(
         src.get("auto_close_enabled"),
         _DEFAULT_SETTINGS["auto_close_enabled"],
+    )
+    out["close_on_opener_leave_enabled"] = _safe_bool(
+        src.get("close_on_opener_leave_enabled"),
+        _DEFAULT_SETTINGS["close_on_opener_leave_enabled"],
     )
 
     reminder_minutes = max(
@@ -519,6 +524,34 @@ async def _resolve_owner(guild: discord.Guild, row: Dict[str, Any]) -> Optional[
     return None
 
 
+async def _opener_has_left(guild: discord.Guild, row: Dict[str, Any]) -> bool:
+    """True only on positive evidence the ticket opener left the guild.
+
+    Positive evidence = an owner id on the ticket row, no cached member,
+    and Discord answering NotFound to a member fetch. A missing owner id,
+    a successful lookup, or any other fetch error (rate limit, outage)
+    is NOT evidence of leaving, so the ticket is left alone.
+    """
+    owner_id = _safe_int(row.get("owner_id") or row.get("user_id"), 0)
+    if owner_id <= 0:
+        return False
+
+    try:
+        if guild.get_member(owner_id) is not None:
+            return False
+    except Exception:
+        return False
+
+    try:
+        fetched = await guild.fetch_member(owner_id)
+    except discord.NotFound:
+        return True
+    except Exception:
+        return False
+
+    return fetched is None
+
+
 async def _resolve_assignee(guild: discord.Guild, row: Dict[str, Any]) -> Optional[discord.Member]:
     assignee_id = _safe_int(row.get("assigned_to") or row.get("claimed_by"), 0)
     if assignee_id <= 0:
@@ -716,13 +749,15 @@ async def _auto_close_ticket(
     row: Dict[str, Any],
     minutes_idle: int,
     settings: Dict[str, Any],
+    *,
+    reason_override: Optional[str] = None,
 ) -> bool:
     if not isinstance(channel, discord.TextChannel):
         return False
     if not callable(service_mark_ticket_closed):
         return False
 
-    reason = f"Auto-closed after {minutes_idle} minute(s) of inactivity."
+    reason = reason_override or f"Auto-closed after {minutes_idle} minute(s) of inactivity."
     owner = await _resolve_owner(guild, row)
     actor = guild.me if getattr(guild, "me", None) else None
 
@@ -766,12 +801,17 @@ async def _auto_close_ticket(
 
     channel_ref = getattr(channel, "mention", f"`{getattr(channel, 'id', 'unknown')}`")
     try:
-        await _send_staff_alert(
-            guild,
-            settings,
-            f"🧹 Auto-closed {channel_ref} "
-            f"(ticket #{_safe_str(row.get('ticket_number'), 'unknown')}) after {minutes_idle} minute(s) of inactivity.",
-        )
+        if reason_override:
+            alert_text = (
+                f"🧹 Auto-closed {channel_ref} "
+                f"(ticket #{_safe_str(row.get('ticket_number'), 'unknown')}): {reason}"
+            )
+        else:
+            alert_text = (
+                f"🧹 Auto-closed {channel_ref} "
+                f"(ticket #{_safe_str(row.get('ticket_number'), 'unknown')}) after {minutes_idle} minute(s) of inactivity."
+            )
+        await _send_staff_alert(guild, settings, alert_text)
     except Exception:
         pass
 
@@ -784,6 +824,7 @@ async def _process_ticket(guild: discord.Guild, row: Dict[str, Any], settings: D
         "sla_breach_alerts": 0,
         "inactivity_reminders": 0,
         "auto_closed": 0,
+        "opener_left_closed": 0,
         "state_repairs": 0,
         "missing_channels": 0,
         "skipped_closed_drift": 0,
@@ -809,6 +850,29 @@ async def _process_ticket(guild: discord.Guild, row: Dict[str, Any], settings: D
 
     if _ticket_effectively_closed(channel, row):
         summary["skipped_closed_drift"] += 1
+        return summary
+
+    # Opener-leave close runs before reminders/SLA: there is nobody left
+    # to remind, and a departed opener's ticket should not sit open until
+    # the inactivity timer (if that is even enabled) eventually fires.
+    if _safe_bool(settings.get("close_on_opener_leave_enabled"), False) and await _opener_has_left(guild, row):
+        closed = await _auto_close_ticket(
+            guild,
+            channel,
+            row,
+            0,
+            settings,
+            reason_override="Auto-closed because the ticket opener left the server.",
+        )
+        if closed:
+            summary["auto_closed"] += 1
+            summary["opener_left_closed"] += 1
+            await asyncio.to_thread(
+                _upsert_ticket_state_sync,
+                guild.id,
+                channel_id,
+                {"auto_closed_at": now_utc().isoformat()},
+            )
         return summary
 
     state = await asyncio.to_thread(_get_ticket_state_sync, guild.id, channel_id)
@@ -909,6 +973,7 @@ async def run_ticket_automation_pass(*, guild_id: Optional[int] = None) -> Dict[
         "sla_breach_alerts": 0,
         "inactivity_reminders": 0,
         "auto_closed": 0,
+        "opener_left_closed": 0,
         "state_repairs": 0,
         "missing_channels": 0,
         "skipped_closed_drift": 0,
@@ -929,6 +994,7 @@ async def run_ticket_automation_pass(*, guild_id: Optional[int] = None) -> Dict[
                 "sla_breach_alerts": 0,
                 "inactivity_reminders": 0,
                 "auto_closed": 0,
+                "opener_left_closed": 0,
                 "state_repairs": 0,
                 "missing_channels": 0,
                 "skipped_closed_drift": 0,
@@ -942,6 +1008,7 @@ async def run_ticket_automation_pass(*, guild_id: Optional[int] = None) -> Dict[
                     guild_summary["sla_breach_alerts"] += result.get("sla_breach_alerts", 0)
                     guild_summary["inactivity_reminders"] += result.get("inactivity_reminders", 0)
                     guild_summary["auto_closed"] += result.get("auto_closed", 0)
+                    guild_summary["opener_left_closed"] += result.get("opener_left_closed", 0)
                     guild_summary["state_repairs"] += result.get("state_repairs", 0)
                     guild_summary["missing_channels"] += result.get("missing_channels", 0)
                     guild_summary["skipped_closed_drift"] += result.get("skipped_closed_drift", 0)
@@ -954,6 +1021,7 @@ async def run_ticket_automation_pass(*, guild_id: Optional[int] = None) -> Dict[
             overall["sla_breach_alerts"] += guild_summary["sla_breach_alerts"]
             overall["inactivity_reminders"] += guild_summary["inactivity_reminders"]
             overall["auto_closed"] += guild_summary["auto_closed"]
+            overall["opener_left_closed"] += guild_summary["opener_left_closed"]
             overall["state_repairs"] += guild_summary["state_repairs"]
             overall["missing_channels"] += guild_summary["missing_channels"]
             overall["skipped_closed_drift"] += guild_summary["skipped_closed_drift"]

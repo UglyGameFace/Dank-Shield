@@ -27,6 +27,7 @@ _DEFAULT_SETTINGS: Dict[str, Any] = {
     "sla_breach_alerts_enabled": True,
     "inactivity_reminders_enabled": True,
     "auto_close_enabled": False,
+    "close_on_opener_leave_enabled": False,
     "inactivity_reminder_minutes": 240,
     "auto_close_minutes": 1440,
     "staff_alert_channel_id": None,
@@ -82,6 +83,10 @@ def _normalize_settings(settings: Optional[Dict[str, Any]]) -> Dict[str, Any]:
     out["auto_close_enabled"] = _safe_bool(
         src.get("auto_close_enabled"),
         _DEFAULT_SETTINGS["auto_close_enabled"],
+    )
+    out["close_on_opener_leave_enabled"] = _safe_bool(
+        src.get("close_on_opener_leave_enabled"),
+        _DEFAULT_SETTINGS["close_on_opener_leave_enabled"],
     )
     out["inactivity_reminder_minutes"] = max(
         _MIN_INACTIVITY_MINUTES,
@@ -152,7 +157,11 @@ def _settings_embed(
     )
     embed.add_field(
         name="Auto Close",
-        value="Yes" if _safe_bool(normalized.get("auto_close_enabled"), False) else "No",
+        value=(
+            ("Yes" if _safe_bool(normalized.get("auto_close_enabled"), False) else "No")
+            + "\nOpener leaves: "
+            + ("Yes" if _safe_bool(normalized.get("close_on_opener_leave_enabled"), False) else "No")
+        ),
         inline=True,
     )
     embed.add_field(
@@ -407,11 +416,13 @@ def register_ticket_automation_admin_commands(bot, tree) -> None:
     @app_commands.describe(
         enabled="Turn auto-close on or off",
         minutes="Minutes of inactivity before closing the ticket",
+        close_when_opener_leaves="Also auto-close a ticket when its opener leaves the server",
     )
     async def ticket_automation_autoclose(
         interaction: discord.Interaction,
         enabled: bool,
         minutes: int,
+        close_when_opener_leaves: Optional[bool] = None,
     ):
         await safe_defer(interaction, ephemeral=True)
         if not _staff_check(interaction):
@@ -432,13 +443,14 @@ def register_ticket_automation_admin_commands(bot, tree) -> None:
         if err:
             return await reply_once(interaction, {"content": f"❌ {err}", "ephemeral": True})
 
-        ok = await upsert_ticket_automation_settings(
-            guild.id,
-            {
-                "auto_close_enabled": bool(enabled),
-                "auto_close_minutes": value,
-            },
-        )
+        patch: Dict[str, Any] = {
+            "auto_close_enabled": bool(enabled),
+            "auto_close_minutes": value,
+        }
+        if close_when_opener_leaves is not None:
+            patch["close_on_opener_leave_enabled"] = bool(close_when_opener_leaves)
+
+        ok = await upsert_ticket_automation_settings(guild.id, patch)
         if not ok:
             return await reply_once(interaction, {"content": "❌ Failed updating auto-close settings.", "ephemeral": True})
 
