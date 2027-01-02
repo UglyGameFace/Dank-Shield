@@ -491,6 +491,61 @@ def _scheduled_event_update_cancels_event(entry: Any) -> bool:
     return False
 
 
+_MEMBER_UPDATE_FIELD_ALIASES = {
+    "nickname": "nick",
+    "communication_disabled_until": "timed_out_until",
+    "$add": "roles",
+    "$remove": "roles",
+}
+
+
+def _diff_object_fields(diff: Any) -> set[str]:
+    if diff is None:
+        return set()
+    if isinstance(diff, Mapping):
+        return {str(key).strip().lower() for key in diff.keys() if str(key).strip()}
+    try:
+        return {
+            str(key).strip().lower() for key in vars(diff).keys() if str(key).strip()
+        }
+    except Exception:
+        return set()
+
+
+def _member_update_changed_fields(entry: Any) -> set[str]:
+    """Field names a ``member_update`` audit entry actually changed.
+
+    discord.py's AuditLogDiff only carries attributes for keys present in
+    the audit change list, so the attribute names on the before/after
+    diffs (and on the changes container's own before/after diffs) are
+    exactly the changed fields.
+    """
+
+    fields: set[str] = set()
+    fields |= _diff_object_fields(getattr(entry, "before", None))
+    fields |= _diff_object_fields(getattr(entry, "after", None))
+    changes = getattr(entry, "changes", None)
+    if changes is not None:
+        fields |= _diff_object_fields(getattr(changes, "before", None))
+        fields |= _diff_object_fields(getattr(changes, "after", None))
+        fields |= _diff_object_fields(changes) - {"before", "after"}
+    return {
+        _MEMBER_UPDATE_FIELD_ALIASES.get(name, name) for name in fields if name
+    }
+
+
+def _member_update_is_nickname_only(entry: Any) -> bool:
+    """True only when the audit diff positively shows a nickname-only edit.
+
+    Any other changed field (timeout, roles, voice mute/deafen, ...) — or
+    no readable diff at all — returns False, so unproven shapes keep the
+    fail-closed compromise path unchanged.
+    """
+
+    fields = _member_update_changed_fields(entry)
+    return bool(fields) and fields <= {"nick"}
+
+
 def _self_ejection_safety(
     bot: discord.Client,
     guild: Any,
@@ -588,6 +643,20 @@ def _self_ejection_safety(
         _scheduled_event_update_cancels_event(entry)
     ):
         blockers.append("non-destructive-scheduled-event-update")
+
+    # Proportionality (Jan 2, 2027 false ejection): a nickname-only
+    # member_update destroys nothing — the member keeps every role,
+    # permission, and access, and the nickname can be edited back in one
+    # call. Self-ejecting over it harms the server more than the action
+    # can, and this exact shape already ejected the bot once over an
+    # owner-ordered seasonal rename pass run by out-of-process tooling
+    # that had not pre-registered. Hold and alert instead, naming the
+    # target in the incident. Every other member_update shape stays
+    # fail-closed: timeout/role/voice fields are classified separately
+    # upstream where possible, and a member_update whose diff cannot be
+    # positively read as nickname-only is not covered by this blocker.
+    if action_name == "member_update" and _member_update_is_nickname_only(entry):
+        blockers.append("nickname-only-member-update")
 
     return list(dict.fromkeys(blockers)), diagnostics
 
@@ -840,6 +909,7 @@ def install_anti_nuke_zero_damage_runtime(bot: discord.Client) -> bool:
 
 __all__ = [
     "SUPPORTED_DISCORD_PY",
+    "_member_update_is_nickname_only",
     "attempt_quarantine_ejection",
     "clear_quarantine",
     "clear_quarantine_async",
